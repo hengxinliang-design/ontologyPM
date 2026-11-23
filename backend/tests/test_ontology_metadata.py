@@ -33,11 +33,11 @@ def bump(metadata: Path, version: str) -> None:
 
 def test_metadata_compiles_with_derived_edits_and_stable_checksum():
     ontology = load_ontology()
-    assert ontology.version == "9.1.0"
+    assert ontology.version == "9.2.0"
     assert [t.api_name for t in ontology.object_types][:3] == ["Project", "CostObject", "Contract"]
     assert len(ontology.object_types) == 19  # 8.11.0: CrmReceiptChange (D68)
     assert len(ontology.link_types) == 30  # 8.11.0: receiptChanges, Project and AnnualOperatingPlan crmReceiptChanges (D68)
-    assert len(ontology.action_types) == 27  # 9.1.0: setCommissionMark (D70)
+    assert len(ontology.action_types) == 28  # 9.2.0: setShortfallDueDate (D71)
     assert len(ontology.functions) == 22  # 8.8.0: interventionHistory (D61)
     project = ontology.object_type("Project")
     assert project.metadata_source == "object-types/project.yaml"
@@ -64,7 +64,7 @@ def test_metadata_compiles_with_derived_edits_and_stable_checksum():
         ("object-types/project.yaml", "readPermissions: [projects, health, resource, department]", "readPermissions: [projects, finance]", "finance"),
         ("link-types.yaml", "resolver: {forward: projectTeam, reverse: employeeProjects}", "resolver: {forward: projectTeam, reverse: nope}", "nope"),
         ("action-types/project.yaml", "    - Project.notes\n", "    - Project.notez\n", "Project.notez"),
-        ("ontology.yaml", "  version: 9.1.0", "  version: v8.1", "语义化版本号"),
+        ("ontology.yaml", "  version: 9.2.0", "  version: v8.1", "语义化版本号"),
         ("object-types/project.yaml", "backingDatasets: [records,", "backingDatasets: [crm_cache, records,", "crm_cache"),
         ("object-types/project.yaml", ", unit: count}", "}", "数值属性必须声明量纲"),
         ("object-types/project.yaml", ", unit: hour}", ", unit: yuan}", "money 类型与量纲 yuan 必须同时使用"),
@@ -99,7 +99,7 @@ def test_version_registry_governs_metadata_changes(tmp_path):
 
     with TestClient(create_app(app_settings)) as client:
         versions = client.get("/api/v1/ontology/versions").json()["data"]
-        assert [(v["version"], v["active"]) for v in versions] == [("9.1.0", True)]
+        assert [(v["version"], v["active"]) for v in versions] == [("9.2.0", True)]
         schema = client.get("/api/v1/ontology/schema").json()["data"]
         assert schema["checksum"] == versions[0]["checksum"]
         assert {v["apiName"] for v in schema["valueTypes"]} >= {"ContractType", "RiskLevel"}
@@ -109,7 +109,7 @@ def test_version_registry_governs_metadata_changes(tmp_path):
         with TestClient(create_app(app_settings)):
             pass
 
-    bump(metadata, "9.2.0")
+    bump(metadata, "9.3.0")
     edit(
         metadata / "object-types/project.yaml",
         "    - {apiName: notes, displayName: 备注, type: string, sourceKind: manual, source: project_settings.notes}\n",
@@ -118,15 +118,15 @@ def test_version_registry_governs_metadata_changes(tmp_path):
     edit(metadata / "action-types/project.yaml", "    - Project.notes\n", "")
     with TestClient(create_app(app_settings)) as client:
         versions = client.get("/api/v1/ontology/versions").json()["data"]
-        assert [(v["version"], v["active"]) for v in versions] == [("9.2.0", True), ("9.1.0", False)]
-        diff = client.get("/api/v1/ontology/versions/diff", params={"from": "9.1.0", "to": "9.2.0"}).json()["data"]
+        assert [(v["version"], v["active"]) for v in versions] == [("9.3.0", True), ("9.2.0", False)]
+        diff = client.get("/api/v1/ontology/versions/diff", params={"from": "9.2.0", "to": "9.3.0"}).json()["data"]
         project_change = next(c for c in diff["changes"] if c["kind"] == "ObjectType" and c["apiName"] == "Project")
         paths = {d["path"]: d for d in project_change["details"]}
         assert paths["icon"]["after"] == "folder"
         assert paths["properties.notes"]["change"] == "removed"
         assert project_change["breaking"] is True
         assert diff["summary"]["breaking"] >= 1
-        documents = client.get("/api/v1/ontology/versions/9.1.0").json()["data"]
+        documents = client.get("/api/v1/ontology/versions/9.2.0").json()["data"]
         assert any(doc["kind"] == "ObjectType" and doc["source"] == "object-types/project.yaml" for doc in documents)
         assert client.get("/api/v1/ontology/versions/9.9.9").status_code == 404
 

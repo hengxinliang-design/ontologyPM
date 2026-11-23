@@ -38,8 +38,8 @@ export interface PlanCompletion {
   status: PlanStatus;
   // Cost, gross profit and margin run up to the latest month with costs entered (requirements baseline D25).
   as_of?: string | null;
-  /** 经营收入 (D68): receipts confirmed in the system, CRM 回款 changes between uploads, and the opening estimate. */
-  sources?: { confirmed: string; crm_changes: string; opening_estimate: string };
+  /** 经营收入 (D68, D72): CRM 回款 changes between uploads and the opening estimate — CRM only. */
+  sources?: { crm_changes: string; opening_estimate: string };
   /** 回款（含税） is shown for reference, without a target (D69). */
   reference?: boolean;
   /** Of which 软件佣金 projects (D70): 合同额, 经营收入·不含税 and 回款（含税）. */
@@ -91,6 +91,13 @@ export interface StrategySignal {
 export type KpiKey = "new_contracts" | "revenue_excl_tax" | "collections" | "operating_cost" | "gross_profit" | "gross_margin"
   | "capacity_used" | "utilization" | "headcount";
 
+export interface PaymentFollowUp {
+  shortfall_amount: string | null;
+  shortfall_projects: number;
+  overdue_shortfall_projects: number;
+  crm_difference_projects: number;
+}
+
 export interface DepartmentReview {
   year: number;
   month: string;
@@ -100,6 +107,9 @@ export interface DepartmentReview {
   utilization_by_month: Array<{ month: string; utilization_percent: number; active_employees: number }>;
   signals: StrategySignal[];
   headcount: number;
+  /** D71 / D72: shortfalls of partly received payment nodes still being chased, and projects whose confirmations differ
+   * from CRM (a reminder). shortfall_amount is null without finance access. */
+  payment_follow_up?: PaymentFollowUp;
   // 8.6.0 (D51, D53): approved AI strategy notes and strategy suggestions waiting for approval, beside the rule signals.
   aiStrategyNotes?: AiStrategyNote[];
   aiStrategyProposals?: AiStrategyProposal[];

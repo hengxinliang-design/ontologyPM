@@ -186,8 +186,9 @@ definition:
     - {apiName: startMonth, displayName: 开始月份, type: string, description: YYYY-MM, format: month}
     - {apiName: endMonth, displayName: 结束月份, type: string, description: YYYY-MM, format: month}
     - {apiName: projectNumber, displayName: 项目编号, type: string}
-    - {apiName: masterCategory, displayName: 主数据类别, type: string, description: 项目或商机}
+    - {apiName: masterCategory, displayName: 主数据类别, type: string, description: 项目、商机或软件佣金；不填时不含软件佣金项目（D70）}
     - {apiName: maintenance, displayName: 维护状态, type: string, description: missing（待维护）或 complete（已维护）}
+    - {apiName: paymentFollowUp, displayName: 回款跟进, type: string, description: shortfall（有部分到账缺口，D71）或 crm_difference（系统确认与 CRM 回款不一致，D72）}
     - {apiName: contractType, displayName: 项目类型, type: enum, valueType: ContractType}
     - {apiName: lifecycleStatus, displayName: 项目状态, type: enum, valueType: LifecycleStatus}
     - {apiName: riskLevel, displayName: 风险等级, type: enum, valueType: RiskLevel}

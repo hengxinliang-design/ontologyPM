@@ -50,17 +50,18 @@ version: v1
 definition:
   apiName: confirmPaymentReceived
   displayName: 确认回款到账
-  description: 管理人员确认回款到账，记录到账日期、金额和确认人；确认后锁定。
+  description: 管理人员确认回款到账，记录到账日期、金额和确认人。到账金额缺省为未到账的全部金额，全部到账后锁定；客户只付了一部分时填实际到账金额和缺口的预计到账日期，节点为「部分到账」，缺口纳入跟踪，之后可再次确认（D71）。
   objectType: PaymentNode
   targetParameter: paymentNode
   tone: confirm
   parameters:
     - {apiName: paymentNode, displayName: 回款节点, type: object_ref, objectType: PaymentNode, required: true}
-    - {apiName: actualAmount, displayName: 到账金额, type: money, description: 缺省为计划金额}
+    - {apiName: actualAmount, displayName: 本次到账金额, type: money, description: 缺省为未到账的全部金额（计划金额减已到账金额）}
     - {apiName: actualDate, displayName: 到账日期, type: date, description: 缺省为今天}
+    - {apiName: remainingDueDate, displayName: 缺口预计到账日期, type: date, description: 本次到账少于未到账金额时必填（D71）}
     - {apiName: confirmedBy, displayName: 确认人, type: string, description: 缺省为当前登录用户}
   permissions: [projects]
-  edits: [PaymentNode.status, PaymentNode.actualDate, PaymentNode.actualAmount, Project.receivedAmount]
+  edits: [PaymentNode.status, PaymentNode.actualDate, PaymentNode.actualAmount, PaymentNode.remainingDueDate, PaymentNode.shortfallAmount, Project.receivedAmount, Project.paymentShortfallAmount]
   writeback: [payment_nodes]
   handler: confirmPayment
   submissionCriteria:
@@ -73,6 +74,28 @@ definition:
     - description: 到账日期不晚于今天
       rule: notAfterToday
       args: {parameter: actualDate, label: 到账日期}
+    - description: 本次到账大于 0、不超过未到账金额；部分到账须填写不早于今天的缺口预计到账日期（D71）
+      rule: paymentReceipt
+---
+kind: ActionType
+version: v1
+definition:
+  apiName: setShortfallDueDate
+  displayName: 调整缺口预计到账日期
+  description: 部分到账的回款节点，客户改期支付剩余金额时调整缺口的预计到账日期；原因记入备注（D71）。
+  objectType: PaymentNode
+  targetParameter: paymentNode
+  parameters:
+    - {apiName: paymentNode, displayName: 回款节点, type: object_ref, objectType: PaymentNode, required: true}
+    - {apiName: remainingDueDate, displayName: 缺口预计到账日期, type: date, required: true}
+    - {apiName: reason, displayName: 原因, type: string, maxLength: 500}
+  permissions: [projects]
+  edits: [PaymentNode.remainingDueDate, PaymentNode.notes]
+  writeback: [payment_nodes]
+  handler: setShortfallDueDate
+  submissionCriteria:
+    - description: 只有部分到账的节点有缺口；日期不早于今天
+      rule: shortfallDueDate
 ---
 kind: ActionType
 version: v1

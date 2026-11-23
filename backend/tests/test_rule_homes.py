@@ -116,7 +116,8 @@ def test_actions_write_only_declared_datasets(tmp_path):
 
         seeded = {n["name"]: n["payment_node_id"] for n in client.get("/api/v1/projects/TPL149").json()["data"]["payment_nodes"]}
         run("editPaymentNode", {"paymentNode": seeded["首期款"], "plannedAmount": "74000"})
-        run("confirmPaymentReceived", {"paymentNode": seeded["验收尾款"], "actualAmount": "1000"})
+        run("confirmPaymentReceived", {"paymentNode": seeded["验收尾款"], "actualAmount": "1000", "remainingDueDate": "2099-12-31"})
+        run("setShortfallDueDate", {"paymentNode": seeded["验收尾款"], "remainingDueDate": "2099-12-30", "reason": "客户改期"})
         run("deletePaymentNode", {"paymentNode": seeded["首期款"]})
 
         intervention = run("openIntervention", {"project": "WDR101", "title": "补充资源", "dueDate": "2026-12-31"}, "Intervention")

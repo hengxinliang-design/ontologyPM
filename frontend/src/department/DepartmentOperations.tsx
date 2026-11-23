@@ -5,7 +5,7 @@ import { MonthPicker } from "../components/MonthPicker";
 import { StrategyAiPanel } from "../aiWriteback/AiWriteback";
 import "./department.css";
 import { COST_FIELDS, COST_LABEL, PLAN_FIELDS, PLAN_STATUS_LABEL } from "./types";
-import type { CostField, DepartmentReview, KpiKey, PlanCompletion, PlanField } from "./types";
+import type { CostField, DepartmentReview, KpiKey, PaymentFollowUp, PlanCompletion, PlanField } from "./types";
 
 // Annual plan metrics (requirements baseline D22–D29): operating metrics first, then the resource metrics that stay.
 const KPI_ORDER: KpiKey[] = ["new_contracts", "revenue_excl_tax", "collections", "operating_cost", "gross_profit", "gross_margin",
@@ -165,18 +165,30 @@ function KpiGrid({ review }: { review: DepartmentReview }) {
         {group.keys.map(key => <KpiRow key={key} kpiKey={key} kpi={review.kpis[key]} />)}
       </tbody>)}
     </table></div>
+    <PaymentFollowUpNote followUp={review.payment_follow_up} />
     <p className="kpi-legend"><i className="kpi-legend-bar" />完成比例 <i className="kpi-legend-tick" />时间进度（累计类指标）</p>
   </section>;
 }
 
-/** Where 经营收入 comes from (D68): confirmed 回款节点, CRM 回款 changes between uploads, and the 「估算」 opening amount. */
+/** Where 经营收入 comes from (D68, D72): CRM 回款 changes between uploads and the 「估算」 opening amount — CRM only. */
 export function RevenueSources({ sources }: { sources?: PlanCompletion["sources"] }) {
   if (!sources) return null;
-  const parts = ([["confirmed", "系统确认到账"], ["crm_changes", "CRM 回款变动"], ["opening_estimate", "估算"]] as const)
+  const parts = ([["crm_changes", "CRM 回款变动"], ["opening_estimate", "估算"]] as const)
     .filter(([key]) => Number(sources[key]) !== 0)
     .map(([key, label]) => `${label} ${wan(sources[key])}`);
-  return parts.length ? <small title="没有在系统中确认回款节点的项目，按每次上传合同列表时 CRM 累计回款的变化计入；本年签约合同首次导入时已有的回款按签约月份估算（需求基线 D68）">{parts.join(" · ")}</small>
-    : <small>本年尚无回款：系统中没有确认到账的回款节点，也没有 CRM 回款变动</small>;
+  return parts.length ? <small title="经营收入以 CRM 为准：按每次上传合同列表时 CRM 累计回款的变化计入；本年签约合同首次导入时已有的回款按签约月份估算。系统中确认的到账用于回款跟进，不计入收入（需求基线 D68、D72）">{parts.join(" · ")}</small>
+    : <small>本年尚无回款：CRM 合同列表中没有回款变动（经营收入以 CRM 为准）</small>;
+}
+
+/** D71 / D72: money still being chased on partly received nodes, and projects whose confirmations differ from CRM. */
+export function PaymentFollowUpNote({ followUp }: { followUp?: PaymentFollowUp }) {
+  if (!followUp || (!followUp.shortfall_projects && !followUp.crm_difference_projects)) return null;
+  const parts: string[] = [];
+  if (followUp.shortfall_projects) {
+    parts.push(`部分到账缺口${followUp.shortfall_amount != null ? ` ${wan(followUp.shortfall_amount)}` : ""}（${followUp.shortfall_projects} 个项目${followUp.overdue_shortfall_projects ? `，${followUp.overdue_shortfall_projects} 个已过预计到账日期` : ""}）`);
+  }
+  if (followUp.crm_difference_projects) parts.push(`${followUp.crm_difference_projects} 个项目的系统确认与 CRM 回款不一致（提醒）`);
+  return <p className="payment-follow-up" title="项目管理中「回款跟进」筛选可列出这些项目">回款跟进：{parts.join("；")}</p>;
 }
 
 /** D70: 软件佣金 (ERP agency commission) counts in the department's money; the row says how much of it. */

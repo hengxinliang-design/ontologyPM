@@ -4,6 +4,8 @@ Operating revenue = receipts confirmed in the year (before and after VAT), contr
 year, operating cost = finance figures entered per month, gross profit and margin up to the latest month with costs
 (requirements baseline D22–D29).
 """
+import base64
+import json
 from decimal import Decimal
 
 from fastapi.testclient import TestClient
@@ -25,8 +27,19 @@ def review(client, month="2026-10"):
 
 
 def receive(client, name, amount, actual_date):
+    """Confirms a receipt on a seeded TPL149 node (amount None = all that is outstanding)."""
     nodes = {n["name"]: n["payment_node_id"] for n in client.get("/api/v1/projects/TPL149").json()["data"]["payment_nodes"]}
-    response = apply(client, "confirmPaymentReceived", {"paymentNode": nodes[name], "actualAmount": amount, "actualDate": actual_date})
+    parameters = {"paymentNode": nodes[name], "actualDate": actual_date, **({"actualAmount": amount} if amount else {})}
+    response = apply(client, "confirmPaymentReceived", parameters)
+    assert response.status_code == 200, response.text
+
+
+def crm_receipt(client, amount, signed, internal_id):
+    """Operating revenue follows CRM (D72): a contract signed this year with money received is counted in its signing
+    month (the D68 opening estimate). No 总金额, so 合同额 is unchanged."""
+    content = base64.b64encode(json.dumps([{"ID": internal_id, "主题": f"RVN{internal_id}-收入测试合同", "所有者": "Sales A",
+                                            "签约时间": signed, "回款金额": amount}], ensure_ascii=False).encode()).decode()
+    response = client.post("/api/v1/crm-imports", json={"data_type": "contract_order", "filename": "合同.json", "content_base64": content})
     assert response.status_code == 200, response.text
 
 
@@ -36,7 +49,7 @@ def cost(client, month, *, validate_only=False, **amounts):
 
 def test_revenue_contract_value_and_tax(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
-        receive(client, "首期款", "106000", "2026-03-10")
+        crm_receipt(client, "106000", "2026-03-10", "9901")
         kpis = review(client)["kpis"]
         assert kpis["collections"]["label"] == "回款（含税）" and kpis["collections"]["actual"] == "106000.00"
         assert kpis["revenue_excl_tax"]["label"] == "经营收入·不含税" and kpis["revenue_excl_tax"]["actual"] == "100000.00", "106,000 ÷ 1.06"
@@ -77,8 +90,8 @@ def test_operating_cost_entry(tmp_path):
 
 def test_gross_profit_uses_the_cost_cutoff(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
-        receive(client, "首期款", "106000", "2026-03-10")
-        receive(client, "验收尾款", "53000", "2026-05-20")
+        crm_receipt(client, "106000", "2026-03-10", "9901")
+        crm_receipt(client, "53000", "2026-05-20", "9902")
         empty = review(client)
         assert empty["operating"]["cost_cutoff_month"] is None
         for key in ("operating_cost", "gross_profit", "gross_margin"):
@@ -124,7 +137,7 @@ def test_annual_plan_tracking_statuses():
 def test_annual_plan_links_to_its_sources(tmp_path):
     """D30: the plan reaches the contracts, receipts and costs its metrics come from, and back."""
     with TestClient(create_app(settings(tmp_path))) as client:
-        receive(client, "首期款", "106000", "2026-03-10")
+        receive(client, "首期款", None, "2026-03-10")
         assert cost(client, "2026-09", laborCost="1000").status_code == 200
         assert apply(client, "setAnnualOperatingPlan", {"policy": "default", "year": 2026, "revenueTarget": "1"}).status_code == 200
         plan = "/api/v1/ontology/objects/AnnualOperatingPlan/2026-实施交付部"

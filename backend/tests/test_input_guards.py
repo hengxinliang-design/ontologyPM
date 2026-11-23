@@ -54,9 +54,9 @@ def test_payment_cannot_be_received_in_the_future(tmp_path, monkeypatch):
     monkeypatch.setattr(ProjectRepository, "today", lambda self: date(2026, 11, 3))
     with TestClient(create_app(settings(tmp_path))) as client:
         node = client.get("/api/v1/projects/TPL149").json()["data"]["payment_nodes"][0]["payment_node_id"]
-        future = apply(client, "confirmPaymentReceived", {"paymentNode": node, "actualAmount": "1", "actualDate": "2026-11-04"})
+        future = apply(client, "confirmPaymentReceived", {"paymentNode": node, "actualAmount": "1", "actualDate": "2026-11-04", "remainingDueDate": "2026-12-31"})
         assert future.status_code == 422 and "到账日期不能晚于今天（2026-11-03）" in future.text
-        assert apply(client, "confirmPaymentReceived", {"paymentNode": node, "actualAmount": "1", "actualDate": "2026-11-03"}).status_code == 200
+        assert apply(client, "confirmPaymentReceived", {"paymentNode": node, "actualAmount": "1", "actualDate": "2026-11-03", "remainingDueDate": "2026-12-31"}).status_code == 200
         legacy = client.post(f"/api/v1/projects/TPL149/payment-nodes/{node}/confirm", json={"actual_date": "2099-01-01"})
         assert legacy.status_code in (404, 422), "the business endpoint goes through the same rule"
 

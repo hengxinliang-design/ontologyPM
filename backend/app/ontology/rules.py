@@ -271,6 +271,10 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
             "outstandingReceivableAmount": p.get("outstanding_receivable_amount"),
             "receivedAmount": p["received_amount"],
             "crmSyncPendingAmount": p["crm_sync_pending_amount"],
+            "crmReceiptDifference": p.get("crm_receipt_difference"),
+            "crmReceiptCheck": p.get("crm_receipt_check"),
+            "paymentShortfallAmount": p.get("payment_shortfall_amount"),
+            "overduePaymentShortfalls": p.get("overdue_payment_shortfalls", 0),
             "reportedPersonDays": p["reported_person_days"],
             "customerConfirmedPersonDays": p["customer_confirmed_person_days"],
             "confirmationGapPersonDays": p["confirmation_gap_person_days"],
@@ -635,10 +639,14 @@ def load_payment_nodes(ctx: OntologyContext) -> list[dict[str, Any]]:
             "plannedDate": row["planned_date"],
             "plannedAmount": row["planned_amount"],
             "actualDate": row.get("actual_date"),
-            # D30: the year the receipt counts towards (only received nodes).
-            "receivedYear": int(row["actual_date"][:4]) if row["status"] == "paid" and row.get("actual_date") else None,
+            # D30: the year the receipt counts towards (received nodes, fully or in part — D71).
+            "receivedYear": int(row["actual_date"][:4]) if row["status"] in ("paid", "partially_paid") and row.get("actual_date") else None,
             "actualAmount": row.get("actual_amount") or "0.00",
             "status": row["status"],
+            # D71: what is still to arrive on a partly received node, and when it is expected.
+            "shortfallAmount": format(maintenance_rules.outstanding_amount(row["planned_amount"], row.get("actual_amount"), row["status"]), ".2f")
+            if row["status"] == "partially_paid" else None,
+            "remainingDueDate": row.get("remaining_due_date") if row["status"] == "partially_paid" else None,
             "linkedMilestoneId": milestone_by_payment.get(row["payment_node_id"]),
             "notes": row.get("notes"),
             "updatedAt": row["updated_at"],
@@ -913,6 +921,21 @@ def hours_per_person_day_range(ctx, values, target) -> str | None:
 @RULES.criterion("notAfterToday")
 def not_after_today(ctx, values, target, *, parameter: str, label: str) -> str | None:
     return maintenance_rules.not_after_today(values.get(parameter), ctx.projects.today().isoformat(), label)
+
+
+@RULES.criterion("paymentReceipt")
+def payment_receipt(ctx, values, target) -> str | None:
+    """D71: a receipt is more than 0 and at most what is outstanding; a partial one needs the shortfall's date."""
+    target = target or {}
+    return maintenance_rules.payment_receipt(target.get("plannedAmount"), target.get("actualAmount"), target.get("status"),
+                                             values.get("actualAmount"), values.get("remainingDueDate"),
+                                             ctx.projects.today().isoformat())
+
+
+@RULES.criterion("shortfallDueDate")
+def shortfall_due_date(ctx, values, target) -> str | None:
+    return maintenance_rules.shortfall_due_date((target or {}).get("status"), values.get("remainingDueDate"),
+                                                ctx.projects.today().isoformat())
 
 
 @RULES.criterion("paymentRatioRange")
@@ -1216,12 +1239,23 @@ def confirm_payment(ctx, values, target, actor):
         values.get("confirmedBy") or actor,
         values.get("actualAmount"),
         values.get("actualDate"),
+        values.get("remainingDueDate"),
     )
     return {
         "edits": [
             _edit("PaymentNode", target["paymentNodeId"], "update"),
             _edit("Project", target["projectNumber"], "update"),
         ],
+        "record": node,
+    }
+
+
+@RULES.handler("setShortfallDueDate")
+def set_shortfall_due_date(ctx, values, target, actor):
+    node = ctx.projects.set_shortfall_due_date(target["projectNumber"], target["paymentNodeId"],
+                                               values["remainingDueDate"], actor, values.get("reason"))
+    return {
+        "edits": [_edit("PaymentNode", target["paymentNodeId"], "update"), _edit("Project", target["projectNumber"], "update")],
         "record": node,
     }
 
@@ -1397,6 +1431,11 @@ def fn_project_payment(ctx: OntologyContext, params: dict[str, Any]) -> dict[str
         "collectionRate": round(float(crm_received / contract_value * 100), 1) if contract_value > 0 else None,
         "paymentPlan": project["payment_summary"],
         "overduePaymentNodes": project["overdue_payment_nodes"],
+        # D71: partly received nodes and what is still missing; D72: system confirmations against CRM (a reminder).
+        "paymentShortfallAmount": project.get("payment_shortfall_amount"),
+        "overduePaymentShortfalls": project.get("overdue_payment_shortfalls", 0),
+        "crmReceiptCheck": project.get("crm_receipt_check"),
+        "crmReceiptDifference": project.get("crm_receipt_difference"),
     }
 
 
@@ -1619,13 +1658,14 @@ def fn_department_review(ctx: OntologyContext, params: dict[str, Any]) -> dict[s
         # Amount breakdowns (D68 sources, D70 commission share) are money too.
         "kpis": {k: ({**v, "actual": None, "target": None, "sources": None, "commission_amount": None} if k in money_kpis else v)
                  for k, v in review["kpis"].items()},
+        "payment_follow_up": {**review["payment_follow_up"], "shortfall_amount": None},  # D71: counts stay
     }
 
 
 # ------------------------------------------------------------- page functions (ontology-first, 3.1.0)
 FINANCE_PAYLOAD_KEYS = frozenset({
     "contract_value", "received_amount", "crm_received_amount", "invoiced_amount", "outstanding_receivable_amount",
-    "recognized_revenue_amount", "total_amount", "contract_person_day_rate",
+    "recognized_revenue_amount", "total_amount", "contract_person_day_rate", "crm_receipt_difference",
 })
 
 
@@ -1646,7 +1686,9 @@ def _mask_finance(value: Any) -> Any:
             masked[key] = None
         elif key == "anomaly_alerts" and isinstance(item, list):
             masked[key] = [
-                {**alert, "detail": "回款尚未确认到账（金额已脱敏）"} if alert.get("code") == "PAYMENT_DUE" else alert
+                {**alert, "detail": "回款尚未确认到账（金额已脱敏）"} if alert.get("code") == "PAYMENT_DUE"
+                else {**alert, "detail": "部分到账，缺口尚未到账（金额已脱敏）"} if alert.get("code") == "PAYMENT_SHORTFALL"
+                else alert
                 for alert in item
             ]
         else:
@@ -1703,6 +1745,11 @@ def fn_portfolio_health(ctx: OntologyContext, params: dict[str, Any]) -> dict[st
     maintenance = params.get("maintenance")
     if maintenance:
         facts = [p for p in facts if p["maintenance_complete"] == (maintenance == "complete")]
+    follow_up = params.get("paymentFollowUp")  # D71 / D72
+    if follow_up == "shortfall":
+        facts = [p for p in facts if p.get("payment_shortfall_nodes")]
+    elif follow_up == "crm_difference":
+        facts = [p for p in facts if p.get("crm_receipt_check") in ("crm_behind", "system_behind")]
     result = project_health_view(
         facts, ctx.projects._crm_search_terms_by_project, ctx.projects.get_worktime_baseline(), ctx.projects._now(),
         month=params.get("month"), start_month=params.get("startMonth"), end_month=params.get("endMonth"),

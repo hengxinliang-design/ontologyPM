@@ -200,6 +200,8 @@ export interface PaymentSummary {
     planned_date: string;
     planned_amount: string;
     status: string;
+    /** D71: what is still missing on a partly received node. */
+    shortfall_amount?: string | null;
     deadline: Deadline;
   } | null;
 }
@@ -280,6 +282,13 @@ export interface ProjectSummary {
   crm_received_amount: string;
   /** 本体 Project.crmSyncPendingAmount（D44）：系统已确认到账但 CRM 尚未记录的金额；无财务权限时为 null。 */
   crm_sync_pending_amount: string | null;
+  /** 本体 Project.crmReceiptCheck（D72）：系统确认与 CRM 回款比对；没有回款节点时为 null。只作提醒。 */
+  crm_receipt_check?: "matched" | "crm_behind" | "system_behind" | null;
+  /** 系统确认到账 − CRM 已回款（D72）；无财务权限时为 null。 */
+  crm_receipt_difference?: string | null;
+  /** 部分到账回款节点的缺口合计（D71）。 */
+  payment_shortfall_amount?: string | null;
+  overdue_payment_shortfalls?: number;
   /** 开口合同按已确认工作量结算，不以框架合同额计算回款比例。 */
   revenue_settlement_basis: "contract" | "workload";
   /** CRM 开票金额，作为开口合同的已确认收入。 */
@@ -370,6 +379,8 @@ export interface ProjectDetail extends ProjectSummary {
     planned_amount: string;
     actual_amount: string;
     status: string;
+    /** D71: when a partly received node's shortfall is expected. */
+    remaining_due_date?: string | null;
     notes?: string | null;
   }>;
   payment_terms: Array<{
@@ -423,6 +434,10 @@ export interface TodoEvent extends Deadline {
   completion_state: "on_time" | "delayed" | "unknown" | null;
   completion_label: string | null;
   delay_days: number;
+  /** D71: a partly received payment node — the to-do is its shortfall (amount), due on the expected date. */
+  partial?: boolean;
+  received_amount?: string | null;
+  planned_amount?: string | null;
 }
 
 export interface PortfolioResponse {
@@ -458,6 +473,10 @@ export interface ProjectHealthRow {
   crm_received_amount: string;
   /** 本体 Project.crmSyncPendingAmount（D44）：系统已确认到账但 CRM 尚未记录的金额；无财务权限时为 null。 */
   crm_sync_pending_amount: string | null;
+  crm_receipt_check?: "matched" | "crm_behind" | "system_behind" | null;
+  crm_receipt_difference?: string | null;
+  payment_shortfall_amount?: string | null;
+  overdue_payment_shortfalls?: number;
   revenue_settlement_basis: ProjectSummary["revenue_settlement_basis"];
   recognized_revenue_amount: string;
   outstanding_receivable_amount: string | null;

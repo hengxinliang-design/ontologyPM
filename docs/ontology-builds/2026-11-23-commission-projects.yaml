@@ -5,6 +5,7 @@
 # 项目管理中「单独类别，默认隐藏」；部门经营「计入收入和合同额」（D70）。
 kind: OntologyBuild
 stage: release
+supersededBy: 2026-11-23-partial-receipts.yaml
 topic: 软件佣金项目（ERP 软件代理销售佣金）单独成为主数据类别，不维护投入、里程碑与项目管理，默认不在项目列表中显示，金额计入部门合同额与经营收入
 ontologyVersion: 9.1.0
 date: 2026-11-23

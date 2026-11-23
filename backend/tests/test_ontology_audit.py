@@ -57,7 +57,7 @@ def test_crm_sync_pending_is_an_ontology_property(tmp_path):
 
         before = project()
         assert Decimal(before["crmSyncPendingAmount"]) == expected(before)
-        receive(client, "首期款", "106000", "2026-03-10")
+        receive(client, "首期款", None, "2026-03-10")
         after = project()
         assert Decimal(after["crmSyncPendingAmount"]) == expected(after)
         assert Decimal(after["receivedAmount"]) > Decimal(after["crmReceivedAmount"]), "the test confirms more than the CRM shows"

@@ -62,8 +62,10 @@ import {
   updateProjectSettings,
   updateWorktimeBaseline,
   updateUser,
-  ontologyAction
+  ontologyAction,
+  setShortfallDueDate
 } from "./api";
+import { CrmReceiptNote, ReceiptForm, ShortfallDateForm } from "./paymentReceipt";
 import type {
   AuthenticatedUser,
   PmAssistantResponse,
@@ -124,6 +126,7 @@ export function App() {
   const [projectCategory, setProjectCategory] = useState("");
   const [riskLevel, setRiskLevel] = useState("");
   const [maintenanceFilter, setMaintenanceFilter] = useState("");
+  const [paymentFollowUp, setPaymentFollowUp] = useState("");
   const [masterCategory, setMasterCategory] = useState("");
   const [healthMode, setHealthMode] = useState<"month" | "range">("month");
   const [healthMonth, setHealthMonth] = useState(new Date().toISOString().slice(0, 7));
@@ -186,6 +189,7 @@ export function App() {
       contractType: contractType || undefined,
       riskLevel: riskLevel || undefined,
       maintenance: maintenanceFilter || undefined,
+      paymentFollowUp: paymentFollowUp || undefined,
       masterCategory: masterCategory || undefined,
       category: projectCategory || undefined,
       query: query || undefined,
@@ -252,7 +256,7 @@ export function App() {
     } finally {
       if (current()) setLoading(false);
     }
-  }, [authUser, canAccess, view, query, contractType, riskLevel, maintenanceFilter, masterCategory, dataType, status, page, healthMode, healthMonth, healthStartMonth, healthEndMonth, worktimePeriod, worktimeMonth, worktimeYear, resourceMonth, resourcePeriodMode, resourceStartMonth, resourceEndMonth, resourceEmployeeName, crmImportLogPage, lifecycleStatus, projectCategory, salesStage, recordCursors]);
+  }, [authUser, canAccess, view, query, contractType, riskLevel, maintenanceFilter, paymentFollowUp, masterCategory, dataType, status, page, healthMode, healthMonth, healthStartMonth, healthEndMonth, worktimePeriod, worktimeMonth, worktimeYear, resourceMonth, resourcePeriodMode, resourceStartMonth, resourceEndMonth, resourceEmployeeName, crmImportLogPage, lifecycleStatus, projectCategory, salesStage, recordCursors]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -416,6 +420,7 @@ export function App() {
             category={projectCategory} setCategory={setProjectCategory}
             riskLevel={riskLevel} setRiskLevel={setRiskLevel}
             maintenance={maintenanceFilter} setMaintenance={setMaintenanceFilter}
+            paymentFollowUp={paymentFollowUp} setPaymentFollowUp={setPaymentFollowUp}
             masterCategory={masterCategory} setMasterCategory={setMasterCategory}
             mode={healthMode} setMode={setHealthMode}
             month={healthMonth} setMonth={setHealthMonth}
@@ -824,6 +829,7 @@ function ProjectWorkspace(props: {
   contractType: string; setContractType: (value: string) => void;
   riskLevel: string; setRiskLevel: (value: string) => void;
   maintenance: string; setMaintenance: (value: string) => void;
+  paymentFollowUp: string; setPaymentFollowUp: (value: string) => void;
   masterCategory: string; setMasterCategory: (value: string) => void;
   lifecycleStatus: string; setLifecycleStatus: (value: string) => void;
   category: string; setCategory: (value: string) => void;
@@ -850,6 +856,7 @@ function ProjectWorkspace(props: {
       <select value={props.lifecycleStatus} aria-label="选择项目状态" onChange={e => props.setLifecycleStatus(e.target.value)}><LifecycleStatusOptions statuses={props.health?.meta.lifecycle_statuses} /></select>
       <select value={props.riskLevel} aria-label="选择风险等级" onChange={e => props.setRiskLevel(e.target.value)}><option value="">全部风险</option><option value="critical">严重</option><option value="warning">关注</option><option value="healthy">健康</option></select>
       <select value={props.maintenance} aria-label="选择维护状态" onChange={e => props.setMaintenance(e.target.value)}><option value="">全部维护状态</option><option value="missing">待维护</option><option value="complete">已维护</option></select>
+      <select value={props.paymentFollowUp} aria-label="选择回款跟进" onChange={e => props.setPaymentFollowUp(e.target.value)}><option value="">全部回款跟进</option><option value="shortfall">有部分到账缺口</option><option value="crm_difference">与 CRM 回款不一致</option></select>
       <span className="filter-divider" aria-hidden="true" />
       <select value={props.mode} aria-label="选择统计方式" onChange={e => props.setMode(e.target.value as "month" | "range")}><option value="month">按单月</option><option value="range">按时间范围</option></select>
       {props.mode === "month" ? <label>统计月份<MonthPicker value={props.month} onChange={props.setMonth} label="选择统计月份" /></label> : <><label>开始月份<MonthPicker value={props.startMonth} onChange={props.setStartMonth} label="选择开始月份" /></label><label>结束月份<MonthPicker value={props.endMonth} onChange={props.setEndMonth} label="选择结束月份" /></label></>}
@@ -1206,6 +1213,8 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
   const [interventionFormOpen, setInterventionFormOpen] = useState(false);
   // D63: the intervention being closed and its 处理结论 (required).
   const [closing, setClosing] = useState<{ id: string; conclusion: string } | null>(null);
+  // D71: the receipt form (amount, date, shortfall date) or the shortfall date form, open on one payment to-do.
+  const [receiving, setReceiving] = useState<{ id: string; mode: "receipt" | "reschedule" } | null>(null);
   const [expandedMonth, setExpandedMonth] = useState(project.monthly_time_entries[0]?.month ?? "");
   const [configEditing, setConfigEditing] = useState(false);
   const [aiAnalysis, setAiAnalysis] = useState<Pick<PmAssistantResponse, "answer" | "sources" | "review" | "facts" | "model"> | null>(null);
@@ -1439,7 +1448,8 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
                 action={action} owner={project.project_manager ?? ""} act={aiAct} saving={saving} />}
             </> : null; })()}</div></article>)}</div>{aiAnalysis && <ProjectReviewCard analysis={aiAnalysis} />}{analysisError && <p className="ai-analysis-error">{analysisError}</p>}</section>}
     {message && <div className={`inline-message ${message.tone}`} role={message.tone === "error" ? "alert" : "status"}><span>{message.text}</span><button type="button" aria-label="关闭提示" onClick={() => setMessageState(null)}>×</button></div>}
-    <section className="detail-section source-section"><div className="section-title"><div><h3>项目主数据库汇总 <span className="source-tag">系统接口 · 只读</span></h3><small>{project.revenue_settlement_basis === "workload" ? "开口合同按工作量确认收入：合同金额仅作框架额参考，不用于计算回款完成率。" : "合同金额取 CRM 导入模板；工时与人工维护字段分别独立汇总"}</small></div></div><div className="detail-metrics six"><article><span>{project.revenue_settlement_basis === "workload" ? "合同框架额（CRM）" : "合同金额（CRM）"}</span><b>{money(project.contract_value)}</b></article><article><span>{project.revenue_settlement_basis === "workload" ? "确认收入（开票）" : "已开票（CRM）"}</span><b>{money(project.revenue_settlement_basis === "workload" ? project.recognized_revenue_amount : project.invoiced_amount)}</b></article><article><span>{project.revenue_settlement_basis === "workload" ? "实际已回款（CRM）" : "已回款（CRM）"}</span><b>{money(project.crm_received_amount)}</b></article><article><span>预算人天</span><b>{project.planned_person_days ? `${project.planned_person_days} 人天` : "未设置"}</b></article><article><span>累计实际人天</span><b>{project.actual_person_days} 人天</b></article><article className={Number(project.confirmation_gap_person_days) > 0 ? "metric-alert" : ""}><span>待客户确认缺口</span><b>{project.confirmation_gap_person_days} 人天</b></article></div></section>
+    <section className="detail-section source-section"><div className="section-title"><div><h3>项目主数据库汇总 <span className="source-tag">系统接口 · 只读</span></h3><small>{project.revenue_settlement_basis === "workload" ? "开口合同按工作量确认收入：合同金额仅作框架额参考，不用于计算回款完成率。" : "合同金额取 CRM 导入模板；工时与人工维护字段分别独立汇总"}</small></div></div><div className="detail-metrics six"><article><span>{project.revenue_settlement_basis === "workload" ? "合同框架额（CRM）" : "合同金额（CRM）"}</span><b>{money(project.contract_value)}</b></article><article><span>{project.revenue_settlement_basis === "workload" ? "确认收入（开票）" : "已开票（CRM）"}</span><b>{money(project.revenue_settlement_basis === "workload" ? project.recognized_revenue_amount : project.invoiced_amount)}</b></article><article><span>{project.revenue_settlement_basis === "workload" ? "实际已回款（CRM）" : "已回款（CRM）"}</span><b>{money(project.crm_received_amount)}</b></article><article><span>预算人天</span><b>{project.planned_person_days ? `${project.planned_person_days} 人天` : "未设置"}</b></article><article><span>累计实际人天</span><b>{project.actual_person_days} 人天</b></article><article className={Number(project.confirmation_gap_person_days) > 0 ? "metric-alert" : ""}><span>待客户确认缺口</span><b>{project.confirmation_gap_person_days} 人天</b></article></div>
+      <CrmReceiptNote check={project.crm_receipt_check} difference={project.crm_receipt_difference} crmReceived={project.crm_received_amount} money={money} /></section>
 
     <section className="detail-section"><div className="section-title"><div><h3>月度工时清单 <span className="source-tag">系统接口 · 只读</span></h3><small>点击月份展开员工填报明细</small></div></div>
       <div className="month-list">{project.monthly_time_entries.map(month => <article className="month-card" key={month.month}><button type="button" onClick={() => setExpandedMonth(expandedMonth === month.month ? "" : month.month)}><strong>{month.month}</strong><span>{month.entry_count} 条 · 填报 {month.reported_person_days} 人天{Number(month.overtime_person_days) > 0 && `（含加班 ${month.overtime_person_days} 人天）`} · 确认 {month.approved_person_days} 人天{month.excluded_entry_count > 0 && ` · 不计入 ${month.excluded_entry_count} 条（${month.excluded_person_days} 人天）`}</span><b>{expandedMonth === month.month ? "收起" : "展开"}</b></button>{expandedMonth === month.month && <div className="month-entries">{month.entries.map(item => <div className="detail-row compact" key={item.external_id}><div><strong>{NOT_EFFORT_STATUS[item.approval_status] && <span className="mini-state excluded">{NOT_EFFORT_STATUS[item.approval_status]} · 不计入</span>}{item.employee_name} · 填报 {timeEntryPersonDays(item)} 人天{Number(item.overtime_hours) > 0 && `（加班 ${hoursToDays(item.overtime_hours)} 人天）`} / 确认 {hoursToDays(item.approved_hours)} 人天</strong><small>{item.work_content}</small></div><time>{item.work_date}</time></div>)}</div>}</article>)}</div>
@@ -1459,19 +1469,30 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
         const linkedPayment = item.event_type === "payment" ? project.payment_nodes.find(paymentItem => paymentItem.payment_node_id === item.event_id) : null;
         const paymentMilestone = linkedPayment ? project.milestones.find(milestoneItem => milestoneItem.payment_node_id === linkedPayment.payment_node_id) : null;
         return <li className={`panel-row ${item.urgency}`} key={`${item.event_type}-${item.event_id}`}>
-          <span className="panel-row-lead">{item.event_type === "payment" ? "回款" : "里程碑"}</span>
-          <div className="panel-row-main"><strong>{item.name}</strong><small>{item.due_date}{item.amount && ` · ${money(item.amount)}`}{item.deliverable && ` · 输出物：${item.deliverable}`}</small></div>
+          <span className="panel-row-lead">{item.partial ? "回款缺口" : item.event_type === "payment" ? "回款" : "里程碑"}</span>
+          <div className="panel-row-main"><strong>{item.name}</strong>{item.partial
+            ? <small>缺口 {money(item.amount)} · 预计 {item.due_date} 到账 · 已到账 {money(item.received_amount ?? null)} / 计划 {money(item.planned_amount ?? null)}</small>
+            : <small>{item.due_date}{item.amount && ` · ${money(item.amount)}`}{item.deliverable && ` · 输出物：${item.deliverable}`}</small>}
+            {receiving?.id === item.event_id && receiving.mode === "receipt" && <ReceiptForm outstanding={item.amount} today={new Date().toLocaleDateString("sv-SE")} saving={saving} money={money}
+              onCancel={() => setReceiving(null)}
+              onSubmit={receipt => { const name = actor(); if (name) void aiAct(() => confirmPayment(project.project_number, item.event_id, name, receipt), receipt.remainingDueDate ? "已确认部分到账，缺口纳入跟踪" : "回款已确认到账").then(ok => { if (ok) setReceiving(null); }); }} />}
+            {receiving?.id === item.event_id && receiving.mode === "reschedule" && <ShortfallDateForm current={item.due_date} saving={saving}
+              onCancel={() => setReceiving(null)}
+              onSubmit={(date, reason) => void aiAct(() => setShortfallDueDate(item.event_id, date, reason), "缺口预计到账日期已调整").then(ok => { if (ok) setReceiving(null); })} />}
+          </div>
           <b className="panel-row-status">{item.label}</b>
           {item.event_type === "milestone" ? <div className="panel-row-actions">
             {linkedMilestone && <button type="button" className="icon-action secondary-action" aria-label="编辑里程碑" title="编辑" disabled={saving} onClick={() => editMilestone(linkedMilestone)}>✎</button>}
             {linkedMilestone && <button type="button" className="icon-action danger-action" aria-label="删除里程碑" title="删除" disabled={saving} onClick={() => removeMilestone(linkedMilestone)}>×</button>}
             <button className="icon-action confirm-action" aria-label="确认完成" title="确认完成" disabled={saving} onClick={() => { const name = actor(); if (name) void run(() => confirmMilestone(project.project_number, item.event_id, name), "里程碑已确认完成"); }}>✓</button>
           </div> : <div className="panel-row-actions">
+            {item.partial ? <button type="button" className="row-action" disabled={saving} onClick={() => setReceiving({ id: item.event_id, mode: "reschedule" })}>改期</button> : <>
             {paymentMilestone && paymentMilestone.status !== "completed" && <button type="button" className="icon-action secondary-action" aria-label="编辑回款节点" title="编辑" disabled={saving} onClick={() => editMilestone(paymentMilestone)}>✎</button>}
             {linkedPayment && !paymentMilestone && <button type="button" className="icon-action secondary-action" aria-label="编辑回款节点" title="编辑" disabled={saving} onClick={() => editPaymentNode(linkedPayment)}>✎</button>}
             {paymentMilestone && paymentMilestone.status !== "completed" && <button type="button" className="icon-action danger-action" aria-label="删除回款节点" title="删除" disabled={saving} onClick={() => removeMilestone(paymentMilestone)}>×</button>}
             {linkedPayment && !paymentMilestone && <button type="button" className="icon-action danger-action" aria-label="删除回款节点" title="删除" disabled={saving} onClick={() => removePaymentNode(linkedPayment)}>×</button>}
-            <button className="icon-action confirm-action" aria-label="确认到账" title="确认到账" disabled={saving} onClick={() => { const name = actor(); if (name) void run(() => confirmPayment(project.project_number, item.event_id, name), "回款已确认到账"); }}>✓</button>
+            </>}
+            <button className="icon-action confirm-action" aria-label="确认到账" title="确认到账（可填部分金额）" disabled={saving} onClick={() => setReceiving({ id: item.event_id, mode: "receipt" })}>✓</button>
           </div>}
         </li>;
       })}</ul>}

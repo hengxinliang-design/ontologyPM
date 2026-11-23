@@ -1,0 +1,97 @@
+# 本体构建包（发布稿）：部分到账与 CRM 回款比对。本体 9.2.0（新增动作 setShortfallDueDate、值类型 CrmReceiptCheck、提交条件
+# paymentReceipt / shortfallDueDate，PaymentNode 新增 remainingDueDate / shortfallAmount，Project 新增 paymentShortfallAmount /
+# overduePaymentShortfalls / crmReceiptDifference / crmReceiptCheck；经营收入口径改为只按 CRM。新增为主，非破坏性，次版本）。
+# 依据：用户 2026-11-23：款项到期确认有例外——项目实施出现问题，里程碑已完成但客户只付一部分，其余以后再确认；项目经理确认款项时
+# 需要金额检查输入，部分到账的缺口要纳入监管。系统中的确认款金额要和 CRM 比对，实际以 CRM 为准；CRM 人工线下维护、滞后更新，
+# 差异要提醒，但不是警告。用户选择：节点保持部分到账（可多次确认）；待处理 + 逾期关注 + 部门汇总；经营收入只按 CRM；
+# 差异在项目详情 + 列表标记（D71、D72）。
+kind: OntologyBuild
+stage: release
+topic: 回款节点可以部分到账，缺口按预计到账日期跟踪、逾期为关注、部门汇总；经营收入只按 CRM，系统确认与 CRM 的差异双向提醒（不是警告）
+ontologyVersion: 9.2.0
+date: 2026-11-23
+scope:
+  - CQ-P1 客户只付了一部分，这个回款节点还差多少、预计什么时候到？
+  - CQ-P2 哪些项目有部分到账的缺口？哪些已经过了预计到账日期？部门一共还差多少？
+  - CQ-P3 项目经理确认到账时输入的金额是否合理（不为 0、不超过未到账金额）？
+  - CQ-P4 本年经营收入按什么计算？系统确认的到账会不会被重复计入？
+  - CQ-P5 哪些项目的系统确认到账与 CRM 回款不一致？是 CRM 没更新，还是系统没确认？
+  - CQ-P6 客户改期支付剩余款项时，怎样调整，留下什么记录？
+
+rules:
+  - id: R1
+    statement: 确认回款到账时，本次到账金额缺省为未到账金额（计划金额 − 已到账金额），须大于 0 且不超过未到账金额；等于未到账金额时节点「已到账」并锁定；少于时节点「部分到账」，必须填写不早于今天的缺口预计到账日期，到账金额累计，之后可再次确认直到全部到账。每次到账写入备注（金额、日期、确认人、缺口与预计日期）。
+    basis: D71（用户选择「节点保持部分到账」）；D40（到账日期不晚于今天）。
+    acceptance: 首期款计划 74,950：只填 50,000 不填日期被拒；填 80,000 被拒（超过未到账 74,950.00）；填 0 被拒；填 50,000 和预计日期后为部分到账、到账 50,000、缺口 24,950；再次确认不填金额后为已到账、到账 74,950。
+    verifiedBy: [test_a_partial_receipt_keeps_the_shortfall_open_until_it_arrives, test_payment_cannot_be_received_in_the_future]
+    ontology: [confirmPaymentReceived, paymentReceipt, PaymentNode.actualAmount, PaymentNode.shortfallAmount, PaymentNode.remainingDueDate, PaymentNode.status]
+  - id: R2
+    statement: 部分到账的节点锁定计划（不能编辑或删除）；缺口预计到账日期只能用动作「调整缺口预计到账日期」修改，日期不早于今天，原因写入备注；不是部分到账的节点不能调整。
+    basis: D71（已有到账的计划不应再改金额；客户改期需留痕）。
+    acceptance: 部分到账后编辑计划金额被拒并提示用「调整缺口预计到账日期」；调整为新日期成功；全部到账后再调整被拒（只有部分到账的回款节点有缺口）。
+    verifiedBy: [test_a_partial_receipt_keeps_the_shortfall_open_until_it_arrives, test_actions_write_only_declared_datasets]
+    ontology: [setShortfallDueDate, shortfallDueDate, notLocked]
+  - id: R3
+    statement: 部分到账的缺口纳入监管：项目待办中以「回款缺口」列出（金额为缺口、日期为预计到账日期）；预计到账日期已过仍未收齐时进入待处理事项（PAYMENT_SHORTFALL，关注级）和风险原因「N 个回款缺口逾期未到账」（关注，不是严重），且不再按原计划日期算作「回款节点逾期」；项目列表「回款跟进」可筛选有缺口的项目；部门经营显示缺口合计、项目数与逾期项目数；策略信号列出缺口逾期的项目。
+    basis: D71（用户选择「待处理 + 逾期关注 + 部门汇总」）。
+    acceptance: TPL149 两个节点都已过计划日期（2 个回款节点逾期）；首期款部分到账、缺口未到期时为 1 个回款节点逾期且无缺口原因；缺口日期改为过去后出现「1 个回款缺口逾期未到账」与关注级 PAYMENT_SHORTFALL，筛选有缺口只列 TPL149，部门缺口合计 24,950、1 个项目、1 个逾期。
+    verifiedBy: [test_an_overdue_shortfall_is_followed_up_as_attention]
+    ontology: [Project.paymentShortfallAmount, Project.overduePaymentShortfalls, Project.riskReasons, Project.overduePaymentNodes, portfolioHealth, departmentOperatingReview]
+  - id: R4
+    statement: 经营收入只按 CRM：部门经营的回款（含税）、经营收入·不含税与按月收入全部来自 CRM 回款变动台账（本年签约合同的期初估算与各次上传的变动，D68），不再对有已确认回款节点的项目改用回款节点；系统中确认的到账不计入经营收入，复盘的来源拆分只有「CRM 回款变动」「估算」。
+    basis: D72（用户：实际以 CRM 中反馈为准；选择「经营收入只按 CRM」），修订 D68 的「Confirmed nodes win」。
+    acceptance: 确认首期款到账后回款（含税）不变、来源中没有 confirmed；上传 TPL149 本年签约、回款 300,000 的合同后回款（含税）增加 300,000，全部为估算；上传本年签约、回款 106,000 的合同时经营收入·不含税 100,000。
+    verifiedBy: [test_revenue_follows_crm_not_the_systems_confirmations, test_crm_counts_even_where_payment_nodes_were_confirmed, test_revenue_contract_value_and_tax, test_gross_profit_uses_the_cost_cutoff]
+    ontology: [CrmReceiptChange, departmentOperatingReview, OperatingPolicy.defaultTaxRatePercent]
+  - id: R5
+    statement: 在系统中维护回款节点的项目，比对 系统确认到账合计 − CRM 已回款：为 0「一致」，大于 0「CRM 尚未更新」，小于 0「系统未确认到账」（Project.crmReceiptCheck / crmReceiptDifference）；没有回款节点的项目不比对。差异只作提醒：显示在项目详情（附两边金额）与项目列表回款列，可按「与 CRM 回款不一致」筛选，部门经营给出项目数；不计入风险原因、风险等级和待处理事项。
+    basis: D72（用户：差异要提醒，但不是警告；选择「项目详情 + 列表标记」）；D44 的单向「CRM 待同步到账」保留。
+    acceptance: TPL149 CRM 回款为 0、未确认时一致；确认首期款后为 CRM 尚未更新、差额 74,950，风险原因中没有 CRM；上传回款 74,950 后一致；上传回款 100,000 后为系统未确认到账、差额 −25,050；没有回款节点的项目比对为空。
+    verifiedBy: [test_confirmed_receipts_are_compared_with_crm_as_a_reminder, test_crm_sync_pending_is_an_ontology_property]
+    ontology: [Project.crmReceiptDifference, Project.crmReceiptCheck, CrmReceiptCheck, Project.crmSyncPendingAmount, portfolioHealth]
+
+exceptions:
+  - rule: R1
+    case: 客户多付（到账金额超过未到账金额）或合同变更后金额增加。
+    handling: 拒绝确认，提示未到账金额；先在部分到账之前修改回款计划（或回款约定）金额，再确认。部分到账后计划锁定，多付部分由 CRM 反映，经营收入不受影响（R4）。
+    basis: 节点金额是合同约定，超额到账多半是录入错误；以 CRM 为准时多付不会丢失收入。
+  - rule: R1
+    case: 多次部分到账，各次日期不同。
+    handling: 节点只保留累计到账金额和最近一次到账日期，各次金额与日期写在备注和动作审计日志中；年度归集按最近一次到账日期的年份（receivedYear）。
+    basis: 收入已改由 CRM 计算（R4），节点的到账记录用于监管，逐笔明细从审计可追溯。
+  - rule: R1
+    case: 9.2.0 以前确认过的节点（一律按计划金额记为已到账）。
+    handling: 不追溯；需要更正时由管理人员核对 CRM 后处理（CRM 比对会提示差异）。
+    basis: 当时没有部分到账的口径；R5 的提醒能发现不一致。
+  - rule: R2
+    case: 部分到账后发现计划金额本身录错。
+    handling: 不能直接修改；按实际情况确认剩余到账或保持缺口，并在调整缺口日期的原因中说明；必要时由管理员在数据层更正。
+    basis: 已有到账记录的计划修改会让缺口和审计对不上。
+  - rule: R3
+    case: 客户明确不再支付剩余款项（坏账、合同减免）。
+    handling: 本期不提供「核销缺口」；缺口持续显示，可通过管理干预记录处理结论，CRM 侧按实际调整。
+    basis: 核销涉及财务口径，用户未提出，留作后续需求。
+  - rule: R3
+    case: 部分到账节点的原计划日期已过，但缺口预计到账日期未到。
+    handling: 不算回款节点逾期、不算缺口逾期（客户已按期付了一部分），待办按缺口预计日期提示。
+    basis: 用户选择逾期按预计到账日期判断、关注级。
+  - rule: R4
+    case: CRM 尚未更新时，系统已确认的到账不计入经营收入，收入暂时偏低。
+    handling: 接受滞后；项目上显示「CRM 尚未更新」提醒补录，补录后按上传日计入（D68 变动）。
+    basis: 用户：实际以 CRM 中反馈为准。
+  - rule: R4
+    case: 项目层面的确认收入、成本超前等经营口径（Project.confirmedRevenue，暂停的人天经营口径）。
+    handling: 仍按项目已到账回款节点计算，用于项目监管，不参与部门经营收入。
+    basis: D72 只改部门经营收入的来源；项目口径的重构未提出。
+  - rule: R5
+    case: 项目没有在系统中维护回款节点（大多数 CRM 导入的项目）。
+    handling: 不比对，比对为空，不提醒。
+    basis: 这些项目没有系统确认可比，提醒会覆盖几乎所有项目而失去意义。
+  - rule: R5
+    case: CRM 回款包含系统中没有约定节点的合同或款项（例如补充合同、往年回款）。
+    handling: 显示为「系统未确认到账」，由项目经理核对后补建回款约定或忽略；不影响风险。
+    basis: 差异只作提醒，判断交给人。
+  - rule: R5
+    case: 金额相差几分钱（四舍五入）。
+    handling: 按两位小数精确比对，任何非零差额都提醒。
+    basis: 金额按两位小数存档（v1.44.4），四舍五入差异应在源头更正。

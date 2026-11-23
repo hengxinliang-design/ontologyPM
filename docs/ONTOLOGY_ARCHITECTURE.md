@@ -656,6 +656,14 @@ when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, not
 
 规模：19 个对象类型、5 个对象类型组、30 种关系、27 个动作、22 个函数、22 个值类型、2 个安全标记。构建包见 [2026-11-23-commission-projects.yaml](./ontology-builds/2026-11-23-commission-projects.yaml)。
 
+### 11.45 部分到账与 CRM 回款比对（v9.2.0）
+
+需求基线 D71。`maintenance_rules.payment_receipt` / `outstanding_amount` / `shortfall_due_date` 是唯一实现，动作的提交条件 `paymentReceipt`、`shortfallDueDate` 与仓储 `confirm_payment_node`、`set_shortfall_due_date` 共用；`locked("paymentNode", "partially_paid")` 让部分到账的节点不能编辑或删除。表 payment_nodes 新增 remaining_due_date（`db._migrate` 补列）。`derive_project` 把部分到账节点的待办改为缺口（金额、预计日期、`partial`），缺口逾期给关注级风险原因与 PAYMENT_SHORTFALL 预警，并从「回款节点逾期」中排除；`_payment_summary` 的下一笔按缺口日期排序并带 `shortfall_amount`。`portfolioHealth` 新增参数 `paymentFollowUp`（shortfall / crm_difference）；部门复盘新增 `payment_follow_up`，策略信号列出缺口逾期项目。
+
+需求基线 D72。`DepartmentAnalysis.department_review` 的回款（含税）只取 `crm_receipts.revenue_rows`（不再跳过有已确认节点的项目），`sources` 去掉 confirmed。`derive_project` 对有回款节点的项目给出 `crm_receipt_difference`（系统确认合计 − CRM 已回款）与 `crm_receipt_check`（值类型 CrmReceiptCheck），只作提醒、不进风险；无财务权限时差额脱敏。新增为主，次版本升为 9.2.0。
+
+规模：19 个对象类型、5 个对象类型组、30 种关系、28 个动作、22 个函数、23 个值类型、2 个安全标记。构建包见 [2026-11-23-partial-receipts.yaml](./ontology-builds/2026-11-23-partial-receipts.yaml)。
+
 ## 12. 代码结构
 
 ```text

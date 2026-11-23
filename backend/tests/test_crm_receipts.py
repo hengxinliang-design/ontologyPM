@@ -62,12 +62,15 @@ def test_crm_receipt_changes_become_revenue(tmp_path):
                          ("RCP102", "baseline", "50000.00"), ("RCP102", "change", "-10000.00")]
 
 
-def test_confirmed_payment_nodes_win_over_crm_changes(tmp_path):
-    """A project with confirmed 回款节点 uses them; its CRM changes are not counted again."""
+def test_crm_counts_even_where_payment_nodes_were_confirmed(tmp_path):
+    """D72 (replaces D68's 「Confirmed nodes win」): CRM is the record of what was received, so a project's CRM receipts
+    count whether or not its 回款节点 were confirmed here; the confirmations themselves are not revenue."""
     with TestClient(create_app(settings(tmp_path))) as client:
         today = client.app.state.project_repository.today()
-        receive(client, "首期款", "106000", f"{today.year}-01-10")
         before, _ = collections(client, today)
+        receive(client, "首期款", None, f"{today.year}-01-10")
+        assert collections(client, today)[0] == before, "a confirmation alone is not revenue"
         upload(client, [contract("TPL149", f"{today.year}-01-05", "300000", "9101")])
         actual, sources = collections(client, today)
-        assert actual == before and sources["opening_estimate"] == 0, "TPL149 has a confirmed 回款节点"
+        assert actual - before == Decimal("300000") and sources["opening_estimate"] == Decimal("300000")
+        assert "confirmed" not in sources

@@ -12,6 +12,7 @@ from datetime import date
 from decimal import ROUND_CEILING, Decimal
 from typing import Any
 
+from ...maintenance_rules import outstanding_amount
 from ...project_repository import (
     CAPPED_TYPES,
     LIFECYCLE_STATUS_ORDER,
@@ -159,8 +160,16 @@ def derive_project(
         for row in milestones
     )
     overdue_payments = sum(
-        row["planned_date"] < today and row["status"] != "paid" for row in payments
+        row["planned_date"] < today and row["status"] not in ("paid", "partially_paid") for row in payments
     )
+    # D71: a node the customer paid in part keeps its shortfall open until the rest arrives, expected on the date the
+    # manager gave when confirming. Past that date it is 关注 (not 严重: the node itself was paid in time, in part).
+    shortfall_nodes = [row for row in payments if row["status"] == "partially_paid"]
+    shortfall_amount = sum(
+        (outstanding_amount(row["planned_amount"], row["actual_amount"], row["status"]) for row in shortfall_nodes),
+        Decimal("0"),
+    )
+    overdue_shortfalls = sum((row.get("remaining_due_date") or row["planned_date"]) < today for row in shortfall_nodes)
     # D32/D33: an open intervention past its due date is a to-do reminder, not a risk reason.
     overdue_interventions = [
         row for row in interventions
@@ -208,6 +217,8 @@ def derive_project(
     if overdue_payments:
         critical = True
         risk_reasons.append(f"{overdue_payments} 个回款节点逾期")
+    if overdue_shortfalls:
+        risk_reasons.append(f"{overdue_shortfalls} 个回款缺口逾期未到账")
     # D70: a 软件佣金 project is not maintained, so nothing missing is a risk (overdue or over-budget data still is).
     if contract_type == "unknown" and not kind["commission"]:
         risk_reasons.append("合同类型尚未设置")
@@ -243,14 +254,18 @@ def derive_project(
         )
 
     for row in payments:
-        todo_events.append(
-            _todo_event(
-                "payment", row["payment_node_id"], row["name"],
-                row["planned_date"], row["status"] == "paid", today_date,
-                amount=row["planned_amount"],
-                completed_at=row.get("actual_date"),
-            )
+        partial = row["status"] == "partially_paid"
+        event = _todo_event(
+            "payment", row["payment_node_id"], row["name"],
+            (row.get("remaining_due_date") or row["planned_date"]) if partial else row["planned_date"],
+            row["status"] == "paid", today_date,
+            amount=_format_decimal(outstanding_amount(row["planned_amount"], row["actual_amount"], row["status"]))
+            if partial else row["planned_amount"],
+            completed_at=row.get("actual_date"),
         )
+        if partial:  # D71: the to-do is the shortfall, due on its expected date
+            event.update({"partial": True, "received_amount": row["actual_amount"], "planned_amount": row["planned_amount"]})
+        todo_events.append(event)
     todo_events.sort(
         key=lambda event: (event["completed"], event["due_date"], event["event_type"])
     )
@@ -324,6 +339,15 @@ def derive_project(
     # D44: receipts confirmed in the system that the CRM has not recorded yet. The two figures stay independent
     # (a later CRM import does not overwrite a confirmation); the gap is only reported, never netted off.
     crm_sync_pending_amount = max(received_amount - contract_received_amount, Decimal("0"))
+    # D72: CRM is the record of what was received (it is updated by hand, later); the system's confirmations are
+    # compared with it, both ways, for projects that manage payment nodes here. A difference is a reminder, not a risk.
+    crm_receipt_difference = received_amount - contract_received_amount if payments else None
+    crm_receipt_check = (
+        None if crm_receipt_difference is None
+        else "matched" if crm_receipt_difference == 0
+        else "crm_behind" if crm_receipt_difference > 0
+        else "system_behind"
+    )
     master_category = kind["master_category"]
     # “类别” is a CRM business field, not the internal project/opportunity
     # classification above.  A project can aggregate several contract rows;
@@ -379,6 +403,19 @@ def derive_project(
         if event["completed"] or event["urgency"] not in {
             "overdue", "due_today", "due_soon"
         }:
+            continue
+        if event.get("partial"):
+            anomaly_alerts.append(
+                {
+                    "code": "PAYMENT_SHORTFALL",
+                    "severity": "warning",
+                    "title": f"{event['name']} · 回款缺口{event['label']}",
+                    "detail": (
+                        f"部分到账：已到账 {_format_decimal(Decimal(event['received_amount'] or '0'))} 元，"
+                        f"缺口 {_format_decimal(Decimal(event['amount'] or '0'))} 元预计 {event['due_date']} 到账"
+                    ),
+                }
+            )
             continue
         anomaly_alerts.append(
             {
@@ -443,6 +480,11 @@ def derive_project(
         "outstanding_receivable_amount": _format_decimal(outstanding_receivable_amount),
         "received_amount": _format_decimal(received_amount),
         "crm_sync_pending_amount": _format_decimal(crm_sync_pending_amount),
+        "crm_receipt_difference": _format_decimal(crm_receipt_difference) if crm_receipt_difference is not None else None,
+        "crm_receipt_check": crm_receipt_check,
+        "payment_shortfall_amount": _format_decimal(shortfall_amount),
+        "payment_shortfall_nodes": len(shortfall_nodes),
+        "overdue_payment_shortfalls": overdue_shortfalls,
         "invoiced_amount": _format_decimal(invoiced_amount),
         "planned_person_days": _format_decimal(planned_days) if planned_days is not None else None,
         "budget_hours": _format_decimal(budget_hours) if budget_hours is not None else None,
@@ -680,7 +722,9 @@ def _payment_summary(
 ) -> dict[str, Any]:
     paid = [row for row in payments if row["status"] == "paid"]
     open_items = [row for row in payments if row["status"] != "paid"]
-    next_payment = min(open_items, key=lambda row: row["planned_date"]) if open_items else None
+    # D71: a partly received node is next by the date its shortfall is expected.
+    due = lambda row: (row.get("remaining_due_date") or row["planned_date"]) if row["status"] == "partially_paid" else row["planned_date"]
+    next_payment = min(open_items, key=due) if open_items else None
     planned_amount = sum(
         (Decimal(row["planned_amount"]) for row in payments),
         Decimal("0"),
@@ -701,7 +745,10 @@ def _payment_summary(
                 "planned_date": next_payment["planned_date"],
                 "planned_amount": next_payment["planned_amount"],
                 "status": next_payment["status"],
-                "deadline": _deadline(next_payment["planned_date"], False, today),
+                "shortfall_amount": _format_decimal(outstanding_amount(
+                    next_payment["planned_amount"], next_payment["actual_amount"], next_payment["status"]))
+                if next_payment["status"] == "partially_paid" else None,
+                "deadline": _deadline(due(next_payment), False, today),
             }
             if next_payment else None
         ),
@@ -1022,6 +1069,10 @@ def _project_health_row(
         "contract_value": project.get("contract_value"),
         "crm_received_amount": project.get("crm_received_amount"),
         "crm_sync_pending_amount": project.get("crm_sync_pending_amount"),
+        "crm_receipt_check": project.get("crm_receipt_check"),
+        "crm_receipt_difference": project.get("crm_receipt_difference"),
+        "payment_shortfall_amount": project.get("payment_shortfall_amount"),
+        "overdue_payment_shortfalls": project.get("overdue_payment_shortfalls", 0),
         "revenue_settlement_basis": project.get("revenue_settlement_basis"),
         "recognized_revenue_amount": project.get("recognized_revenue_amount"),
         "outstanding_receivable_amount": project.get("outstanding_receivable_amount"),

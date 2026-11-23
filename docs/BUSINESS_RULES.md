@@ -106,6 +106,9 @@ ERP 软件代理销售的佣金不需要交付管理，单独成为主数据类�
 | 客户汇总金额 | 客户的合同总额、已回款、已开票分别是该客户全部合同/订单的 CRM 总金额、回款金额、开票金额之和；商机不计入，空金额按 0；不含回款节点的人工到账（本体 5.3.0） | `Customer.totalContractValue`、`totalReceivedAmount`、`totalInvoicedAmount` |
 | 确认收入 | 随人天经营口径暂停（本体 4.0.0），见 11.1；系统目前不提供确认收入 | — |
 | 回款节点 | 人工约定和到账确认独立于 CRM 实际回款；节点数、计划金额、实际金额单独汇总，不覆盖 CRM 金额 | `PaymentNode` |
+| 部分到账（9.2.0，D71） | 确认到账填本次金额，缺省为未到账金额（计划 − 已到账），须大于 0、不超过未到账金额；少于时为「部分到账」，须填不早于今天的缺口预计到账日期，可多次确认直到收齐；部分到账的节点锁定计划，缺口日期用「调整缺口预计到账日期」修改并记原因 | `confirmPaymentReceived`（提交条件 `paymentReceipt`）、`setShortfallDueDate`；`PaymentNode.shortfallAmount`、`remainingDueDate` |
+| 回款缺口监管（D71） | 缺口进入待办（回款缺口）；过了预计到账日期仍未收齐：待处理事项 PAYMENT_SHORTFALL 与风险原因「N 个回款缺口逾期未到账」，关注级；该节点不再按原计划日期算回款节点逾期；部门经营汇总缺口金额、项目数、逾期项目数 | `Project.paymentShortfallAmount`、`overduePaymentShortfalls`；`portfolioHealth(paymentFollowUp=shortfall)`；复盘 `payment_follow_up` |
+| 与 CRM 比对（D72） | 维护了回款节点的项目：系统确认到账合计 − CRM 已回款，0 为一致，正为「CRM 尚未更新」，负为「系统未确认到账」；只作提醒（项目详情、列表回款列、筛选、部门项目数），不计入风险和待处理事项；CRM 为准 | `Project.crmReceiptDifference`、`crmReceiptCheck`；`portfolioHealth(paymentFollowUp=crm_difference)` |
 | 回款约定数与回款节点数 | 回款节点由关联了里程碑的回款约定产生（6.0.0 起不再独立新建回款节点；存量的独立节点和里程碑上的历史回款事件仍计入）；回款约定未关联里程碑时还没有回款节点。项目同时显示回款约定数、待关联回款约定数和回款节点数（本体 5.5.0） | `Project.paymentTermCount`、`unlinkedPaymentTermCount`、`paymentNodeTotal` |
 | 关联约定的里程碑 | 里程碑只有关联回款约定时才产生回款节点：金额取约定金额，日期取里程碑计划完成日，修改计划完成日时回款日期随之更新（已到账的不变）。7.0.0 起不能在里程碑上单独填写回款日期和金额；已有的历史回款事件保留，关联约定后被替换。表单选中约定时显示约定金额和回款比例 | `createMilestone`、`editMilestone` |
 
@@ -349,7 +352,7 @@ ERP 软件代理销售的佣金不需要交付管理，单独成为主数据类�
 
 | 指标 | 口径 | 本体位置 |
 | --- | --- | --- |
-| 回款（含税，参考） | 当年到账的回款：已到账回款节点、到账日期在当年且不晚于统计月份末，含往年签约合同的回款；没有任何已确认回款节点的项目，改用 CRM 回款变动——每次上传合同列表时合同 CRM 累计回款相对上次的变化，记在上传当天（减少记负数），首次出现的本年签约合同的已有回款按签约月份估算（D68） | `departmentOperatingReview()` 的 `collections`（含 `sources`：系统确认 / CRM 回款变动 / 估算）；`CrmReceiptChange` |
+| 回款（含税，参考） | 以 CRM 为准（D72，9.2.0 起）：所有项目都用 CRM 回款变动——每次上传合同列表时合同 CRM 累计回款相对上次的变化，记在上传当天（减少记负数），首次出现的本年签约合同的已有回款按签约月份估算（D68）；计入日期在当年且不晚于统计月份末。系统中确认的回款节点到账用于回款监管，不计入 | `departmentOperatingReview()` 的 `collections`（含 `sources`：CRM 回款变动 / 估算）；`CrmReceiptChange` |
 | 经营收入·不含税 | 回款（含税）÷ (1 + 增值税率)；增值税率为运营口径参数，默认 6%；与年度计划「经营收入目标（不含税）」对照（D69） | `departmentOperatingReview()` 的 `revenue_excl_tax`；`OperatingPolicy.defaultTaxRatePercent` |
 | 合同额 | 当年签约的全部合同金额（CRM 合同总金额，含税），不分税前税后 | `new_contracts` |
 | 经营成本 | 财务线下提供、按月录入的六类成本合计：人工成本、绩效奖金、差旅费、外包成本、培训成本、其他；某月未录入不等于 0 | `OperatingCost`，动作「录入经营成本」 |

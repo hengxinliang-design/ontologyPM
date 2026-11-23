@@ -170,6 +170,7 @@ export function fetchProjectHealth(filters: {
   contractType?: string;
   riskLevel?: string;
   maintenance?: string;
+  paymentFollowUp?: string;
   masterCategory?: string;
   category?: string;
   query?: string;
@@ -180,8 +181,8 @@ export function fetchProjectHealth(filters: {
   return ontologyFunction<ProjectHealthResponse>("portfolioHealth", {
     month: filters.month, startMonth: filters.startMonth, endMonth: filters.endMonth, projectNumber: filters.projectNumber,
     lifecycleStatus: filters.lifecycleStatus, contractType: filters.contractType, riskLevel: filters.riskLevel,
-    maintenance: filters.maintenance, masterCategory: filters.masterCategory, category: filters.category, query: filters.query,
-    cursor: filters.cursor, pageSize: filters.pageSize
+    maintenance: filters.maintenance, paymentFollowUp: filters.paymentFollowUp, masterCategory: filters.masterCategory,
+    category: filters.category, query: filters.query, cursor: filters.cursor, pageSize: filters.pageSize
   });
 }
 
@@ -417,8 +418,23 @@ export async function confirmMilestone(_projectNumber: string, milestoneId: stri
   await ontologyAction("confirmMilestoneCompletion", { milestone: milestoneId, confirmedBy });
 }
 
-export async function confirmPayment(_projectNumber: string, paymentNodeId: string, confirmedBy: string): Promise<void> {
-  await ontologyAction("confirmPaymentReceived", { paymentNode: paymentNodeId, confirmedBy });
+export interface PaymentReceipt {
+  /** This receipt; empty = everything still outstanding (D71). */
+  actualAmount?: string;
+  actualDate?: string;
+  /** Required when the receipt is short of what is outstanding (D71). */
+  remainingDueDate?: string;
+}
+
+export async function confirmPayment(_projectNumber: string, paymentNodeId: string, confirmedBy: string, receipt: PaymentReceipt = {}): Promise<void> {
+  const parameters: Record<string, unknown> = { paymentNode: paymentNodeId, confirmedBy };
+  for (const [key, value] of Object.entries(receipt)) if (value) parameters[key] = value;
+  await ontologyAction("confirmPaymentReceived", parameters);
+}
+
+/** D71: move the date a partly received node's shortfall is expected. */
+export async function setShortfallDueDate(paymentNodeId: string, remainingDueDate: string, reason: string): Promise<void> {
+  await ontologyAction("setShortfallDueDate", { paymentNode: paymentNodeId, remainingDueDate, ...(reason ? { reason } : {}) });
 }
 
 export interface CrmImportResult {

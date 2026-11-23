@@ -211,6 +211,18 @@ def rollup(items: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def payment_follow_up(projects: list[dict[str, Any]]) -> dict[str, Any]:
+    """D71 / D72: money the department is still chasing on partly received nodes, and how many projects' confirmed
+    receipts differ from CRM (a reminder: CRM is updated by hand, later)."""
+    short = [p for p in projects if p.get("payment_shortfall_nodes")]
+    return {
+        "shortfall_amount": money(sum((d(p.get("payment_shortfall_amount")) or ZERO for p in short), ZERO)),
+        "shortfall_projects": len(short),
+        "overdue_shortfall_projects": sum(1 for p in short if p.get("overdue_payment_shortfalls")),
+        "crm_difference_projects": sum(1 for p in projects if p.get("crm_receipt_check") in ("crm_behind", "system_behind")),
+    }
+
+
 def after_tax(amount: Decimal | None, tax_rate_percent: Decimal) -> Decimal | None:
     """D22/D69: operating revenue 不含税 = receipts (含税) ÷ (1 + VAT rate)."""
     return None if amount is None else amount / (Decimal(1) + tax_rate_percent / HUNDRED)
@@ -402,29 +414,15 @@ class DepartmentAnalysis:
                 new_contracts += d(record.get("total_amount")) or ZERO
                 if record.get("project_number") in commission_projects:
                     commission_contracts += d(record.get("total_amount")) or ZERO
-        # Operating revenue (D22): receipts confirmed in the year, by month, whatever year the contract was signed.
+        # Operating revenue (D22, D68, D72): CRM is the record of what was received, so every project's receipts come
+        # from the CRM 回款金额 changes between uploads (an opening estimate for contracts signed this year, then each
+        # change on its upload day). Receipts confirmed in this system are for supervising payments; how they differ
+        # from CRM is a reminder on the project (Project.crmReceiptCheck), not revenue.
         collections_ytd = ZERO
         revenue_by_month: dict[str, Decimal] = defaultdict(lambda: ZERO)
-        sources = {"confirmed": ZERO, "crm_changes": ZERO, "opening_estimate": ZERO}
+        sources = {"crm_changes": ZERO, "opening_estimate": ZERO}
         commission_collections = ZERO
-        confirmed_projects: set[str] = set()
-        for project in projects:
-            for payment in project.get("payment_nodes", []):
-                if payment.get("status") in PAID_STATUSES:
-                    confirmed_projects.add(project["project_number"])
-                actual_date = payment.get("actual_date") or ""
-                if payment.get("status") in PAID_STATUSES and actual_date[:4] == str(year) and actual_date <= period_end:
-                    amount = d(payment.get("actual_amount")) or ZERO
-                    collections_ytd += amount
-                    sources["confirmed"] += amount
-                    if project["project_number"] in commission_projects:
-                        commission_collections += amount
-                    revenue_by_month[actual_date[:7]] += amount
-        # D68: projects without confirmed 回款节点 take their receipts from the CRM 回款金额 changes between uploads
-        # (an opening estimate for contracts signed this year, then each change on its upload day).
         for row in revenue_rows(self.database, year, period_end):
-            if row["project_number"] in confirmed_projects:
-                continue
             amount = d(row["change_amount"]) or ZERO
             collections_ytd += amount
             sources["opening_estimate" if row["kind"] == "opening_estimate" else "crm_changes"] += amount
@@ -486,8 +484,12 @@ class DepartmentAnalysis:
             payments = project.get("payment_nodes", [])
             unpaid = [p for p in payments if p.get("status") not in PAID_STATUSES]
             overdue = [p for p in unpaid if p.get("planned_date") and p["planned_date"] < today_iso]
+            short = [p for p in payments if p.get("status") == "partially_paid"
+                     and (p.get("remaining_due_date") or p.get("planned_date") or "9999") < today_iso]
             if overdue:
                 acceptance.append((project["project_number"], f"{len(overdue)} 个回款节点逾期未到账"))
+            elif short:
+                acceptance.append((project["project_number"], f"{len(short)} 个回款缺口逾期未到账（部分到账，D71）"))
             elif project["lifecycle_status"] in CLOSED_LIFECYCLES and unpaid:
                 acceptance.append((project["project_number"], f"交付已结束，仍有 {len(unpaid)} 个回款节点未到账"))
         recent_projects = {code for p in people.values() for code in p["months"].get(month, {}).get("projects", set())}
@@ -513,4 +515,5 @@ class DepartmentAnalysis:
             "utilization_by_month": utilization_by_month,
             "signals": strategy_signals(facts, policy),
             "headcount": headcount,
+            "payment_follow_up": payment_follow_up(projects),
         }

@@ -22,6 +22,9 @@ LOCKS: dict[str, tuple[str, str]] = {
 
 def locked(kind: str, status: Any) -> str | None:
     locked_status, reason = LOCKS[kind]
+    if kind == "paymentNode" and status == "partially_paid":
+        # D71: money has arrived against this node, so its plan is fixed; the shortfall date has its own action.
+        return "回款已部分到账，不能修改或删除；缺口的预计到账日期请用「调整缺口预计到账日期」"
     return reason if status == locked_status else None
 
 
@@ -70,6 +73,52 @@ def hours_per_person_day(hours: Any) -> str | None:
 def not_after_today(day: Any, today: str, label: str) -> str | None:
     """D40: a date that records something that happened (a payment received) cannot be in the future."""
     return f"{label}不能晚于今天（{today}）" if day and str(day) > today else None
+
+
+def outstanding_amount(planned: Any, received: Any, status: Any) -> Decimal:
+    """D71: what is still to arrive on a payment node — the planned amount less receipts already confirmed."""
+    already = _money(received) if status == "partially_paid" else Decimal("0")
+    return max(_money(planned) - already, Decimal("0"))
+
+
+def payment_receipt(planned: Any, received: Any, status: Any, amount: Any, remaining_due_date: Any, today: str) -> str | None:
+    """D71 (user 2026-11-23): a customer may pay part of a node. A receipt is more than 0 and at most what is
+    outstanding (no amount = all of it); a receipt short of the outstanding amount needs the date the shortfall is
+    expected, not before today."""
+    outstanding = outstanding_amount(planned, received, status)
+    if amount in (None, ""):
+        return None
+    value = _money(amount)
+    if value <= 0:
+        return "到账金额必须大于 0"
+    if value > outstanding:
+        return f"到账金额超过未到账金额 {outstanding:.2f} 元"
+    if value < outstanding:
+        if not remaining_due_date:
+            return f"部分到账（缺口 {outstanding - value:.2f} 元）须填写缺口的预计到账日期"
+        if str(remaining_due_date) < today:
+            return f"缺口的预计到账日期不能早于今天（{today}）"
+    return None
+
+
+def shortfall_due_date(status: Any, remaining_due_date: Any, today: str) -> str | None:
+    """D71: only a partly received node has a shortfall date to move, and it is not set in the past."""
+    if status != "partially_paid":
+        return "只有部分到账的回款节点有缺口，无需调整"
+    if not remaining_due_date:
+        return "请填写缺口的预计到账日期"
+    if str(remaining_due_date) < today:
+        return f"缺口的预计到账日期不能早于今天（{today}）"
+    return None
+
+
+def _money(value: Any) -> Decimal:
+    if isinstance(value, dict):
+        value = value.get("amount")
+    try:
+        return Decimal(str(value)) if value not in (None, "") else Decimal("0")
+    except (InvalidOperation, ValueError):
+        return Decimal("0")
 
 
 def payment_ratio(ratio: Any) -> str | None:

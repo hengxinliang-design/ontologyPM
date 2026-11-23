@@ -40,7 +40,7 @@ definition:
   apiName: PaymentNode
   displayName: 回款节点
   pluralDisplayName: 回款节点
-  description: 人工维护的回款计划；到账需由管理人员确认，确认后锁定。
+  description: 人工维护的回款计划；到账需由管理人员确认，全部到账后锁定。客户只付一部分时为「部分到账」，缺口按预计到账日期跟踪（D71）。
   primaryKey: paymentNodeId
   titleProperty: name
   datasource: paymentNodes
@@ -57,8 +57,10 @@ definition:
     - {apiName: plannedDate, displayName: 计划回款日, type: date, sourceKind: manual, source: payment_nodes.planned_date}
     - {apiName: plannedAmount, displayName: 计划金额, type: money, sourceKind: manual, source: payment_nodes.planned_amount, marking: FINANCE, unit: yuan}
     - {apiName: actualDate, displayName: 到账日期, type: date, sourceKind: manual, source: payment_nodes.actual_date}
-    - {apiName: receivedYear, displayName: 到账年度, type: integer, sourceKind: derived, source: 状态为已到账时到账日期的年份，否则为空；年度计划按它归集本年到账回款（D30）, unit: none}
-    - {apiName: actualAmount, displayName: 到账金额, type: money, sourceKind: manual, source: payment_nodes.actual_amount, marking: FINANCE, unit: yuan}
+    - {apiName: receivedYear, displayName: 到账年度, type: integer, sourceKind: derived, source: 状态为已到账或部分到账时（最近一次）到账日期的年份，否则为空；年度计划按它归集本年到账回款（D30、D71）, unit: none}
+    - {apiName: actualAmount, displayName: 到账金额, type: money, sourceKind: manual, source: payment_nodes.actual_amount；多次部分到账时为累计金额（D71）, marking: FINANCE, unit: yuan}
+    - {apiName: shortfallAmount, displayName: 回款缺口, type: money, sourceKind: derived, source: 部分到账时 = 计划金额 − 到账金额，否则为空（D71）, marking: FINANCE, unit: yuan}
+    - {apiName: remainingDueDate, displayName: 缺口预计到账日期, type: date, sourceKind: manual, source: payment_nodes.remaining_due_date；部分到账时确认人填写，可用「调整缺口预计到账日期」修改；过期未到账为逾期（D71）}
     - {apiName: status, displayName: 状态, type: enum, valueType: PaymentStatus, sourceKind: manual, source: payment_nodes.status}
     - {apiName: linkedMilestoneId, displayName: 关联里程碑, type: string, sourceKind: derived, source: milestones.payment_node_id 反查}
     - {apiName: notes, displayName: 备注, type: string, sourceKind: manual, source: payment_nodes.notes}

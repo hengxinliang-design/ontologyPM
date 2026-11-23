@@ -868,8 +868,12 @@ class ProjectRepository:
     def confirm_payment_node(
         self, project_number: str, payment_node_id: str, confirmed_by: str,
         actual_amount: Any | None = None, actual_date: str | None = None,
+        remaining_due_date: str | None = None,
     ) -> dict[str, Any]:
-        rules.ensure(rules.not_after_today(actual_date, self.today().isoformat(), "到账日期"))
+        """Confirms a receipt on a payment node (D71): all that is outstanding by default; a smaller amount leaves the
+        node 部分到账 with its shortfall and the date that is expected, and can be confirmed again later."""
+        today = self.today().isoformat()
+        rules.ensure(rules.not_after_today(actual_date, today, "到账日期"))
         with self.database.connect() as connection:
             row = connection.execute(
                 f"SELECT * FROM payment_nodes WHERE payment_node_id=? AND project_number=? AND {ACTIVE_ROW}",
@@ -877,15 +881,47 @@ class ProjectRepository:
             ).fetchone()
             if row is None:
                 raise KeyError("payment node not found")
-            amount = _decimal_text(actual_amount if actual_amount not in (None, "") else row["planned_amount"])
-            confirmed_note = f"确认人：{confirmed_by}"
-            notes = f"{row['notes']}\n{confirmed_note}" if row["notes"] else confirmed_note
+            rules.ensure(rules.LOCKS["paymentNode"][1] if row["status"] == "paid" else None)
+            rules.ensure(rules.payment_receipt(row["planned_amount"], row["actual_amount"], row["status"],
+                                               actual_amount, remaining_due_date, today))
+            outstanding = rules.outstanding_amount(row["planned_amount"], row["actual_amount"], row["status"])
+            receipt = Decimal(_decimal_text(actual_amount)) if actual_amount not in (None, "") else outstanding
+            already = Decimal(row["actual_amount"] or "0") if row["status"] == "partially_paid" else Decimal("0")
+            total = already + receipt
+            complete = receipt >= outstanding
+            received_on = actual_date or today
+            note = f"到账 {receipt:.2f} 元（{received_on}，确认人：{confirmed_by}）" if not complete or already else f"确认人：{confirmed_by}"
+            if not complete:
+                note += f"；缺口 {outstanding - receipt:.2f} 元，预计 {remaining_due_date} 到账"
+            notes = f"{row['notes']}\n{note}" if row["notes"] else note
             connection.execute(
                 """
-                UPDATE payment_nodes SET actual_date=?, actual_amount=?, status='paid',
+                UPDATE payment_nodes SET actual_date=?, actual_amount=?, status=?, remaining_due_date=?,
                     notes=?, updated_at=? WHERE payment_node_id=?
                 """,
-                (actual_date or date.today().isoformat(), amount, notes, self._now(), payment_node_id),
+                (received_on, format(total, ".2f"), "paid" if complete else "partially_paid",
+                 None if complete else remaining_due_date, notes, self._now(), payment_node_id),
+            )
+            connection.commit()
+        return self._row_by_id("payment_nodes", "payment_node_id", payment_node_id)
+
+    def set_shortfall_due_date(
+        self, project_number: str, payment_node_id: str, remaining_due_date: str, actor: str, reason: str | None = None,
+    ) -> dict[str, Any]:
+        """D71: moves the date a partly received node's shortfall is expected; the reason is kept in the notes."""
+        with self.database.connect() as connection:
+            row = connection.execute(
+                f"SELECT * FROM payment_nodes WHERE payment_node_id=? AND project_number=? AND {ACTIVE_ROW}",
+                (payment_node_id, project_number),
+            ).fetchone()
+            if row is None:
+                raise KeyError("payment node not found")
+            rules.ensure(rules.shortfall_due_date(row["status"], remaining_due_date, self.today().isoformat()))
+            note = f"缺口预计到账日期 {row['remaining_due_date'] or '未设置'} → {remaining_due_date}（{actor}{'：' + reason if reason else ''}）"
+            notes = f"{row['notes']}\n{note}" if row["notes"] else note
+            connection.execute(
+                "UPDATE payment_nodes SET remaining_due_date=?, notes=?, updated_at=? WHERE payment_node_id=?",
+                (remaining_due_date, notes, self._now(), payment_node_id),
             )
             connection.commit()
         return self._row_by_id("payment_nodes", "payment_node_id", payment_node_id)

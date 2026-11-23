@@ -373,6 +373,8 @@ CREATE TABLE IF NOT EXISTS payment_nodes (
     actual_amount TEXT NOT NULL DEFAULT '0.00',
     status TEXT NOT NULL DEFAULT 'planned'
         CHECK (status IN ('planned', 'invoiced', 'partially_paid', 'paid')),
+    -- D71: when a node is partly received, the date the shortfall is expected.
+    remaining_due_date TEXT,
     notes TEXT,
     updated_at TEXT NOT NULL
 );
@@ -678,6 +680,9 @@ class Database:
 
     def _migrate(self, connection: sqlite3.Connection) -> None:
         """Apply additive migrations for databases created by earlier MVP builds."""
+        payment_columns = {row["name"] for row in connection.execute("PRAGMA table_info(payment_nodes)").fetchall()}
+        if payment_columns and "remaining_due_date" not in payment_columns:
+            connection.execute("ALTER TABLE payment_nodes ADD COLUMN remaining_due_date TEXT")  # D71
         milestone_columns = {
             row["name"]
             for row in connection.execute("PRAGMA table_info(milestones)").fetchall()
