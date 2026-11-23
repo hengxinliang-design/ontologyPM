@@ -1184,6 +1184,9 @@ class ProjectRepository:
         interventions = self._rows_grouped(
             "interventions", "project_number", "updated_at DESC", project_numbers
         )
+        with self.database.connect() as connection:
+            commission_marks = {row["project_number"]: row["mark"] for row in connection.execute(
+                "SELECT project_number, mark FROM project_commission_marks")}
         if self.require_crm_project_match:
             # The active CRM import is the project-master source of truth.
             # Unmatched worktime stays as raw source data until its CRM record
@@ -1206,9 +1209,26 @@ class ProjectRepository:
                 "payment_nodes": payments.get(project_number, []),
                 "payment_terms": payment_terms.get(project_number, []),
                 "interventions": interventions.get(project_number, []),
+                "commission_mark": commission_marks.get(project_number),
             }
             for project_number in project_numbers
         ]
+
+    def set_commission_mark(self, project_number: str, mark: str | None, actor: str, reason: str | None = None) -> None:
+        """D70: mark a project 软件佣金 (commission) or 普通项目 (normal) by hand; None returns it to the subject rule."""
+        if mark not in (None, "commission", "normal"):
+            raise ValueError("mark 只能是 commission、normal 或空（恢复自动判断）")
+        with self.database.connect() as connection:
+            if mark is None:
+                connection.execute("DELETE FROM project_commission_marks WHERE project_number = ?", (project_number,))
+            else:
+                connection.execute(
+                    """INSERT INTO project_commission_marks(project_number, mark, reason, updated_by, updated_at)
+                       VALUES (?, ?, ?, ?, ?)
+                       ON CONFLICT(project_number) DO UPDATE SET mark = excluded.mark, reason = excluded.reason,
+                           updated_by = excluded.updated_by, updated_at = excluded.updated_at""",
+                    (project_number, mark, reason, actor, self._now()))
+            connection.commit()
 
     def today(self) -> date:
         return datetime.now(ZoneInfo(self.timezone)).date()

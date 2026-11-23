@@ -266,7 +266,7 @@ export interface ProjectSummary {
   sales_owner: string | null;
   owner: string | null;
   project_manager: string | null;
-  master_category: "项目" | "商机";
+  master_category: "项目" | "商机" | "软件佣金";
   /** Corresponds to the imported contract/order CSV's “分类” field. */
   category: string | null;
   contract_type: ContractType;
@@ -335,6 +335,9 @@ export interface ProjectSummary {
 }
 
 export interface ProjectDetail extends ProjectSummary {
+  /** Why it is 软件佣金 (D70): "subject" = every contract subject names 佣金, "manual" = marked by hand. */
+  commission_source?: "subject" | "manual" | null;
+  commission_mark?: "commission" | "normal" | null;
   crm_records: CrmRecord[];
   monthly_time_entries: MonthlyTimeEntries[];
   pmo_resource_summary: PmoResourceSummary;
@@ -507,6 +510,8 @@ export interface ProjectHealthResponse {
     risk_warning_projects: number;
     /** Projects with unmet maintenance requirements (declared in the ontology metadata). */
     maintenance_pending_projects?: number;
+    /** 软件佣金 projects left out of the default list (D70). */
+    hidden_commission_projects?: number;
     critical_projects: number;
     warning_projects: number;
     healthy_projects: number;

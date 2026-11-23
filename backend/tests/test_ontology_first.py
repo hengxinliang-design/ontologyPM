@@ -46,7 +46,8 @@ def test_base_programs_hold_no_project_analytics():
 
 def test_project_properties_are_computed_by_declared_derivations(tmp_path):
     project = load_ontology().object_type("Project")
-    assert project.derivations == ("maintenanceStatus", "projectFacts", "projectInvestment")
+    # 9.1.0 (D70): projectKind first, so the maintenance checklist can skip 软件佣金 projects.
+    assert project.derivations == ("projectKind", "maintenanceStatus", "projectFacts", "projectInvestment")
     assert all(p.derived_from in project.derivations for p in project.properties if p.source_kind == "derived")
 
     # A derived property without a derivation is rejected when the metadata compiles.

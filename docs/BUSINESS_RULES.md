@@ -47,6 +47,18 @@
 
 销售阶段只描述销售过程，不作为转项目的判断依据。商机阶段和签约后的人天按签约日拆分，规则见[投入成本模型](./INVESTMENT_COST_MODEL.md)和 `CostObject`。
 
+### 1.3 软件佣金项目（本体 9.1.0，D70）
+
+ERP 软件代理销售的佣金不需要交付管理，单独成为主数据类别「软件佣金」：
+
+| 规则 | 口径 | 本体位置 |
+| --- | --- | --- |
+| 识别 | 合同主题含「佣金」为佣金合同；项目代码有合同且全部是佣金合同时为软件佣金（有任一普通合同仍为项目，只有商机仍为商机） | `Contract.commissionContract`；推导规则 `projectKind`；`Project.masterCategory`、`commissionSource` |
+| 人工标记 | 自动判断 / 软件佣金 / 普通项目，人工标记优先、两个方向都可改；不创建项目配置 | `Project.commissionMark`；动作 `setCommissionMark`；表 `project_commission_marks` |
+| 不维护 | 不适用任何维护要求，不出现「合同类型尚未设置」「预算人天尚未设置」「尚未设置里程碑」风险原因；已录内容保留 | `Project.maintenanceRequirements` 的 `when`（`masterCategory notIn [软件佣金]`） |
+| 列表 | 项目管理默认不显示，汇总给出隐藏数量；主数据类别选「软件佣金」查看；按项目代码查询不受影响 | 函数 `portfolioHealth`（`hidden_commission_projects`） |
+| 经营 | 金额照常计入合同额、回款（含税）与经营收入·不含税，三行给出其中软件佣金的金额 | `departmentOperatingReview()` 的 `commission_amount` |
+
 ## 2. 导入与去重
 
 | 规则 | 口径 | 本体位置 |

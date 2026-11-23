@@ -6,7 +6,7 @@ version: v1
 definition:
   apiName: tsg-pm
   displayName: TSG PM 项目运营本体
-  version: 9.0.0
+  version: 9.1.0
   description: 把 CRM、工时与人工维护数据统一为项目运营语义模型：对象、关系、动作、函数与安全策略。
 ---
 kind: Marking
@@ -69,6 +69,16 @@ definition:
     - {value: in_progress, label: 进行中}
     - {value: completed, label: 已完成}
     - {value: blocked, label: 受阻}
+---
+kind: ValueType
+version: v1
+definition:
+  apiName: CommissionMark
+  displayName: 软件佣金标记
+  values:
+    - {value: auto, label: 自动判断}
+    - {value: commission, label: 软件佣金}
+    - {value: normal, label: 普通项目}
 ---
 kind: ValueType
 version: v1

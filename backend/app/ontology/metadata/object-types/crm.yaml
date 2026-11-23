@@ -21,6 +21,7 @@ definition:
     - {apiName: category, displayName: 分类, type: string, sourceKind: system, source: records.category}
     - {apiName: signedAt, displayName: 签订日期, type: date, sourceKind: system, source: records.signed_at}
     - {apiName: signedYear, displayName: 签约年度, type: integer, sourceKind: derived, source: 签订日期（CRM 签约时间）的年份；没有签订日期时为空, unit: none}
+    - {apiName: commissionContract, displayName: 软件佣金合同, type: boolean, sourceKind: derived, source: 合同主题含「佣金」（ERP 代理销售佣金，D70）；项目的全部合同都是软件佣金合同时项目为软件佣金项目}
     - {apiName: totalAmount, displayName: 合同金额, type: money, sourceKind: system, source: records.total_amount, marking: FINANCE, unit: yuan}
     - {apiName: receivedAmount, displayName: CRM 已回款, type: money, sourceKind: system, source: records.received_amount, marking: FINANCE, unit: yuan}
     - {apiName: invoicedAmount, displayName: 已开票, type: money, sourceKind: system, source: records.invoiced_amount, marking: FINANCE, unit: yuan}

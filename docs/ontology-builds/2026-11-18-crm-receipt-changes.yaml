@@ -6,6 +6,7 @@
 # 已有的回款按签约月份计入（估算）；项目有已确认回款节点时用回款节点；CRM 回款减少记负数；税后 = 税前 ÷ 1.06（沿用增值税率参数）。
 kind: OntologyBuild
 stage: release
+supersededBy: 2026-11-23-commission-projects.yaml
 topic: 每次上传合同列表时记录合同 CRM 累计回款的变化，没有确认回款节点的项目据此计算经营收入（本年签约合同的期初回款按签约月份估算）；经营收入按不含税对照年度目标
 ontologyVersion: 9.0.0
 date: 2026-11-18

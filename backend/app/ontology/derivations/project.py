@@ -32,6 +32,38 @@ from ...project_repository import (
 )
 
 
+# D70 (user 2026-11-23): ERP software resold for a commission needs no delivery — no effort, milestones or project
+# management — but its money counts in the department's revenue.
+COMMISSION_KEYWORD = "佣金"
+COMMISSION_CATEGORY = "软件佣金"
+
+
+def is_commission_contract(record: dict[str, Any]) -> bool:
+    """A contract whose CRM subject names a commission, e.g. 「HJA213-……LN软件许可增加-100佣金」."""
+    return COMMISSION_KEYWORD in str(record.get("subject") or "")
+
+
+def project_kind(crm_records: list[dict[str, Any]], commission_mark: str | None = None) -> dict[str, Any]:
+    """主数据类别 of a project: 软件佣金 when every contract is a commission contract (a code that also has a normal
+    contract stays a project) or when marked by hand; otherwise 项目 with contracts or a won opportunity, else 商机.
+    A hand mark (commission / normal) overrides the subject rule both ways."""
+    contracts = [r for r in crm_records if r["data_type"] == "contract_order"]
+    opportunities = [r for r in crm_records if r["data_type"] == "sales_opportunity"]
+    if commission_mark in ("commission", "normal"):
+        commission, source = commission_mark == "commission", "manual"
+    else:
+        commission = bool(contracts) and all(is_commission_contract(c) for c in contracts)
+        source = "subject" if commission else None
+    if commission:
+        category = COMMISSION_CATEGORY
+    elif contracts or any(r.get("status") == "成功" for r in opportunities):
+        # “阶段”是销售过程的描述，不作为项目转换依据；CRM 明确状态为“成功”即表示商机已签约并进入项目管理范围。
+        category = "项目"
+    else:
+        category = "商机" if opportunities else "项目"
+    return {"master_category": category, "commission": commission, "commission_source": source}
+
+
 def project_base(bundle: dict[str, Any]) -> dict[str, Any]:
     """Master data of one project as imported and maintained: CRM identity and sums, PM-maintained settings.
 
@@ -78,10 +110,12 @@ def derive_project(
     policy: dict[str, Any],
     as_of: date,
     maintenance_reasons: list[str] | None = None,
+    commission_mark: str | None = None,
 ) -> dict[str, Any]:
     """``maintenance_reasons`` are the labels of the unmet maintenance requirements declared in the
     metadata (derivation ``maintenanceStatus``); the facts only report them."""
     maintenance_reasons = list(maintenance_reasons or [])
+    kind = project_kind(crm_records, commission_mark)
     contracts = [r for r in crm_records if r["data_type"] == "contract_order"]
     opportunities = [r for r in crm_records if r["data_type"] == "sales_opportunity"]
     primary = (contracts or opportunities or [{}])[0]
@@ -174,11 +208,12 @@ def derive_project(
     if overdue_payments:
         critical = True
         risk_reasons.append(f"{overdue_payments} 个回款节点逾期")
-    if contract_type == "unknown":
+    # D70: a 软件佣金 project is not maintained, so nothing missing is a risk (overdue or over-budget data still is).
+    if contract_type == "unknown" and not kind["commission"]:
         risk_reasons.append("合同类型尚未设置")
-    if contract_type in CAPPED_TYPES and planned_days is None:
+    if contract_type in CAPPED_TYPES and planned_days is None and not kind["commission"]:
         risk_reasons.append("预算人天尚未设置")
-    if not milestones and lifecycle in {"planned", "active"}:
+    if not milestones and lifecycle in {"planned", "active"} and not kind["commission"]:
         risk_reasons.append("尚未设置里程碑")
 
     payment_by_id = {row["payment_node_id"]: row for row in payments}
@@ -289,16 +324,7 @@ def derive_project(
     # D44: receipts confirmed in the system that the CRM has not recorded yet. The two figures stay independent
     # (a later CRM import does not overwrite a confirmation); the gap is only reported, never netted off.
     crm_sync_pending_amount = max(received_amount - contract_received_amount, Decimal("0"))
-    successful_opportunities = [
-        record for record in opportunities if record.get("status") == "成功"
-    ]
-    # “阶段”是销售过程的描述，不作为项目转换依据；CRM 明确状态为
-    # “成功”即表示商机已签约并进入项目管理范围。
-    master_category = (
-        "项目"
-        if contracts or successful_opportunities
-        else "商机" if opportunities else "项目"
-    )
+    master_category = kind["master_category"]
     # “类别” is a CRM business field, not the internal project/opportunity
     # classification above.  A project can aggregate several contract rows;
     # retain every distinct imported category in a predictable order so the
@@ -398,6 +424,8 @@ def derive_project(
         "owner": primary.get("owner"),
         "project_manager": settings.get("project_manager"),
         "master_category": master_category,
+        "commission_source": kind["commission_source"],
+        "commission_mark": commission_mark,
         "category": category,
         "contract_type": contract_type,
         "lifecycle_status": lifecycle,
@@ -1254,6 +1282,7 @@ def project_health_view(
     lifecycle_statuses = _available_lifecycle_statuses(projects)
     categories = _available_project_categories(projects)
     crm_terms_by_project = crm_terms() if query else {}
+    hidden_commission = 0
     for project in projects:
         if project_number and project["project_number"] != project_number:
             continue
@@ -1264,6 +1293,9 @@ def project_health_view(
         if risk_level and project["risk_level"] != risk_level:
             continue
         if master_category and project["master_category"] != master_category:
+            continue
+        if not master_category and not project_number and project["master_category"] == COMMISSION_CATEGORY:
+            hidden_commission += 1  # D70: shown only when 主数据类别 = 软件佣金
             continue
         if category and category not in _project_category_values(project.get("category")):
             continue
@@ -1309,6 +1341,7 @@ def project_health_view(
         "data": page,
         "summary": {
             "total_projects": len(rows),
+            "hidden_commission_projects": hidden_commission,
             "contract_value": _decimal_sum(p["contract_value"] for p in included),
             "received_amount": _decimal_sum(p["received_amount"] for p in included),
             "outstanding_receivable_amount": _decimal_sum(

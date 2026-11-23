@@ -152,6 +152,15 @@ CREATE TABLE IF NOT EXISTS crm_receipt_changes (
 CREATE INDEX IF NOT EXISTS idx_crm_receipt_changes_record ON crm_receipt_changes(record_id);
 CREATE INDEX IF NOT EXISTS idx_crm_receipt_changes_revenue ON crm_receipt_changes(revenue_date);
 
+-- D70 (9.1.0): a project marked 软件佣金 or 普通项目 by hand; without a row the subjects decide (「佣金」 in every contract).
+CREATE TABLE IF NOT EXISTS project_commission_marks (
+    project_number TEXT PRIMARY KEY,
+    mark TEXT NOT NULL CHECK (mark IN ('commission', 'normal')),
+    reason TEXT,
+    updated_by TEXT,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS annual_operating_plans (
     plan_id TEXT PRIMARY KEY,
     year INTEGER NOT NULL,
@@ -602,6 +611,7 @@ OBJECT_DATASETS = (
     "annual_operating_plans",
     "operating_costs",
     "crm_receipt_changes",
+    "project_commission_marks",
     "load_forecast_models",
     "ai_proposals",
     "ai_risk_flags",

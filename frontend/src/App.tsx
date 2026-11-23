@@ -10,6 +10,7 @@ import { Markdown } from "./AssistantMarkdown";
 import { AssistantLauncher } from "./assistant/AssistantLauncher";
 import { InterventionDraft, ProjectAiSection } from "./aiWriteback/AiWriteback";
 import { InterventionTimeline } from "./aiWriteback/history";
+import { MaintenanceArea } from "./commission";
 import { fetchAiOverview } from "./aiWriteback/api";
 import { INTERVENTION_TYPE_LABELS } from "./aiWriteback/types";
 import type { AiOverview } from "./aiWriteback/types";
@@ -60,7 +61,8 @@ import {
   updatePaymentTerm,
   updateProjectSettings,
   updateWorktimeBaseline,
-  updateUser
+  updateUser,
+  ontologyAction
 } from "./api";
 import type {
   AuthenticatedUser,
@@ -842,7 +844,7 @@ function ProjectWorkspace(props: {
     </div>
     <div className="data-boundary"><span className="source-tag">系统接口数据</span><p>合同、商机、金额、销售人员和工时来自导入，只读</p><span className="manual-tag">人工维护数据</span><p>项目类型、生命周期、项目经理、预算人天、里程碑和回款约定由管理人员维护</p></div>
     <div className="filters health-filters">
-      <select value={props.masterCategory} aria-label="选择主数据类别" onChange={e => props.setMasterCategory(e.target.value)}><option value="">项目与商机</option><option value="项目">项目</option><option value="商机">商机</option></select>
+      <select value={props.masterCategory} aria-label="选择主数据类别" onChange={e => props.setMasterCategory(e.target.value)}><option value="">项目与商机</option><option value="项目">项目</option><option value="商机">商机</option><option value="软件佣金">软件佣金</option></select>
       <select value={props.category} aria-label="选择 CRM 分类" onChange={e => props.setCategory(e.target.value)}><option value="">全部 CRM 分类</option>{(props.health?.meta.categories ?? []).map(category => <option key={category} value={category}>{category}</option>)}</select>
       <select value={props.contractType} aria-label="选择项目类型" onChange={e => props.setContractType(e.target.value)}><option value="">全部项目类型</option><option value="construction">系统实施</option><option value="maintenance">TSnT365</option><option value="open_ended">开口合同</option><option value="sales">售前阶段</option><option value="unknown">未分类</option></select>
       <select value={props.lifecycleStatus} aria-label="选择项目状态" onChange={e => props.setLifecycleStatus(e.target.value)}><LifecycleStatusOptions statuses={props.health?.meta.lifecycle_statuses} /></select>
@@ -852,6 +854,7 @@ function ProjectWorkspace(props: {
       <select value={props.mode} aria-label="选择统计方式" onChange={e => props.setMode(e.target.value as "month" | "range")}><option value="month">按单月</option><option value="range">按时间范围</option></select>
       {props.mode === "month" ? <label>统计月份<MonthPicker value={props.month} onChange={props.setMonth} label="选择统计月份" /></label> : <><label>开始月份<MonthPicker value={props.startMonth} onChange={props.setStartMonth} label="选择开始月份" /></label><label>结束月份<MonthPicker value={props.endMonth} onChange={props.setEndMonth} label="选择结束月份" /></label></>}
       <span className="result-count">统计期间：{props.health?.meta.start_month ?? "—"} 至 {props.health?.meta.end_month ?? "—"} · 共 {props.health?.summary.total_projects ?? 0} 个项目</span>
+      {props.health?.summary.hidden_commission_projects ? <span className="result-count muted-note">已隐藏 {props.health.summary.hidden_commission_projects} 个软件佣金项目（主数据类别选「软件佣金」查看）</span> : null}
       {props.health?.redacted_markings?.length ? <RedactionNote markings={props.health.redacted_markings} /> : null}
     </div>
     <div className="table-wrap sticky-columns project-table"><table>
@@ -1237,6 +1240,10 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
     fetchAiOverview(project.project_number).then(data => { if (live) setAiOverview(data); }).catch(() => { if (live) setAiOverview(null); });
     return () => { live = false; };
   }, [project]);
+  const commission = project.master_category === "软件佣金";
+  function markCommission(mark: "commission" | "normal" | "auto", success: string) {
+    return aiAct(() => ontologyAction("setCommissionMark", { project: project.project_number, mark }), success);
+  }
   async function aiAct(action: () => Promise<void>, success: string): Promise<boolean> {
     setSaving(true); setMessage(null);
     try { await action(); await refresh(); setMessage(success, "ok"); return true; }
@@ -1418,7 +1425,14 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
   return <div className="drawer-backdrop" onClick={close}><aside className="project-drawer" onClick={e => e.stopPropagation()}>
     <button className="drawer-close" onClick={close}>×</button>
     <p className="eyebrow">{project.project_number}</p><h2>{displayProjectName(project.project_number, project.subject)}</h2>
-    <div className="drawer-badges"><span>{contractTypeLabel(project.contract_type)}</span><span>{lifecycleLabel(project.lifecycle_status)}</span><span className={`risk ${project.risk_level}`}>{riskLabel(project.risk_level)}</span>{project.redacted_markings?.length ? <RedactionNote markings={project.redacted_markings} /> : null}</div>
+    <div className="drawer-badges">{commission ? <span className="commission-badge">软件佣金</span> : <span>{contractTypeLabel(project.contract_type)}</span>}<span>{lifecycleLabel(project.lifecycle_status)}</span><span className={`risk ${project.risk_level}`}>{riskLabel(project.risk_level)}</span>{project.redacted_markings?.length ? <RedactionNote markings={project.redacted_markings} /> : null}</div>
+    {commission ? <section className="commission-banner" aria-label="软件佣金项目">
+      <div><strong>软件佣金项目</strong><p>ERP 软件代理销售佣金，不维护投入、里程碑与项目管理；金额计入部门合同额与经营收入。依据：{project.commission_source === "manual" ? "人工标记" : "合同主题均含「佣金」"}</p></div>
+      <div className="commission-actions">
+        {project.commission_source !== "manual" && <button type="button" className="button secondary" disabled={saving} onClick={() => void markCommission("normal", "已改为普通项目")}>改为普通项目</button>}
+        {project.commission_source === "manual" && <button type="button" className="button secondary" disabled={saving} onClick={() => void markCommission("auto", "已恢复自动判断")}>恢复自动判断</button>}
+      </div>
+    </section> : null}
     {actionAlerts.length > 0 && <section className="alert-stack" aria-label="项目待处理事项"><div className="alert-stack-head"><div className="alert-stack-icon" aria-hidden="true">!</div><div><h3>项目待处理事项</h3><small>按优先级处理风险和人工维护事项</small></div><span className="alert-stack-count">{actionAlerts.length} 项</span><button type="button" className="ai-analysis-button" disabled={analyzing} onClick={() => void requestAiAnalysis()}>{analyzing ? "正在分析…" : aiAnalysis ? "重新分析" : "AI 分析"}</button></div><div className="alert-stack-list">{actionAlerts.map((alert, index) => <article className={`anomaly-alert ${alert.severity}`} key={`${alert.code}-${index}`}><span className="anomaly-alert-icon" aria-hidden="true">{alert.severity === "critical" ? "!" : "◷"}</span><div className="anomaly-alert-content"><div><strong>{alert.title}</strong><span>{alert.severity === "critical" ? "严重" : "关注"}</span></div><p>{alert.detail}</p>{(() => { const action = aiActionFor(aiAnalysis?.review, alert); return action ? <>
               <p className="anomaly-alert-action"><span>AI 提案</span>{action}</p>
               {aiOverview && alert.code && !alert.code.startsWith("AI_") && <InterventionDraft project={project.project_number} code={alert.code} alertTitle={alert.title}
@@ -1466,6 +1480,7 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
       </details>}
     </section>
 
+    <MaintenanceArea commission={commission}>
     <MaintenanceChecklist project={project} />
 
     <section className="detail-section"><div className="section-title"><div><h3>项目基础配置 <span className="manual-tag">人工维护</span></h3><small>同步不会覆盖以下字段</small></div><button type="button" className="button secondary" disabled={saving} onClick={() => setConfigEditing(!configEditing)}>{configEditing ? "取消编辑" : "编辑"}</button></div>
@@ -1584,6 +1599,10 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
         <div className="form-actions span-2"><button type="button" className="button secondary" disabled={saving} onClick={() => { setIntervention(emptyIntervention); setInterventionFormOpen(false); }}>取消</button><button className="button primary" disabled={saving}>发起干预</button></div>
       </form>}
     </section>
+    </MaintenanceArea>
+    {!commission && <p className="commission-mark-link">{project.commission_mark === "normal"
+      ? <>已人工标为普通项目 <button type="button" className="link-button" disabled={saving} onClick={() => void markCommission("auto", "已恢复自动判断")}>恢复自动判断</button></>
+      : <button type="button" className="link-button" disabled={saving} onClick={() => void markCommission("commission", "已标记为软件佣金项目")}>这是 ERP 软件代理佣金？标记为软件佣金项目</button>}</p>}
   </aside></div>;
 }
 

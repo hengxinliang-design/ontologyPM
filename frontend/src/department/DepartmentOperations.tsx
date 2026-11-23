@@ -179,6 +179,12 @@ export function RevenueSources({ sources }: { sources?: PlanCompletion["sources"
     : <small>本年尚无回款：系统中没有确认到账的回款节点，也没有 CRM 回款变动</small>;
 }
 
+/** D70: 软件佣金 (ERP agency commission) counts in the department's money; the row says how much of it. */
+export function CommissionShare({ amount }: { amount?: string | null }) {
+  if (amount == null || Number(amount) === 0) return null;
+  return <small title="ERP 软件代理销售佣金项目，计入部门合同额与经营收入（需求基线 D70）">其中软件佣金 {wan(amount)}</small>;
+}
+
 function wan(value: string): string {
   return `¥${(Number(value) / 10000).toLocaleString("zh-CN", { maximumFractionDigits: 1 })} 万`;
 }
@@ -190,7 +196,7 @@ function KpiRow({ kpiKey, kpi }: { kpiKey: KpiKey; kpi: PlanCompletion }) {
   const [gapValue, gapUnit] = kpi.measure === "count" ? [kpi.shortfall, " 人"] : [kpi.lag_points, " 个百分点"];
   const gap = gapValue != null && gapValue > 0 ? `${gapValue.toLocaleString("zh-CN", { maximumFractionDigits: 1 })}${gapUnit}` : null;
   return <tr className={`kpi-row ${kpi.status}`}>
-    <td className="kpi-name">{kpi.label}{kpiKey === "collections" && <RevenueSources sources={kpi.sources} />}</td>
+    <td className="kpi-name">{kpi.label}{kpiKey === "collections" && <RevenueSources sources={kpi.sources} />}<CommissionShare amount={kpi.commission_amount} /></td>
     <td className="kpi-actual">{formatKpi(kpiKey, kpi.actual)}</td>
     <td className="kpi-target">{formatKpi(kpiKey, kpi.target)}</td>
     <td className="kpi-progress">{ratio == null ? <span className="muted">—</span> : <div title={cumulative ? "条为完成比例，竖线为时间进度" : "条为实际 ÷ 目标"}>

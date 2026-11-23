@@ -650,6 +650,12 @@ when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, not
 
 规模：19 个对象类型、5 个对象类型组、30 种关系、26 个动作、22 个函数、21 个值类型、2 个安全标记。构建包见 [2026-11-18-crm-receipt-changes.yaml](./ontology-builds/2026-11-18-crm-receipt-changes.yaml)。
 
+### 11.44 软件佣金项目（v9.1.0）
+
+需求基线 D70。`derivations/project.py` 的 `project_kind()` 给出主数据类别：人工标记（表 `project_commission_marks`，动作 `setCommissionMark` 经 `ProjectRepository.set_commission_mark` 写入；标记为「自动判断」时删除该行，不创建 project_settings，因而不改变项目状态来源）优先，否则有合同且全部合同主题含「佣金」时为「软件佣金」。推导规则 `projectKind` 排在 `maintenanceStatus` 之前，给出 masterCategory 与 commissionSource；Contract 派生 `commissionContract`。每条维护要求的 `when` 增加 `masterCategory notIn [软件佣金]`，`derive_project` 也不给软件佣金项目加维护类风险原因。`project_health_view` 在未指定主数据类别、也未按项目代码查询时跳过软件佣金项目，汇总给出 `hidden_commission_projects`。部门复盘 `new_contracts`、`revenue_excl_tax`、`collections` 增加 `commission_amount`（软件佣金项目的本年合同额、经营收入·不含税、回款）。新增值类型 CommissionMark，属非破坏性变更，次版本升为 9.1.0。
+
+规模：19 个对象类型、5 个对象类型组、30 种关系、27 个动作、22 个函数、22 个值类型、2 个安全标记。构建包见 [2026-11-23-commission-projects.yaml](./ontology-builds/2026-11-23-commission-projects.yaml)。
+
 ## 12. 代码结构
 
 ```text

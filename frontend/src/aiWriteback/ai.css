@@ -88,3 +88,10 @@
 .ai-gaps-table ul { margin: 0; padding-left: 14px; }
 .ai-gaps-table li small { color: var(--text-tertiary); }
 .ai-gaps-table .ai-gap-basis { display: block; margin-top: 2px; }
+
+/* Empty AI sections stay visible as one line (2026-11-23). */
+.detail-section.ai-empty { padding-top: 14px; padding-bottom: 14px; }
+.detail-section.ai-empty .section-title { margin-bottom: 0; }
+.ai-strategy.ai-empty { padding-bottom: 18px; }
+.ai-strategy.ai-empty > .ai-muted { margin-bottom: 0; }
+

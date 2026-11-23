@@ -85,3 +85,21 @@ definition:
   edits: [Intervention.*]
   writeback: [interventions]
   handler: openIntervention
+---
+kind: ActionType
+version: v1
+definition:
+  apiName: setCommissionMark
+  displayName: 设置软件佣金标记
+  description: 把项目标记为软件佣金（ERP 代理销售佣金，不维护投入、里程碑与项目管理）或普通项目，或恢复按合同主题「佣金」自动判断（D70）。
+  objectType: Project
+  targetParameter: project
+  parameters:
+    - {apiName: project, displayName: 项目, type: object_ref, objectType: Project, required: true}
+    - {apiName: mark, displayName: 标记, type: enum, valueType: CommissionMark, required: true}
+    - {apiName: reason, displayName: 原因, type: string, maxLength: 2000}
+  permissions: [projects]
+  edits: [Project.commissionMark]
+  writeback: [project_commission_marks]
+  handler: setCommissionMark
+

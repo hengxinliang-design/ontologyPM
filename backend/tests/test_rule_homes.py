@@ -104,6 +104,7 @@ def test_actions_write_only_declared_datasets(tmp_path):
             return created(response, object_type) if object_type else None
 
         run("configureProject", {"project": "WDR101", "projectManager": "王经理"})
+        run("setCommissionMark", {"project": "WDR101", "mark": "normal", "reason": "测试"})
         term = run("createPaymentTerm", {"project": "WDR101", "name": "首付款", "plannedAmount": "1000"}, "PaymentTerm")
         milestone = run("createMilestone", {"project": "WDR101", "name": "签约", "plannedEnd": "2026-12-15", "paymentTermId": term}, "Milestone")
         run("editMilestone", {"milestone": milestone, "plannedEnd": "2026-12-20"})

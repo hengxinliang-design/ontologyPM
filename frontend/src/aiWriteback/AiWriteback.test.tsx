@@ -24,9 +24,12 @@ const overview = (over: Partial<AiOverview> = {}): AiOverview => ({
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 describe("project drawer: AI 提案与风险标记", () => {
-  it("is not shown when there is nothing to approve, hold or review", () => {
-    expect(renderToStaticMarkup(<ui.ProjectAiSection overview={overview()} saving={false} act={act} />)).toBe("");
-    expect(renderToStaticMarkup(<ui.ProjectAiSection overview={null} saving={false} act={act} />)).toBe("");
+  it("says how proposals get there when there is nothing to approve, hold or review (user 2026-11-23)", () => {
+    const html = text(renderToStaticMarkup(<ui.ProjectAiSection overview={overview()} saving={false} act={act} />));
+    expect(html).toContain("暂无 AI 提案或风险标记");
+    expect(html).toContain("「提交审批」");
+    expect(html).not.toContain("待批准");
+    expect(renderToStaticMarkup(<ui.ProjectAiSection overview={null} saving={false} act={act} />)).toBe("");  // still loading
   });
 
   it("shows a pending suggestion with its facts and the approver's buttons", () => {
@@ -64,8 +67,11 @@ describe("部门经营: 部门策略（AI）", () => {
     approvedAt: "2026-11-10T00:00:00Z", validUntil: "2026-12-10", closedReason: null, basisHolds: true, basisNote: null
   };
 
-  it("renders nothing without notes or suggestions", () => {
-    expect(renderToStaticMarkup(<ui.StrategyAiPanel notes={[]} proposals={[]} canApprove onChanged={() => undefined} />)).toBe("");
+  it("says how strategies get there when there are none, instead of disappearing (user 2026-11-23)", () => {
+    const html = text(renderToStaticMarkup(<ui.StrategyAiPanel notes={[]} proposals={[]} canApprove onChanged={() => undefined} />));
+    expect(html).toContain("部门策略（AI）");
+    expect(html).toContain("暂无部门策略（AI）");
+    expect(html).toContain("PM Assistant");
   });
 
   it("shows renew and close only to those who may approve", () => {

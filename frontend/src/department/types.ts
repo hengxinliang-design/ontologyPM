@@ -42,6 +42,8 @@ export interface PlanCompletion {
   sources?: { confirmed: string; crm_changes: string; opening_estimate: string };
   /** 回款（含税） is shown for reference, without a target (D69). */
   reference?: boolean;
+  /** Of which 软件佣金 projects (D70): 合同额, 经营收入·不含税 and 回款（含税）. */
+  commission_amount?: string | null;
 }
 
 export const PLAN_FIELDS = [

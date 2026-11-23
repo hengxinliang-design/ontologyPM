@@ -392,15 +392,21 @@ class DepartmentAnalysis:
         # Year-to-date actuals.
         period_end = _month_end(month)
         new_contracts = ZERO
+        # D70: 软件佣金 projects count in 合同额 and 经营收入 like any other; the review also says how much is commission.
+        commission_projects = {p["project_number"] for p in projects if p.get("master_category") == "软件佣金"}
+        commission_contracts = ZERO
         snapshot = self.records.export_records() or {"records": []}
         for record in snapshot["records"]:
             signed = record.get("signed_at") or ""
             if record.get("data_type") == "contract_order" and signed[:4] == str(year) and signed <= period_end:
                 new_contracts += d(record.get("total_amount")) or ZERO
+                if record.get("project_number") in commission_projects:
+                    commission_contracts += d(record.get("total_amount")) or ZERO
         # Operating revenue (D22): receipts confirmed in the year, by month, whatever year the contract was signed.
         collections_ytd = ZERO
         revenue_by_month: dict[str, Decimal] = defaultdict(lambda: ZERO)
         sources = {"confirmed": ZERO, "crm_changes": ZERO, "opening_estimate": ZERO}
+        commission_collections = ZERO
         confirmed_projects: set[str] = set()
         for project in projects:
             for payment in project.get("payment_nodes", []):
@@ -411,6 +417,8 @@ class DepartmentAnalysis:
                     amount = d(payment.get("actual_amount")) or ZERO
                     collections_ytd += amount
                     sources["confirmed"] += amount
+                    if project["project_number"] in commission_projects:
+                        commission_collections += amount
                     revenue_by_month[actual_date[:7]] += amount
         # D68: projects without confirmed 回款节点 take their receipts from the CRM 回款金额 changes between uploads
         # (an opening estimate for contracts signed this year, then each change on its upload day).
@@ -420,6 +428,8 @@ class DepartmentAnalysis:
             amount = d(row["change_amount"]) or ZERO
             collections_ytd += amount
             sources["opening_estimate" if row["kind"] == "opening_estimate" else "crm_changes"] += amount
+            if row["project_number"] in commission_projects:
+                commission_collections += amount
             revenue_by_month[row["revenue_date"][:7]] += amount
 
         # Capacity and utilisation by month.
@@ -447,12 +457,15 @@ class DepartmentAnalysis:
         cutoff_no = int(operating["cost_cutoff_month"][5:7]) if operating["cost_cutoff_month"] else month_no
         targets = plan_targets(plan.get("revenue_target") if plan else None, plan.get("operating_cost_target") if plan else None)
         kpis = {
-            "new_contracts": {"label": "合同额", **plan_completion(new_contracts, target("new_contract_target"), month_no, tolerance)},
+            "new_contracts": {"label": "合同额", **plan_completion(new_contracts, target("new_contract_target"), month_no, tolerance),
+                              "commission_amount": money(commission_contracts)},
             # D69: revenue is compared 不含税 (回款 ÷ (1 + VAT)); 回款（含税） is shown for reference, without a target.
             "revenue_excl_tax": {"label": "经营收入·不含税", **plan_completion(
-                after_tax(collections_ytd, Decimal(policy["default_tax_rate_percent"])), target("revenue_target"), month_no, tolerance)},
+                after_tax(collections_ytd, Decimal(policy["default_tax_rate_percent"])), target("revenue_target"), month_no, tolerance),
+                "commission_amount": money(after_tax(commission_collections, Decimal(policy["default_tax_rate_percent"])))},
             "collections": {"label": "回款（含税）", "reference": True, **plan_completion(collections_ytd, None, month_no, tolerance),
-                            "sources": {key: money(value) for key, value in sources.items()}},
+                            "sources": {key: money(value) for key, value in sources.items()},
+                            "commission_amount": money(commission_collections)},
             "operating_cost": {"label": "经营成本", "as_of": operating["cost_cutoff_month"], **plan_completion(
                 d(operating["operating_cost"]), target("operating_cost_target"), cutoff_no, tolerance, lower_is_better=True)},
             "gross_profit": {"label": "毛利润", "as_of": operating["cost_cutoff_month"], **plan_completion(

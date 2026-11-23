@@ -24,6 +24,8 @@ from .derivations.load_forecast import LoadForecastService
 from .derivations.project import (
     _budget_thresholds,
     derive_project,
+    is_commission_contract,
+    project_kind,
     project_base,
     project_health_view,
     project_list_view,
@@ -184,8 +186,24 @@ def load_projects(ctx: OntologyContext) -> list[dict[str, Any]]:
             "invoicedAmount": base["invoiced_amount"],
             "crmReceivedAmount": base["crm_received_amount"],
             "plannedPersonDays": base["planned_person_days"],
+            "commissionMark": bundle.get("commission_mark") or "auto",
             "__sources": bundle,
         })
+    return result
+
+
+COMMISSION_SOURCE_LABELS = {"subject": "合同主题均含「佣金」", "manual": "人工标记"}
+
+
+@RULES.derivation("projectKind")
+def derive_project_kind(ctx: OntologyContext, objects: list[dict[str, Any]], object_type: str) -> dict[Any, dict[str, Any]]:
+    """D70: 主数据类别 (项目 / 商机 / 软件佣金) before the maintenance checklist, which skips 软件佣金 projects."""
+    result = {}
+    for item in objects:
+        bundle = item["__sources"]
+        kind = project_kind(bundle["crm_records"], bundle.get("commission_mark"))
+        result[item["projectNumber"]] = {"masterCategory": kind["master_category"],
+                                         "commissionSource": COMMISSION_SOURCE_LABELS.get(kind["commission_source"])}
     return result
 
 
@@ -240,11 +258,11 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
             bundle["milestones"], bundle["payment_nodes"], bundle["payment_terms"], bundle["interventions"],
             True, thresholds, policy, as_of,
             maintenance_reasons=[entry["label"] for entry in item["maintenanceChecklist"] if not entry["met"]],
+            commission_mark=bundle.get("commission_mark"),
         )
         p["maintenance_checklist"] = item["maintenanceChecklist"]
         _add_ai_alerts(p, ai_items.get(item["projectNumber"], {}))
         result[item["projectNumber"]] = {
-            "masterCategory": p["master_category"],
             "lifecycleSource": p.get("lifecycle_source"),
             "contractCount": p["contract_count"],
             "signedYear": p["signed_year"],
@@ -358,7 +376,8 @@ def _load_records(ctx: OntologyContext, data_type: str) -> list[dict[str, Any]]:
 @RULES.datasource("contracts")
 def load_contracts(ctx: OntologyContext) -> list[dict[str, Any]]:
     years = {r["record_id"]: _signed_year(r) for r in ctx.crm_records() if r["data_type"] == "contract_order"}
-    return [{**item, "signedYear": years[item["recordId"]]} for item in _load_records(ctx, "contract_order")]
+    return [{**item, "signedYear": years[item["recordId"]], "commissionContract": is_commission_contract(item)}
+            for item in _load_records(ctx, "contract_order")]
 
 
 @RULES.datasource("opportunities")
@@ -1129,6 +1148,14 @@ def configure_project(ctx, values, target, actor):
     return {"edits": [_edit("Project", target["projectNumber"], "update")]}
 
 
+@RULES.handler("setCommissionMark")
+def set_commission_mark(ctx, values, target, actor):
+    """D70: mark a project 软件佣金 or 普通项目 by hand, or return it to the subject rule (auto)."""
+    mark = None if values["mark"] == "auto" else values["mark"]
+    ctx.projects.set_commission_mark(target["projectNumber"], mark, actor, values.get("reason"))
+    return {"edits": [_edit("Project", target["projectNumber"], "update")]}
+
+
 @RULES.handler("createMilestone")
 def create_milestone(ctx, values, target, actor):
     milestone = ctx.projects.create_milestone(target["projectNumber"], _snake(values, MILESTONE_FIELDS))
@@ -1589,7 +1616,9 @@ def fn_department_review(ctx: OntologyContext, params: dict[str, Any]) -> dict[s
     return {
         **review,
         "plan": {k: (None if k in plan_money else v) for k, v in review["plan"].items()} if review["plan"] else None,
-        "kpis": {k: ({**v, "actual": None, "target": None} if k in money_kpis else v) for k, v in review["kpis"].items()},
+        # Amount breakdowns (D68 sources, D70 commission share) are money too.
+        "kpis": {k: ({**v, "actual": None, "target": None, "sources": None, "commission_amount": None} if k in money_kpis else v)
+                 for k, v in review["kpis"].items()},
     }
 
 

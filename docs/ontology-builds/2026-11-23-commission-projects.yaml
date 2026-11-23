@@ -1,0 +1,91 @@
+# 本体构建包（发布稿）：软件佣金项目。本体 9.1.0（新增值类型 CommissionMark、动作 setCommissionMark、派生 projectKind，Project 新增属性
+# commissionMark / commissionSource，Contract 新增 commissionContract，主数据类别新增取值「软件佣金」；非破坏性，次版本）。
+# 依据：用户 2026-11-23：「软件佣金项目」是 ERP 代理销售的佣金，不需要维护，不存在投入、项目管理等等，项目管理和本体中需要单独处理；
+# 佣金金额纳入部门收入。用户选择：识别方式「合同主题含『佣金』＋ 人工标记」；同一代码「所有合同都是佣金才算」；
+# 项目管理中「单独类别，默认隐藏」；部门经营「计入收入和合同额」（D70）。
+kind: OntologyBuild
+stage: release
+topic: 软件佣金项目（ERP 软件代理销售佣金）单独成为主数据类别，不维护投入、里程碑与项目管理，默认不在项目列表中显示，金额计入部门合同额与经营收入
+ontologyVersion: 9.1.0
+date: 2026-11-23
+scope:
+  - CQ-C1 哪些项目是软件佣金项目？依据是合同主题还是人工标记？
+  - CQ-C2 一个项目代码既有佣金合同又有普通合同时，算不算软件佣金项目？
+  - CQ-C3 软件佣金项目还需要维护项目类型、预算人天、里程碑吗？会不会因此出现风险提示？
+  - CQ-C4 项目管理列表默认显示哪些项目？被隐藏的软件佣金项目在哪里看？
+  - CQ-C5 本年合同额、经营收入·不含税、回款（含税）中，软件佣金各占多少？
+  - CQ-C6 系统判断错了（普通项目的合同主题含「佣金」，或佣金项目的主题没写「佣金」）怎样纠正？
+
+rules:
+  - id: R1
+    statement: 合同主题含「佣金」的合同为佣金合同（Contract.commissionContract）。一个项目代码有合同、且全部合同都是佣金合同时，主数据类别为「软件佣金」（依据「合同主题均含『佣金』」）；有任一普通合同则仍为「项目」；只有商机的代码仍为「商机」。
+    basis: D70（用户选择「『佣金』in subject + manual mark」「Only if all contracts are commission」）；用户导入的合同中约 91 个代码的合同全部为佣金合同，5 个代码佣金与普通合同混合。
+    acceptance: COM101 只有「……ERP软件销售佣金」合同时为软件佣金、依据为合同主题；MIX101 有一份佣金合同和一份「软件维护」合同时为项目；Contract.commissionContract 对两份合同分别为 true / false。
+    verifiedBy: [test_commission_projects_are_recognised_and_not_maintained]
+    ontology: [Contract.commissionContract, Project.masterCategory, Project.commissionSource, projectKind]
+  - id: R2
+    statement: 人工标记 Project.commissionMark（自动判断 / 软件佣金 / 普通项目）优先于合同主题规则，两个方向都可以改；改回「自动判断」后重新按 R1 判断。标记只经动作 setCommissionMark 写入单独的标记表，不创建项目配置，不改变项目状态的来源。
+    basis: D70（人工标记用于纠正 R1 的误判）；原则 9（推断出的事实由人确认）。
+    acceptance: 普通项目 NOR201 标为软件佣金后主数据类别为软件佣金、依据为「人工标记」，lifecycleSource 不变；佣金项目 COM201 标为普通项目后为项目且重新出现维护项，改回自动判断后又为软件佣金。
+    verifiedBy: [test_a_hand_mark_overrides_the_subject_rule_both_ways, test_rules_have_one_implementation_for_actions_and_base_program]
+    ontology: [Project.commissionMark, CommissionMark, setCommissionMark]
+  - id: R3
+    statement: 软件佣金项目不需要维护：维护要求（项目类型、预算人天、里程碑计划、项目经理、计划起止日期等）的适用条件都排除主数据类别「软件佣金」；风险原因中不出现「合同类型尚未设置」「预算人天尚未设置」「尚未设置里程碑」。项目详情显示软件佣金说明，维护区折叠为一行。
+    basis: D70（用户：「我们是不需要维护的，也就是不存在投入、项目管理等等」）。
+    acceptance: COM101 的维护清单为空、maintenanceComplete 为 true、风险等级为健康，风险原因不含上述三条。
+    verifiedBy: [test_commission_projects_are_recognised_and_not_maintained, test_maintenance_requirements_are_declared_in_metadata, test_maintenance_status_is_derived_and_queryable]
+    ontology: [Project.maintenanceChecklist, Project.maintenanceComplete, Project.riskReasons, maintenanceStatus]
+  - id: R4
+    statement: 项目管理列表（portfolioHealth）未选主数据类别时不包含软件佣金项目，并在汇总中给出隐藏的数量（hidden_commission_projects）；主数据类别选「软件佣金」时只列软件佣金项目；按项目代码查询单个项目时不隐藏。
+    basis: D70（用户选择「Own category, hidden by default」）。
+    acceptance: 默认列表含 MIX101、不含 COM101，hidden_commission_projects ≥ 1；masterCategory = 软件佣金 时含 COM101。
+    verifiedBy: [test_commission_projects_are_recognised_and_not_maintained]
+    ontology: [portfolioHealth, Project.masterCategory]
+  - id: R5
+    statement: 软件佣金项目的金额照常计入部门合同额、回款（含税）与经营收入·不含税；部门经营复盘在这三行给出其中软件佣金的金额（commission_amount，经营收入为回款 ÷ (1 + 增值税率)）。
+    basis: D70（用户：「这个佣金的金额是纳入我们的部门收入的」，选择「Revenue and 合同额」）；D68、D69。
+    acceptance: 本年签约、总金额 300,000、回款 106,000 的佣金合同：合同额中软件佣金 300,000，回款（含税）中 106,000（期初估算），经营收入·不含税中 100,000，合同额总数不少于 300,000。
+    verifiedBy: [test_commission_money_counts_in_the_department_and_says_how_much]
+    ontology: [AnnualOperatingPlan, CrmReceiptChange, OperatingPolicy.defaultTaxRatePercent]
+
+exceptions:
+  - rule: R1
+    case: 只有商机、商机主题含「佣金」的代码（还没签合同）。
+    handling: 仍为「商机」，照常出现在列表中；签了合同后再按合同主题判断。
+    basis: 商机阶段还没有佣金收入，也可能最终签成普通合同。
+  - rule: R1
+    case: 同一代码既有佣金合同又有普通合同（用户数据中约 5 个代码）。
+    handling: 仍为「项目」，照常维护；需要时用人工标记改为软件佣金。
+    basis: 用户选择「Only if all contracts are commission」：有交付内容的项目仍需管理。
+  - rule: R1
+    case: 代理销售软件但合同主题没有写「佣金」（例如只写「软件许可」）。
+    handling: 不自动识别，按普通项目处理；由管理人员在项目详情中标为软件佣金。
+    basis: 主题措辞不统一，只认「佣金」二字可避免把自有软件销售误判为佣金。
+  - rule: R1
+    case: 合同主题含「佣金」但实际有实施交付（例如「实施服务（含佣金结算）」）。
+    handling: 按 R1 识别为软件佣金；发现后由管理人员标为普通项目，标记长期有效、不被下次导入覆盖。
+    basis: R2 的人工标记两个方向都可改。
+  - rule: R2
+    case: 被标为普通项目的佣金项目，合同之后全部变成普通合同或又新增佣金合同。
+    handling: 人工标记仍然优先；要恢复按主题判断，选「恢复自动判断」。
+    basis: 人工决定不被导入数据悄悄推翻。
+  - rule: R3
+    case: 软件佣金项目上已经录过的里程碑、回款约定、管理干预或项目配置。
+    handling: 保留不删，维护区折叠后可展开查看和补录；不再作为待维护项提示。
+    basis: 不丢失人工数据；改回普通项目时立即恢复。
+  - rule: R3
+    case: 员工把工时填到了软件佣金项目代码上。
+    handling: 工时照常导入，计入部门人力成本和员工工时；项目不因工时产生预算或里程碑提示。
+    basis: 工时是员工事实，是否该填在佣金代码上由管理人员判断。
+  - rule: R4
+    case: PM Assistant 或其他调用 portfolioHealth 的地方不带主数据类别。
+    handling: 同样不包含软件佣金项目，结果汇总注明隐藏数量；问到佣金项目时按主数据类别「软件佣金」查询。
+    basis: 页面和助手共用同一函数口径（本体是唯一说明书）。
+  - rule: R5
+    case: 软件佣金项目在系统中确认了回款节点。
+    handling: 与其他项目一样，回款节点优先于 CRM 回款变动（D68），软件佣金金额相应取回款节点。
+    basis: D68 用户选择「Confirmed nodes win」。
+  - rule: R5
+    case: 佣金的成本与毛利。
+    handling: 佣金项目没有单独成本，经营成本仍按人力与固定成本口径（D25）；毛利中不单独拆出佣金。
+    basis: 用户只要求收入与合同额计入并说明占比。

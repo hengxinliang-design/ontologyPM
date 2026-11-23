@@ -33,13 +33,20 @@ function addDays(days: number): string {
 }
 
 /**
- * Project drawer: AI suggestions waiting for approval and the project's active AI risk flags (D51-D54). Renders
- * nothing when the project has neither, and folds the recently decided ones into one line.
+ * Project drawer: AI suggestions waiting for approval and the project's active AI risk flags (D51-D54). With neither
+ * it shows one line saying how they get there (user 2026-11-23: an empty section that vanished looked switched off),
+ * and folds the recently decided ones into one line.
  */
 export function ProjectAiSection({ overview, saving, act }: { overview: AiOverview | null; saving: boolean; act: Act }) {
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [reason, setReason] = useState("");
-  if (!overview || (!overview.pending.length && !overview.riskFlags.length && !overview.recent.length)) return null;
+  if (!overview) return null;
+  if (!overview.pending.length && !overview.riskFlags.length && !overview.recent.length) {
+    return <section className="detail-section ai-section ai-empty">
+      <div className="section-title"><div><h3>AI 提案与风险标记 <span className="ai-tag">需批准</span></h3>
+        <small>暂无 AI 提案或风险标记。在 PM Assistant 或上方「AI 项目研判」中点「提交审批」后会出现在这里，批准后才写进系统。</small></div></div>
+    </section>;
+  }
   const decide = (item: AiProposal, approve: boolean) => approve
     ? act(() => approveAiProposal(item.proposalId), `已批准，生成 ${item.kindLabel ?? KIND_LABELS[item.kind]}`)
     : act(() => rejectAiProposal(item.proposalId, reason.trim()), "已驳回").then(ok => { if (ok) { setRejecting(null); setReason(""); } return ok; });
@@ -125,7 +132,13 @@ export function StrategyAiPanel({ notes, proposals, canApprove, onChanged, gaps 
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; tone: "ok" | "error" } | null>(null);
   const [adopting, setAdopting] = useState<string | null>(null);
-  if (!notes.length && !proposals.length && !gaps.length && !history.length) return null;
+  if (!notes.length && !proposals.length && !gaps.length && !history.length) {
+    // An empty panel says how strategies get here instead of disappearing (user 2026-11-23).
+    return <div className="ai-strategy ai-empty">
+      <h3>部门策略（AI） <span className="ai-tag">经批准</span></h3>
+      <p className="ai-muted">暂无部门策略（AI）。在 PM Assistant 中询问部门经营策略（例如「本月部门应优先做什么？」），点「提交审批」并由管理员或部门负责人批准后，会出现在这里并可分解到项目干预。</p>
+    </div>;
+  }
   async function act(run: () => Promise<void>, done: string) {
     setSaving(true);
     try {

@@ -8,16 +8,16 @@ definition:
   primaryKey: projectNumber
   titleProperty: subject
   datasource: projects
-  derivations: [maintenanceStatus, projectFacts, projectInvestment]
+  derivations: [projectKind, maintenanceStatus, projectFacts, projectInvestment]
   # 导入后需要人工补充的内容。maintenanceStatus 按这里的声明推导「哪些已维护、哪些待维护」，改要求只改元数据。
   maintenanceRequirements:
-    - {apiName: setContractType, displayName: 选择项目类型, property: contractType, missingValues: [unknown], action: configureProject}
-    - {apiName: setPlannedPersonDays, displayName: 填写初始预算人天, property: plannedPersonDays, when: {property: contractType, in: [construction, maintenance]}, action: configureProject}
-    - {apiName: assignProjectManager, displayName: 指定项目经理, property: projectManager, when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, notIn: [completed, closed]}], action: configureProject}
-    - {apiName: setPlannedStart, displayName: 填写计划开始日期, property: plannedStart, when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, notIn: [completed, closed]}], action: configureProject}
-    - {apiName: setPlannedEnd, displayName: 填写计划结束日期, property: plannedEnd, when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, notIn: [completed, closed]}], action: configureProject}
-    - {apiName: planMilestones, displayName: 制定里程碑计划, link: milestones, minCount: 1, action: createMilestone}
-  backingDatasets: [records, project_settings, time_entries, milestones, payment_nodes, payment_terms, interventions, opportunity_outcomes, investment_settings, worktime_baseline_config, ai_proposals, ai_risk_flags, ai_strategy_notes]
+    - {apiName: setContractType, displayName: 选择项目类型, property: contractType, missingValues: [unknown], when: {property: masterCategory, notIn: [软件佣金]}, action: configureProject}
+    - {apiName: setPlannedPersonDays, displayName: 填写初始预算人天, property: plannedPersonDays, when: [{property: contractType, in: [construction, maintenance]}, {property: masterCategory, notIn: [软件佣金]}], action: configureProject}
+    - {apiName: assignProjectManager, displayName: 指定项目经理, property: projectManager, when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, notIn: [completed, closed]}, {property: masterCategory, notIn: [软件佣金]}], action: configureProject}
+    - {apiName: setPlannedStart, displayName: 填写计划开始日期, property: plannedStart, when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, notIn: [completed, closed]}, {property: masterCategory, notIn: [软件佣金]}], action: configureProject}
+    - {apiName: setPlannedEnd, displayName: 填写计划结束日期, property: plannedEnd, when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, notIn: [completed, closed]}, {property: masterCategory, notIn: [软件佣金]}], action: configureProject}
+    - {apiName: planMilestones, displayName: 制定里程碑计划, link: milestones, minCount: 1, when: {property: masterCategory, notIn: [软件佣金]}, action: createMilestone}
+  backingDatasets: [records, project_settings, time_entries, milestones, payment_nodes, payment_terms, interventions, opportunity_outcomes, investment_settings, worktime_baseline_config, ai_proposals, ai_risk_flags, ai_strategy_notes, project_commission_marks]
   readPermissions: [projects, health, resource, department]
   projectScope: projectNumber
   icon: briefcase
@@ -29,7 +29,9 @@ definition:
     - {apiName: customerName, displayName: 客户, type: string, sourceKind: system, source: records.customer（主合同/商机）, searchable: true}
     - {apiName: crmOwner, displayName: 销售人员, type: string, sourceKind: system, source: records.owner（CRM 我方签约人/所有者）, searchable: true}
     - {apiName: projectManager, displayName: 项目经理, type: string, sourceKind: manual, source: project_settings.project_manager（独立的人工维护字段，不取 CRM 销售人员）, searchable: true}
-    - {apiName: masterCategory, displayName: 主数据类别, type: string, sourceKind: derived, source: 有合同或状态为“成功”的商机为“项目”，否则为“商机”；销售阶段不作为判断依据, derivedFrom: projectFacts}
+    - {apiName: masterCategory, displayName: 主数据类别, type: string, sourceKind: derived, source: 全部合同主题都含「佣金」或人工标记为软件佣金时为“软件佣金”（D70：ERP 代理销售佣金，不维护投入、里程碑与项目管理，金额计入部门收入）；否则有合同或状态为“成功”的商机为“项目”，再否则为“商机”；销售阶段不作为判断依据, derivedFrom: projectKind}
+    - {apiName: commissionMark, displayName: 软件佣金标记, type: enum, valueType: CommissionMark, sourceKind: manual, source: project_commission_marks.mark；自动判断（默认）/ 软件佣金 / 普通项目，人工标记优先于主题规则（D70）}
+    - {apiName: commissionSource, displayName: 软件佣金依据, type: string, sourceKind: derived, source: 是软件佣金项目时说明依据：合同主题均含「佣金」或人工标记；否则为空（D70）, derivedFrom: projectKind}
     - {apiName: category, displayName: CRM 分类, type: string, sourceKind: system, source: records.category，多份合同的分类去重后以“、”合并；与人工维护的项目类型不是同一字段, searchable: true}
     - {apiName: contractType, displayName: 项目类型, type: enum, valueType: ContractType, sourceKind: manual, source: project_settings.contract_type（交付管理类型）}
     - {apiName: lifecycleStatus, displayName: 项目状态, type: enum, valueType: LifecycleStatus, sourceKind: manual, source: 人工维护优先；未配置时由合同来源状态推导（全部关闭类为已关闭，全部结束类为结束，含执行类为执行中，全部暂停类为已暂停），再无匹配为计划中}
