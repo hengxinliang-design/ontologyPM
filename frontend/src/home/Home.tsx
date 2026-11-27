@@ -1,0 +1,220 @@
+import { FormEvent, useEffect, useState } from "react";
+import { executeFunction } from "../ontology/api";
+import { fetchDepartmentReview } from "../department/api";
+import { fetchResourceOperations } from "../api";
+import type { DepartmentReview, KpiKey, PlanCompletion } from "../department/types";
+import type { ResourceOperationsResponse } from "../types";
+import "./home.css";
+
+/** D73: the ontology function workbench — what needs attention today, setup progress and data freshness. */
+export interface WorkbenchItem {
+  severity: "critical" | "warning" | "info";
+  kind: "project" | "confirmation_gap" | "crm_difference" | "operating_cost";
+  project_number: string | null;
+  title: string;
+  detail: string;
+  alert_count: number;
+  action: { view: "project"; project_number: string } | { view: "projects"; filter?: Record<string, string> } | { view: "department" };
+}
+
+export interface Workbench {
+  items: WorkbenchItem[];
+  total_items: number;
+  severity_counts: Record<WorkbenchItem["severity"], number>;
+  setup: { total: number; complete: number; commission_projects: number;
+    requirements: Array<{ requirement: string; label: string; applicable: number; maintained: number; missing: number }> };
+  payments: { shortfall_amount: string | null; shortfall_projects: number; overdue_shortfall_projects: number;
+    crm_difference_projects: number; outstanding_receivable_amount: string | null };
+  freshness: { contracts_uploaded_at: string | null; opportunities_uploaded_at: string | null; worktime_until: string | null };
+  today: string;
+}
+
+const SEVERITY_LABEL: Record<WorkbenchItem["severity"], string> = { critical: "严重", warning: "关注", info: "提醒" };
+const ACTION_LABEL: Record<WorkbenchItem["kind"], string> = { project: "打开项目", confirmation_gap: "查看项目", crm_difference: "核对回款", operating_cost: "录入成本" };
+const WEEKDAYS = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
+/** The annual targets drawn against one shared "today" line: cumulative ones only (a rate has no time progress). */
+const TIMELINE_KPIS: Array<{ key: KpiKey; note?: (kpi: PlanCompletion, review: DepartmentReview) => string | null }> = [
+  { key: "new_contracts", note: kpi => kpi.commission_amount && Number(kpi.commission_amount) ? `其中软件佣金 ${wan(kpi.commission_amount)}` : null },
+  { key: "revenue_excl_tax", note: (_kpi, review) => review.kpis.collections?.actual ? `回款 ${wan(review.kpis.collections.actual)} ÷ 1.06，以 CRM 为准` : "以 CRM 回款为准" },
+  { key: "capacity_used", note: () => "按已导入的工时" },
+  { key: "operating_cost", note: kpi => kpi.target ? `目标 ${wan(kpi.target)}` : null },
+];
+
+export function dayLabel(iso: string): string {
+  const [year, month, day] = iso.slice(0, 10).split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  return `${month} 月 ${day} 日，${WEEKDAYS[date.getDay()]}`;
+}
+
+/** A timestamp with an offset, read as the viewer's local calendar day ("11 月 20 日"). */
+export function shortDay(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const date = value.length > 10 ? new Date(value) : new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? null : `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
+}
+
+export function wan(value: string | null | undefined): string {
+  if (value == null) return "—";
+  return `${(Number(value) / 10000).toLocaleString("zh-CN", { maximumFractionDigits: 1 })} 万`;
+}
+
+function kpiFigure(key: KpiKey, value: string | null): string {
+  if (value == null) return "—";
+  return key === "capacity_used" ? Number(value).toLocaleString("zh-CN", { maximumFractionDigits: 1 }) : wan(value);
+}
+
+export function kpiStatus(kpi: PlanCompletion): { text: string; tone: "good" | "behind" | "muted" } {
+  if (kpi.status === "no_data" || kpi.actual == null) return { text: "尚未录入", tone: "muted" };
+  if (kpi.completion_percent == null) return { text: "未设目标", tone: "muted" };
+  const done = `完成 ${kpi.completion_percent.toLocaleString("zh-CN", { maximumFractionDigits: 1 })}%`;
+  if (kpi.status === "behind" || kpi.status === "over_budget") {
+    const lag = kpi.lag_points != null ? `，${kpi.status === "over_budget" ? "超出" : "落后"} ${kpi.lag_points.toFixed(1)} 个百分点` : "";
+    return { text: done + lag, tone: "behind" };
+  }
+  return { text: `${done}，进度正常`, tone: "good" };
+}
+
+export function Home({ canDepartment, canResource, onOpenProject, onOpenProjects, onOpenView, onAsk }: {
+  canDepartment: boolean;
+  canResource: boolean;
+  onOpenProject: (projectNumber: string) => void;
+  onOpenProjects: (filter: Record<string, string>) => void;
+  onOpenView: (view: "department" | "resource" | "sync") => void;
+  onAsk: (question: string) => void;
+}) {
+  const [workbench, setWorkbench] = useState<Workbench | null>(null);
+  const [review, setReview] = useState<DepartmentReview | null>(null);
+  const [resources, setResources] = useState<ResourceOperationsResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [question, setQuestion] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    executeFunction("workbench", { limit: 8 }).then(result => { if (live) setWorkbench(result as Workbench); })
+      .catch(err => { if (live) setError(err instanceof Error ? err.message : "首页数据加载失败"); });
+    if (canDepartment) fetchDepartmentReview().then(data => { if (live) setReview(data); }).catch(() => undefined);
+    if (canResource) fetchResourceOperations({ pageSize: 1 }).then(data => { if (live) setResources(data); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [canDepartment, canResource]);
+
+  function act(item: WorkbenchItem) {
+    if (item.action.view === "project") onOpenProject(item.action.project_number);
+    else if (item.action.view === "projects") onOpenProjects(item.action.filter ?? {});
+    else onOpenView("department");
+  }
+
+  function ask(event: FormEvent) {
+    event.preventDefault();
+    if (question.trim()) onAsk(question.trim());
+  }
+
+  const total = workbench?.total_items ?? 0;
+  const contracts = shortDay(workbench?.freshness.contracts_uploaded_at);
+  const worktime = shortDay(workbench?.freshness.worktime_until);
+  const progress = review?.kpis.new_contracts?.time_progress_percent;
+
+  return <div className="home">
+    <header className="home-head">
+      <div>
+        <p className="home-date">{workbench ? dayLabel(workbench.today) : " "}</p>
+        <h1>{!workbench ? "首页" : total ? `今天先处理 ${total} 件事` : "今天没有需要处理的事"}</h1>
+        <p className="home-fresh">{contracts ? `CRM 合同 ${contracts}上传` : "还没有上传 CRM 合同"}{worktime ? `，工时数据截至 ${worktime}` : "，还没有工时数据"}。
+          <button type="button" className="link-button" onClick={() => onOpenView("sync")}>上传新数据</button></p>
+      </div>
+      <form className="home-ask" role="search" aria-label="问 PM Assistant" onSubmit={ask}>
+        <label htmlFor="home-ask-input" className="visually-hidden">问 PM Assistant</label>
+        <input id="home-ask-input" value={question} maxLength={2000} placeholder="问 PM Assistant，例如：哪些项目回款已逾期？" onChange={event => setQuestion(event.target.value)} />
+        <button type="submit" className="button primary" disabled={!question.trim()}>提问</button>
+      </form>
+    </header>
+    {error && <div className="error-banner">{error}</div>}
+
+    {review && <section className="home-panel" aria-labelledby="home-year">
+      <div className="home-panel-head"><h2 id="home-year">{review.year} 年度经营 · 截至 {Number(review.month.slice(5, 7))} 月</h2>
+        <button type="button" className="link-button" onClick={() => onOpenView("department")}>打开部门经营</button></div>
+      <div className="home-timeline-wrap"><div className="home-timeline" style={{ ["--today" as string]: `${Math.min(100, progress ?? 0)}%` }}>
+        <div className="home-timeline-axis" aria-hidden="true"><span /><div><i>1 月</i><i>6 月</i><i>12 月</i>
+          <b>今天 · 时间进度 {(progress ?? 0).toLocaleString("zh-CN", { maximumFractionDigits: 1 })}%</b></div><span /></div>
+        {TIMELINE_KPIS.filter(({ key }) => review.kpis[key]).map(({ key, note }) => {
+          const kpi = review.kpis[key];
+          const status = kpiStatus(kpi);
+          const empty = status.tone === "muted" && kpi.actual == null;
+          const line = note?.(kpi, review);
+          return <div className="home-timeline-row" key={key}>
+            <div><strong>{kpi.label}</strong>{line && <small>{line}</small>}</div>
+            <div className="home-bar" role="img" aria-label={`${kpi.label}：${status.text}，时间进度 ${progress ?? 0}%`}>
+              <div className={`home-bar-track ${empty ? "empty" : ""}`}>{!empty && <i className={status.tone} style={{ width: `${Math.min(100, Math.max(0, kpi.completion_percent ?? 0))}%` }} />}</div>
+              <span className="home-bar-today" />
+            </div>
+            <div className="home-kpi-figure">{empty
+              ? <><strong className="muted">尚未录入</strong>{key === "operating_cost" && <button type="button" className="link-button" onClick={() => onOpenView("department")}>录入经营成本，算出毛利</button>}</>
+              : <><strong>{kpiFigure(key, kpi.actual)} <span>/ {kpiFigure(key, kpi.target)}{key === "capacity_used" ? " 人天" : ""}</span></strong><small className={status.tone}>{status.text}</small></>}
+            </div>
+          </div>;
+        })}
+      </div></div>
+      <p className="home-note">深色竖线是今天在全年的位置：条形没有到达它，就是落后于时间进度。</p>
+    </section>}
+
+    <div className="home-columns">
+      <section className="home-panel home-queue" aria-labelledby="home-todo">
+        <div className="home-panel-head"><h2 id="home-todo">需要处理</h2><span>按紧急程度排列</span></div>
+        {!workbench ? <p className="home-empty">正在读取…</p> : workbench.items.length === 0
+          ? <p className="home-empty">没有逾期或临近到期的里程碑、回款，也没有其他提醒。</p>
+          : <ul>{workbench.items.map(item => <li key={`${item.kind}-${item.project_number ?? ""}`}>
+            <span className={`home-pill ${item.severity}`}>{SEVERITY_LABEL[item.severity]}</span>
+            <div><strong>{item.title}</strong>{item.detail && <small>{item.detail}</small>}</div>
+            <button type="button" className="row-action" onClick={() => act(item)}>{ACTION_LABEL[item.kind]}</button>
+          </li>)}</ul>}
+        {workbench && workbench.total_items > workbench.items.length && <p className="home-more">还有 {workbench.total_items - workbench.items.length} 件，
+          <button type="button" className="link-button" onClick={() => onOpenProjects({})}>在项目管理中查看</button></p>}
+      </section>
+
+      <div className="home-side">
+        {workbench && <section className="home-panel" aria-labelledby="home-pay">
+          <div className="home-panel-head"><h2 id="home-pay">回款跟进</h2></div>
+          <div className="home-stat-pair">
+            <button type="button" onClick={() => onOpenProjects({ paymentFollowUp: "shortfall" })} disabled={!workbench.payments.shortfall_projects}>
+              <span>部分到账缺口</span>
+              <strong>{!workbench.payments.shortfall_projects ? "¥0" : workbench.payments.shortfall_amount == null ? `${workbench.payments.shortfall_projects} 个项目` : `¥${wan(workbench.payments.shortfall_amount)}`}</strong>
+              <small>{workbench.payments.shortfall_projects ? `${workbench.payments.shortfall_projects} 个项目${workbench.payments.overdue_shortfall_projects ? `，${workbench.payments.overdue_shortfall_projects} 个已逾期` : ""}` : "没有部分到账的回款"}</small>
+            </button>
+            <button type="button" onClick={() => onOpenProjects({ paymentFollowUp: "crm_difference" })} disabled={!workbench.payments.crm_difference_projects}>
+              <span>与 CRM 不一致</span>
+              <strong>{workbench.payments.crm_difference_projects} <em>个项目</em></strong>
+              <small>提醒，不计入风险</small>
+            </button>
+          </div>
+          {workbench.payments.outstanding_receivable_amount != null && <p className="home-note">待回款（CRM）合计 ¥{wan(workbench.payments.outstanding_receivable_amount)}</p>}
+        </section>}
+
+        {resources && <section className="home-panel" aria-labelledby="home-res">
+          <div className="home-panel-head"><h2 id="home-res">人员负荷 · {Number(resources.meta.month.slice(5, 7))} 月</h2>
+            <button type="button" className="link-button" onClick={() => onOpenView("resource")}>资源运营</button></div>
+          {review?.kpis.utilization?.actual && <p className="home-big"><strong>{Number(review.kpis.utilization.actual).toLocaleString("zh-CN", { maximumFractionDigits: 1 })}%</strong>
+            <span>产能利用率{review.kpis.utilization.target ? `，目标 ${Number(review.kpis.utilization.target)}%` : ""}</span></p>}
+          <div className="home-triple">
+            <div><strong>{resources.summary.high_load_count}</strong><small>高负荷人员</small></div>
+            <div><strong className={resources.summary.overloaded_count ? "danger" : ""}>{resources.summary.overloaded_count}</strong><small>过载人员</small></div>
+            <div><strong>{Number(resources.summary.available_person_days).toLocaleString("zh-CN", { maximumFractionDigits: 1 })}</strong><small>可调剂人天</small></div>
+          </div>
+          <p className="home-note">纳入监控 {resources.summary.total_employees} 人</p>
+        </section>}
+      </div>
+    </div>
+
+    {workbench && workbench.setup.requirements.length > 0 && <section className="home-panel" aria-labelledby="home-setup">
+      <div className="home-panel-head home-setup-head">
+        <div><h2 id="home-setup">项目建档进度</h2>
+          <p>{workbench.setup.total} 个项目与商机中，{workbench.setup.complete} 个已完成基础配置。{workbench.setup.complete < workbench.setup.total ? "建档不全时，风险和预算都无法判断。" : ""}</p></div>
+        {workbench.setup.complete < workbench.setup.total && <button type="button" className="button primary" onClick={() => onOpenProjects({ maintenance: "missing" })}>去项目管理补齐</button>}
+      </div>
+      <div className="home-setup">{workbench.setup.requirements.map(row => <div key={row.requirement}>
+        <div><strong>{row.label}</strong><span>{row.maintained} / {row.applicable}</span></div>
+        <div className="home-setup-bar" role="img" aria-label={`${row.label}：已维护 ${row.maintained} 个，共 ${row.applicable} 个`}>
+          <i style={{ width: `${row.applicable ? row.maintained / row.applicable * 100 : 0}%` }} /></div>
+      </div>)}</div>
+      {workbench.setup.commission_projects > 0 && <p className="home-note">另有 {workbench.setup.commission_projects} 个软件佣金项目不需要维护，不计入以上数字。</p>}
+    </section>}
+  </div>;
+}

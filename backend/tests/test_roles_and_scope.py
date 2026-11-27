@@ -145,11 +145,25 @@ def test_scoped_requests_do_not_pollute_the_shared_index(tmp_path):
 def test_function_data_scope_is_declared():
     declared = {f.api_name: f.data_scope for f in load_ontology().functions}
     project = {"projectRiskAssessment", "projectBudgetStatus", "projectPaymentStatus", "projectHealthForPeriod",
-               "portfolioSummary", "projectList", "portfolioHealth", "projectOverview", "maintenanceWorklist", "aiSuggestionOverview", "interventionHistory"}
+               "portfolioSummary", "projectList", "portfolioHealth", "projectOverview", "maintenanceWorklist", "aiSuggestionOverview", "interventionHistory",
+               "workbench"}
     assert {name for name, scope in declared.items() if scope == "project"} == project
     assert {name for name, scope in declared.items() if scope == "shared"} == {"workingCalendar"}
     scoped_types = {t.api_name for t in load_ontology().object_types if t.project_scope}
     assert scoped_types == {"Project", "Milestone", "PaymentNode", "PaymentTerm", "Intervention", "AiProposal", "AiRiskFlag"}
+
+
+def test_the_home_page_lists_only_the_managers_projects(tmp_path):
+    """D73: the workbench is computed from the viewer's own scope."""
+    with secure_client(tmp_path) as client:
+        admin, pm = with_project_manager(client)
+        mine = execute(client, pm, "workbench", {"limit": 50})
+        assert mine.status_code == 200, mine.text
+        listed = {i["project_number"] for i in mine.json()["data"]["result"]["items"] if i["project_number"]}
+        assert listed <= set(OWN)
+        everyone = execute(client, admin, "workbench", {"limit": 50}).json()["data"]["result"]
+        assert everyone["setup"]["total"] > mine.json()["data"]["result"]["setup"]["total"]
+        assert not any(i["kind"] == "operating_cost" for i in mine.json()["data"]["result"]["items"]), "no 部门经营 access"
 
 
 def test_base_program_endpoints_follow_the_scope(tmp_path):

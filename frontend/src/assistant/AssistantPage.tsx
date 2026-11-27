@@ -9,11 +9,12 @@ import type { ConversationSummary } from "./types";
  * The PM Assistant page (requirements baseline D50): the user's saved conversations on the left, one conversation on
  * the right. Only the user's own conversations are listed; they stay until the user deletes them.
  */
-export function AssistantPage({ conversationId, onSelect, revision, onChanged }: {
+export function AssistantPage({ conversationId, onSelect, revision, onChanged, initialDraft }: {
   conversationId: string | null;
   onSelect: (conversationId: string | null) => void;
   revision: number;
   onChanged: () => void;
+  initialDraft?: string;
 }) {
   const [query, setQuery] = useState("");
   const [conversations, setConversations] = useState<ConversationSummary[] | null>(null);
@@ -78,7 +79,7 @@ export function AssistantPage({ conversationId, onSelect, revision, onChanged }:
         <div><h2>{current?.title ?? (conversationId ? "对话" : "新对话")}</h2>
           <small>{conversationId ? "可以继续追问，助手会参考这段对话最近 6 条消息" : "按你的权限调用系统本体回答；问答自动保存到历史对话，只有你自己能看到"}</small></div>
       </header>
-      <AssistantThread thread={thread} />
+      <AssistantThread thread={thread} initialDraft={initialDraft} />
     </div>
   </section>;
 }

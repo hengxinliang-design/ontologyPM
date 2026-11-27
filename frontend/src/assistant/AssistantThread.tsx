@@ -113,12 +113,14 @@ function AnswerBasis({ message }: { message: AssistantMessage }) {
   </>;
 }
 
-export function AssistantThread({ thread, compact = false }: {
+export function AssistantThread({ thread, compact = false, initialDraft }: {
   thread: ReturnType<typeof useAssistantThread>;
   compact?: boolean;
+  /** A question typed elsewhere (the home page): put in the box, not sent, so the user decides to ask (D73). */
+  initialDraft?: string;
 }) {
   const { messages, loading, sending, error, send } = thread;
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialDraft ?? "");
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   // Where to scroll after the next render: to the latest question, so a new answer is read from its first line.

@@ -15,6 +15,7 @@ import { fetchAiOverview } from "./aiWriteback/api";
 import { INTERVENTION_TYPE_LABELS } from "./aiWriteback/types";
 import type { AiOverview } from "./aiWriteback/types";
 import { AssistantPage } from "./assistant/AssistantPage";
+import { Home } from "./home/Home";
 import { OntologyExplorer } from "./ontology/OntologyExplorer";
 import { milestonePayload, showsLegacyPaymentNote } from "./milestoneForm";
 import { ROLE_OPTIONS, defaultMenus, menuAllowed, projectManagerHint, roleOption } from "./roles";
@@ -95,13 +96,15 @@ const ANALYTICS_PAGE_SIZE = 50;
 const IMPORT_LOG_PAGE_SIZE = 10;
 const WORKTIME_MONTH_STORAGE_KEY = "tsg-pm-worktime-month";
 const RESOURCE_MONTH_STORAGE_KEY = "tsg-pm-resource-month";
-type View = "projects" | "investment" | "department" | "resource" | "employeeWorktime" | "crm" | "assistant" | "sync" | "ontology" | "settings";
+type View = "home" | "projects" | "investment" | "department" | "resource" | "employeeWorktime" | "crm" | "assistant" | "sync" | "ontology" | "settings";
 
 
 
 
 export function App() {
-  const [view, setView] = useState<View>("projects");
+  const [view, setView] = useState<View>("home");
+  // D73: a question typed on the home page, put into PM Assistant's box (not sent: the user presses 发送).
+  const [assistantDraft, setAssistantDraft] = useState<string | undefined>(undefined);
   // PM Assistant (D50): the conversation open in the page and the floating panel, and a counter that refreshes the history list.
   const [assistantConversation, setAssistantConversation] = useState<string | null>(null);
   const [assistantRevision, setAssistantRevision] = useState(0);
@@ -169,13 +172,13 @@ export function App() {
 
   useEffect(() => {
     const routePermission: Record<View, MenuPermission[]> = {
-      projects: ["projects", "health"], investment: ["investment"], department: ["department"], resource: ["resource"], crm: ["crm"], assistant: ["projects"],
+      home: ["projects", "health"], projects: ["projects", "health"], investment: ["investment"], department: ["department"], resource: ["resource"], crm: ["crm"], assistant: ["projects"],
       employeeWorktime: ["employeeWorktime"], sync: ["sync"], ontology: ["ontology"], settings: ["settings"]
     };
     const allowed = (candidate: View) => routePermission[candidate].some(canAccess);
     if (!authUser) return;
     if (!allowed(view)) {
-      const fallback = (["projects", "investment", "department", "resource", "crm", "employeeWorktime", "sync", "ontology"] as View[]).find(allowed);
+      const fallback = (["home", "projects", "investment", "department", "resource", "crm", "employeeWorktime", "sync", "ontology"] as View[]).find(allowed);
       if (fallback) setView(fallback);
     }
   }, [authUser, canAccess, view]);
@@ -336,7 +339,7 @@ export function App() {
     { label: "合同 / 订单源记录", value: sync?.source_stats.contract_order ?? "—", tone: "" },
     { label: "销售机会源记录", value: sync?.source_stats.sales_opportunity ?? "—", tone: "" },
     { label: "转项目已合并", value: sync?.validation.merged_opportunities ?? "—", tone: "" }
-  ] : view === "settings" || view === "ontology" || view === "investment" || view === "department" || view === "assistant" ? [] : [
+  ] : view === "home" || view === "settings" || view === "ontology" || view === "investment" || view === "department" || view === "assistant" ? [] : [
     { label: "有效记录", value: records?.meta.total_records ?? "—", tone: "" },
     { label: "合同 / 订单", value: sync?.source_stats.contract_order ?? "—", tone: "" },
     { label: "销售机会", value: sync?.source_stats.sales_opportunity ?? "—", tone: "" },
@@ -344,6 +347,7 @@ export function App() {
   ], [view, health, employeeWorktime, resourceOperations, records, sync]);
 
   function switchView(next: View) {
+    if (next !== "assistant") setAssistantDraft(undefined);
     setView(next); setQuery(""); setQueryInput(""); setPage(1); setRecordCursors([]); setSelected(null);
     if (next === "sync") setCrmImportLogPage(1);
   }
@@ -374,6 +378,7 @@ export function App() {
         <nav className="sidebar-nav" aria-label="主菜单">
           <div className="nav-group">
             <p>查询与运营监控</p>
+            {(canAccess("projects") || canAccess("health")) && <button className={`nav-item ${view === "home" ? "active" : ""}`} onClick={() => switchView("home")}><span>⌂</span> 首页</button>}
             {(canAccess("projects") || canAccess("health")) && <button className={`nav-item ${view === "projects" ? "active" : ""}`} onClick={() => switchView("projects")}><span>◫</span> 项目管理</button>}
             {canAccess("investment") && <button className={`nav-item ${view === "investment" ? "active" : ""}`} onClick={() => switchView("investment")}><span>◔</span> 投入成本分析</button>}
             {canAccess("department") && <button className={`nav-item ${view === "department" ? "active" : ""}`} onClick={() => switchView("department")}><span>◈</span> 部门经营</button>}
@@ -402,16 +407,22 @@ export function App() {
       </aside>
 
       <main>
-        <header className="topbar">
+        {view !== "home" && <header className="topbar">
           <div><p className="eyebrow">{VIEW_GROUP[view]}</p><h1>{view === "projects" ? "项目管理" : view === "investment" ? "投入成本分析" : view === "department" ? "部门经营" : view === "resource" ? "资源运营监控" : view === "employeeWorktime" ? "员工工时数据" : view === "sync" ? "项目/商机数据维护" : view === "settings" ? "系统设置" : view === "ontology" ? "本体浏览器" : view === "assistant" ? "PM Assistant" : "CRM 数据查询"}</h1></div>
           {view === "crm" && <div className="top-actions">
             <button className="button secondary" onClick={() => void downloadExport("csv")}>导出 CSV</button>
           </div>}
-        </header>
+        </header>}
         {error && <div className="error-banner">{error}</div>}
         {cards.length > 0 && <section className="metrics">{cards.map(card => <article className={`metric ${card.tone}`} key={card.label}><span>{card.label}</span><strong>{card.value}</strong></article>)}</section>}
 
-        {view === "projects" ? (
+        {view === "home" ? (
+          <Home canDepartment={canAccess("department")} canResource={canAccess("resource")}
+            onOpenProject={code => { if (canMaintainProjects) void openProject(code); else { switchView("projects"); setQueryInput(code); setQuery(code); } }}
+            onOpenProjects={filter => { switchView("projects"); setMaintenanceFilter(filter.maintenance ?? ""); setPaymentFollowUp(filter.paymentFollowUp ?? ""); }}
+            onOpenView={next => switchView(next)}
+            onAsk={question => { setAssistantConversation(null); switchView("assistant"); setAssistantDraft(question); }} />
+        ) : view === "projects" ? (
           <ProjectWorkspace
             health={health} loading={loading}
             queryInput={queryInput} setQueryInput={setQueryInput} submitSearch={submitSearch}
@@ -457,7 +468,7 @@ export function App() {
         ) : view === "ontology" ? (
           <OntologyExplorer />
         ) : view === "assistant" ? (
-          <AssistantPage conversationId={assistantConversation} onSelect={setAssistantConversation} revision={assistantRevision} onChanged={assistantChanged} />
+          <AssistantPage key={assistantDraft ?? ""} conversationId={assistantConversation} onSelect={setAssistantConversation} revision={assistantRevision} onChanged={assistantChanged} initialDraft={assistantDraft} />
         ) : view === "department" ? (
           <DepartmentOperationsPage canEditPlan={canAccess("department")} />
         ) : view === "investment" ? (
@@ -493,7 +504,7 @@ export function App() {
 
 // The sidebar group each page sits in, shown above the page title so the header says where you are.
 const VIEW_GROUP: Record<View, string> = {
-  projects: "查询与运营监控", investment: "查询与运营监控", department: "查询与运营监控", resource: "查询与运营监控", crm: "查询与运营监控",
+  home: "工作台", projects: "查询与运营监控", investment: "查询与运营监控", department: "查询与运营监控", resource: "查询与运营监控", crm: "查询与运营监控",
   assistant: "查询与运营监控",
   employeeWorktime: "数据维护", sync: "数据维护", ontology: "语义层", settings: "系统",
 };

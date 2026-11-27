@@ -4,6 +4,7 @@
 
 | 产品版本 | 本体版本 | 日期 | 构建包 |
 | --- | --- | --- | --- |
+| v1.47.0 | 9.3.0 | 2026-11-27 | [2026-11-27-home-workbench](docs/ontology-builds/2026-11-27-home-workbench.yaml) |
 | v1.46.0 | 9.2.0 | 2026-11-23 | [2026-11-23-partial-receipts](docs/ontology-builds/2026-11-23-partial-receipts.yaml) |
 | v1.45.0 | 9.1.0 | 2026-11-23 | [2026-11-23-commission-projects](docs/ontology-builds/2026-11-23-commission-projects.yaml) |
 | v1.44.4 | 9.0.0 | 2026-11-20 | —（只改界面） |
@@ -49,6 +50,13 @@
 | v1.22.0 | 7.6.0 | 2026-10-30 | [2026-10-29-logical-delete](docs/ontology-builds/2026-10-29-logical-delete.yaml) |
 | v1.21.0 | 7.5.0 | 2026-10-29 | [2026-10-29-rule-homes-and-linkages](docs/ontology-builds/2026-10-29-rule-homes-and-linkages.yaml) |
 | v1.20.0 | 7.4.0 | 2026-10-29 | [2026-10-29-milestone-span-period](docs/ontology-builds/2026-10-29-milestone-span-period.yaml) |
+
+## v1.47.0 — 首页工作台（本体 9.3.0 版本）
+
+- **新增首页**（需求基线 D73，构建包 [2026-11-27-home-workbench](docs/ontology-builds/2026-11-27-home-workbench.yaml)），登录后默认打开：「今天先处理 N 件事」——每个有预警的项目一条、以最紧急的预警为题，客户未确认工时、与 CRM 回款不一致、经营成本未录入各汇总一条，按严重、关注、提醒排序，点击直接打开项目或对应筛选。
+- 年度经营的合同额、经营收入·不含税、项目投入人天、经营成本共用一条「今天」时间进度线，落后一眼可见；另有回款跟进、人员负荷、项目建档进度与数据更新时间。
+- 首页提问框把问题带入 PM Assistant 的输入框，由用户点「发送」才提问。
+- 新增本体函数「工作台」workbench，按查看人的项目范围与金额权限计算。
 
 ## v1.46.0 — 部分到账与 CRM 回款比对（本体 9.2.0 版本）
 

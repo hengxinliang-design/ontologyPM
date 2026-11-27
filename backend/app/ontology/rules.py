@@ -17,7 +17,8 @@ import json
 from datetime import timedelta
 
 from .derivations import ai_basis
-from .derivations.economics import SIGNAL_LABELS, DepartmentAnalysis, plan_targets
+from .derivations.economics import SIGNAL_LABELS, DepartmentAnalysis, payment_follow_up, plan_targets
+from .derivations.workbench import workbench
 from ..ai_findings import FINDING_TABLES, AiFindingRepository
 from .derivations.resources import ResourceMetrics
 from .derivations.load_forecast import LoadForecastService
@@ -1765,6 +1766,35 @@ def fn_portfolio_health(ctx: OntologyContext, params: dict[str, Any]) -> dict[st
 @RULES.function("projectOverview")
 def fn_project_overview(ctx: OntologyContext, params: dict[str, Any]) -> dict[str, Any]:
     return _redact_payload(ctx, _public_facts(_project_detail(ctx, params["project"])))
+
+
+@RULES.function("workbench")
+def fn_workbench(ctx: OntologyContext, params: dict[str, Any]) -> dict[str, Any]:
+    """D73: the home page — what needs attention today, how far project setup has come and how fresh the data is.
+    Facts come from the viewer's own scope (a project manager sees only their projects)."""
+    facts = ctx.project_facts()
+    project_type = next(t for t in ctx.ontology.object_types if t.api_name == "Project")
+    requirements = [(r.api_name, r.display_name) for r in project_type.maintenance_requirements]
+    today = ctx.projects.today()
+    cost_year = today.year if ctx.principal.holds_any(("department",)) else None  # 经营成本 belongs to 部门经营
+    with ctx.database.connect() as connection:
+        cost_months = connection.execute("SELECT COUNT(*) FROM operating_costs WHERE substr(month, 1, 4) = ?",
+                                          (str(today.year),)).fetchone()[0] if cost_year else 0
+        uploads = {row["data_type"]: row["at"] for row in connection.execute(
+            "SELECT data_type, MAX(imported_at) AS at FROM crm_import_logs GROUP BY data_type")}
+        latest_work = connection.execute("SELECT MAX(work_date) FROM time_entries").fetchone()[0]
+    result = workbench(facts, requirements, show_amounts=_finance_visible(ctx), cost_year=cost_year,
+                       cost_months=cost_months, limit=int(params.get("limit") or 8))
+    follow_up = payment_follow_up(facts)
+    result["payments"] = {
+        **follow_up,
+        "outstanding_receivable_amount": format(sum((Decimal(p.get("outstanding_receivable_amount") or "0") for p in facts),
+                                                    Decimal("0")), ".2f"),
+    }
+    result["freshness"] = {"contracts_uploaded_at": uploads.get("contract_order"),
+                           "opportunities_uploaded_at": uploads.get("sales_opportunity"), "worktime_until": latest_work}
+    result["today"] = today.isoformat()
+    return _redact_payload(ctx, result)
 
 
 @RULES.function("maintenanceWorklist")

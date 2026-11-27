@@ -7,6 +7,7 @@
 # 差异在项目详情 + 列表标记（D71、D72）。
 kind: OntologyBuild
 stage: release
+supersededBy: 2026-11-27-home-workbench.yaml
 topic: 回款节点可以部分到账，缺口按预计到账日期跟踪、逾期为关注、部门汇总；经营收入只按 CRM，系统确认与 CRM 的差异双向提醒（不是警告）
 ontologyVersion: 9.2.0
 date: 2026-11-23

@@ -1,0 +1,81 @@
+# 本体构建包（发布稿）：首页工作台。本体 9.3.0（新增函数 workbench，非破坏性，次版本）。
+# 依据：用户 2026-11-27「我们的首页设计一下」，确认设计稿后要求「Build it in the app」。系统此前没有首页，登录后直接进入项目管理（D73）。
+# 首页只汇总本体已有的派生事实（项目预警 D3、CRM 回款比对 D72、维护要求 §5、回款跟进 D71），只排序和计数，不新增判定。
+kind: OntologyBuild
+stage: release
+topic: 首页（工作台）——今天需要处理的事项、项目建档进度、回款跟进与数据更新时间，由函数 workbench 给出；年度经营与人员负荷复用部门经营与资源运营的函数
+ontologyVersion: 9.3.0
+date: 2026-11-27
+scope:
+  - CQ-H1 今天打开系统，最先要处理哪几件事？哪件最紧急？
+  - CQ-H2 一个项目同时有多条预警时，首页怎样只列一条又不丢信息？
+  - CQ-H3 每个项目都有的提醒（待维护、客户未确认工时、与 CRM 不一致）怎样不刷屏？
+  - CQ-H4 项目建档完成了多少？哪条维护要求缺得最多？
+  - CQ-H5 首页的数据新到什么时候（CRM 上传、工时）？
+  - CQ-H6 项目经理和没有财务权限的人在首页看到什么？
+
+rules:
+  - id: R1
+    statement: 每个有预警的项目（不含「同步后人工维护尚未完成」与「存在客户未确认工时」两类）在首页列为一条：以最紧急的预警为题（严重优先，同级按 回款逾期 → 里程碑逾期 → 超预算 → 回款缺口 → 干预逾期 → AI 风险标记 → 预算接近上限 → AI 提案待批准），详情为该预警说明加「另有」其余预警（最多列 2 条，超过注明总数）；严重度取该预警的严重度（非严重一律为关注）；操作为打开该项目。
+    basis: D73（设计稿：一个项目一条，按紧急程度排列）；预警来自 D3 等已有规则，首页不新增判定。
+    acceptance: A01 有 AI 提案待批准、回款逾期（严重）、里程碑逾期（严重）时，题为「A01-测试项目：上线 · 已延期 57 天」，详情为「回款尚未确认到账；另有 CRP · 已延期 3 天、AI 提案待批准」；只有维护与工时缺口预警的项目不单列。
+    verifiedBy: [test_one_item_per_project_led_by_its_most_pressing_alert, test_the_workbench_function_on_the_example_data]
+    ontology: [workbench, Project.riskReasons, Project.aiAttention]
+  - id: R2
+    statement: 汇总为一条的提醒：客户未确认工时（关注，N 个项目，最大缺口及项目）、确认到账与 CRM 不一致（提醒，最多列 3 个项目及方向与差额）、本年经营成本未录入（提醒，只对有部门经营权限的人）。排序：严重、关注、提醒，同级中项目条目在前；默认返回 8 条，total_items 与 severity_counts 给出全部数量。
+    basis: D73；D72（与 CRM 不一致只作提醒）；D25（没有成本时毛利无法计算）。
+    acceptance: 示例中顺序为 严重项目、关注（2 个项目有客户未确认的工时，最大缺口 15.00 人天（B02））、提醒（C03 CRM 尚未更新，相差 ¥117,979.40）、提醒（2026 年经营成本还没有录入）；录入任一月成本后成本提醒消失；limit 2 时只返回 2 条、total_items 仍为 4。
+    verifiedBy: [test_counted_reminders_follow_the_projects_of_their_severity, test_the_workbench_function_on_the_example_data]
+    ontology: [workbench, Project.crmReceiptCheck, Project.crmReceiptDifference, OperatingCost]
+  - id: R3
+    statement: 项目建档进度按 Project 对象类型声明的维护要求统计：每条要求的适用、已维护、待维护数量（没有适用对象的不列），以及已完成全部维护的项目数；软件佣金项目不计入，单独给出数量。
+    basis: D73（设计稿「项目建档进度」）；§5 维护要求；D70。
+    acceptance: 一个全部维护、一个缺项目类型、一个软件佣金项目时，总数 2、完成 1、软件佣金 1；选择项目类型 1/2 已维护，制定里程碑计划 2/2，指定项目经理不列。
+    verifiedBy: [test_setup_progress_leaves_out_commission_projects]
+    ontology: [workbench, Project.maintenanceChecklist, Project.maintenanceComplete, Project.masterCategory]
+  - id: R4
+    statement: workbench 按查看人的项目范围计算（项目经理只看到本人项目）；没有财务金额权限时金额为空、与 CRM 不一致的详情不带金额；经营成本提醒只给有部门经营权限的人。年度经营与人员负荷由首页分别调用 departmentOperatingReview、resourceOperations，各按自己的权限显示，无权限时不显示该区块。
+    basis: D73；7.7.0 数据范围；FINANCE 标记。
+    acceptance: 只有项目管理只读权限的用户：待回款合计与缺口金额为空，与 CRM 不一致的详情为「TPL149 CRM 尚未更新」不带 ¥，没有经营成本提醒。
+    verifiedBy: [test_a_viewer_without_finance_access_sees_no_amounts, test_the_home_page_lists_only_the_managers_projects]
+    ontology: [workbench]
+  - id: R5
+    statement: 首页给出数据更新时间：合同 / 订单与销售机会最近一次上传时间（CRM 导入日志）和已导入工时的最晚日期；回款跟进给出部分到账缺口、涉及项目与逾期项目数、与 CRM 不一致的项目数和 CRM 待回款合计。
+    basis: D73（设计稿页头与「回款跟进」）；D71、D72。
+    acceptance: 示例数据返回 freshness 的三个字段与 payments.outstanding_receivable_amount。
+    verifiedBy: [test_the_workbench_function_on_the_example_data]
+    ontology: [workbench]
+
+exceptions:
+  - rule: R1
+    case: 预警是「即将到期」（due_soon / due_today），不是逾期。
+    handling: 仍列入（关注），按里程碑、回款的待办紧急度规则（D3）；过了到期日变为严重。
+    basis: 首页沿用项目详情的待处理事项，不另定阈值。
+  - rule: R1
+    case: 软件佣金项目的预警（例如回款逾期）。
+    handling: 照常列入；软件佣金项目只是不需要维护（D70），回款仍要跟进。
+    basis: D70 只免除维护要求。
+  - rule: R2
+    case: 有预警的项目超过 8 个。
+    handling: 首页只显示前 8 条，注明还有多少件并链接到项目管理；不分页。
+    basis: 首页是入口，完整清单在项目管理。
+  - rule: R2
+    case: 「同步后人工维护尚未完成」几乎每个项目都有。
+    handling: 不进入事项列表，改由「项目建档进度」区块按维护要求计数，并提供「去项目管理补齐」（筛选待维护）。
+    basis: 逐项目列出会淹没真正逾期的事项。
+  - rule: R3
+    case: 售前阶段、已结束、已关闭的项目不要求项目经理与计划起止。
+    handling: 这些要求的适用数量按维护要求的适用条件计算，因此与项目总数不同（例如 404 / 746）。
+    basis: §5 维护要求的 when 条件（4.4.0）。
+  - rule: R4
+    case: 只有项目管理只读权限（health）的用户点「打开项目」。
+    handling: 不打开维护抽屉，转到项目管理并按项目编号搜索。
+    basis: 只读用户在项目管理中也不能打开抽屉。
+  - rule: R5
+    case: 业务日期与查看人本机日期不同（服务器按配置的业务时区计算「今天」）。
+    handling: 首页日期与逾期天数按业务时区；CRM 上传时间按查看人的本地日期显示。
+    basis: 逾期判断全系统使用同一个业务日期。
+  - rule: R5
+    case: 首页的提问框。
+    handling: 只把问题带入 PM Assistant 的输入框，由用户点「发送」才调用模型。
+    basis: 节约模型调用（用户要求非必要不自动发起查询）。

@@ -664,6 +664,12 @@ when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, not
 
 规模：19 个对象类型、5 个对象类型组、30 种关系、28 个动作、22 个函数、23 个值类型、2 个安全标记。构建包见 [2026-11-23-partial-receipts.yaml](./ontology-builds/2026-11-23-partial-receipts.yaml)。
 
+### 11.46 首页工作台（v9.3.0）
+
+需求基线 D73。`derivations/workbench.py` 只读已派生的项目事实：`project_items` 把每个项目除维护与工时确认缺口外的预警合成一条（按严重度与 `ALERT_PRIORITY` 选题），`confirmation_gap_item`、`crm_difference_item`、`operating_cost_item` 各汇总一条，`setup_progress` 按 Project 的维护要求计数并排除软件佣金。函数 `workbench`（`rules.fn_workbench`，dataScope project）另读 crm_import_logs、time_entries、operating_costs 给出更新时间与成本提醒，经 `_redact_payload` 脱敏；经营成本提醒只给持有 department 权限的人。前端 `home/Home.tsx` 为默认视图，年度经营与人员负荷调用 `departmentOperatingReview`、`resourceOperations`。新增函数属非破坏性变更，次版本升为 9.3.0。
+
+规模：19 个对象类型、5 个对象类型组、30 种关系、28 个动作、23 个函数、23 个值类型、2 个安全标记。构建包见 [2026-11-27-home-workbench.yaml](./ontology-builds/2026-11-27-home-workbench.yaml)。
+
 ## 12. 代码结构
 
 ```text

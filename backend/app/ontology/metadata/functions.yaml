@@ -217,6 +217,19 @@ definition:
 kind: Function
 version: v1
 definition:
+  apiName: workbench
+  displayName: 工作台
+  description: 首页的数据：今天需要处理的事项（每个有预警的项目一条，以最紧急的预警为题；客户未确认工时、与 CRM 回款不一致、本年经营成本未录入各汇总为一条），按严重、关注、提醒排序；项目建档进度（每条维护要求已维护与待维护的数量，软件佣金项目不计）；回款跟进与待回款合计；CRM 上传与工时数据的更新时间。项目经理只看到本人项目；没有财务金额权限时金额为空（D73）。
+  parameters:
+    - {apiName: limit, displayName: 事项条数, type: integer, minimum: 1, maximum: 50, description: 缺省 8 条；total_items 给出全部条数}
+  outputType: Workbench
+  permissions: [projects, health]
+  implementation: workbench
+  dataScope: project
+---
+kind: Function
+version: v1
+definition:
   apiName: maintenanceWorklist
   displayName: 待维护清单
   description: 按对象类型声明的维护要求，列出哪些对象还有待维护的内容、缺什么、由哪个动作维护，并统计每条要求的已维护与待维护数量。
