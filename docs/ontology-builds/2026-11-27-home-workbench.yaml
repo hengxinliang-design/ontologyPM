@@ -3,6 +3,7 @@
 # 首页只汇总本体已有的派生事实（项目预警 D3、CRM 回款比对 D72、维护要求 §5、回款跟进 D71），只排序和计数，不新增判定。
 kind: OntologyBuild
 stage: release
+supersededBy: 2026-11-27-project-list.yaml
 topic: 首页（工作台）——今天需要处理的事项、项目建档进度、回款跟进与数据更新时间，由函数 workbench 给出；年度经营与人员负荷复用部门经营与资源运营的函数
 ontologyVersion: 9.3.0
 date: 2026-11-27

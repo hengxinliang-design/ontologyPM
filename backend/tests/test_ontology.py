@@ -52,7 +52,7 @@ def test_schema_objects_links_and_functions(tmp_path):
         project_type = next(t for t in schema["objectTypes"] if t["apiName"] == "Project")
         contract_type = next(p for p in project_type["properties"] if p["apiName"] == "contractType")
         assert contract_type["sourceKind"] == "manual"
-        assert contract_type["editedBy"] == ["configureProject"]
+        assert contract_type["editedBy"] == ["configureProject", "completeProjectSetup"]
 
         projects = client.get("/api/v1/ontology/objects/Project", params={"q": "TPL149"}).json()
         assert projects["meta"]["totalObjects"] == 1

@@ -670,6 +670,12 @@ when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, not
 
 规模：19 个对象类型、5 个对象类型组、30 种关系、28 个动作、23 个函数、23 个值类型、2 个安全标记。构建包见 [2026-11-27-home-workbench.yaml](./ontology-builds/2026-11-27-home-workbench.yaml)。
 
+### 11.47 项目管理列表与批量建档（v9.4.1）
+
+需求基线 D74。`project_health_view` 新增 `quick_filter`、`sort`、`default_month`：行字段 `setup_only`（风险只因 `SETUP_REASONS`）、`maintenance_missing`、`maintenance_complete`；`_quick_match` 实现六个快速筛选，`_attention_rank` 实现需处理优先；汇总 `category_counts`、`quick_counts`、`listed_before_quick`。`rules._latest_work_month` 给出缺省统计月份。动作 `completeProjectSetup` 的处理与提交条件 `setupFill` 共用 `rules.setup_fill`（只取未设置的字段），首次保存设置时带上当前项目状态。前端 `ProjectWorkspace` 改为标签、汇总卡片、快速筛选与台账 / 运营监控两种视图，批量建档对每个勾选项目各调用一次动作。9.4.0 在预览库登记后又调整了函数说明与排序取值，按已登记版本内容不变的规则升为 9.4.1。
+
+规模：19 个对象类型、5 个对象类型组、30 种关系、29 个动作、23 个函数、23 个值类型、2 个安全标记。构建包见 [2026-11-27-project-list.yaml](./ontology-builds/2026-11-27-project-list.yaml)。
+
 ## 12. 代码结构
 
 ```text

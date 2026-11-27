@@ -102,4 +102,25 @@ definition:
   edits: [Project.commissionMark]
   writeback: [project_commission_marks]
   handler: setCommissionMark
-
+---
+kind: ActionType
+version: v1
+definition:
+  apiName: completeProjectSetup
+  displayName: 补齐项目基础配置
+  description: 只填写项目尚未设置的基础配置（项目类型为「未分类」视为未设置），已有的值不覆盖；用于在项目管理中勾选多个待建档项目后一次补齐，每个项目各执行一次、各留审计。里程碑计划仍在项目中单独制定（D74）。
+  objectType: Project
+  targetParameter: project
+  parameters:
+    - {apiName: project, displayName: 项目, type: object_ref, objectType: Project, required: true}
+    - {apiName: contractType, displayName: 项目类型, type: enum, valueType: ContractType}
+    - {apiName: projectManager, displayName: 项目经理, type: string, maxLength: 100}
+    - {apiName: plannedStart, displayName: 计划开始, type: date}
+    - {apiName: plannedEnd, displayName: 计划结束, type: date}
+    - {apiName: plannedPersonDays, displayName: 初始预算人天, type: decimal}
+  permissions: [projects]
+  edits: [Project.contractType, Project.projectManager, Project.plannedStart, Project.plannedEnd, Project.plannedPersonDays]
+  writeback: [project_settings]
+  handler: completeProjectSetup
+  submissionCriteria:
+    - {description: 补齐后仍满足项目设置规则（系统实施、TSnT365 须有预算人天；预算人天大于 0；计划结束不早于计划开始）, rule: setupFill}

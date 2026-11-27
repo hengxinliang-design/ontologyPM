@@ -514,7 +514,14 @@ export interface ProjectHealthRow {
   current_milestone: CurrentMilestone | null;
   payment_summary: PaymentSummary;
   risk_reasons: string[];
+  /** D74: 关注 only because setup is missing (shown as 待建档), and which maintenance requirements are unmet. */
+  setup_only?: boolean;
+  maintenance_missing?: string[];
+  maintenance_complete?: boolean;
 }
+
+export type QuickFilter = "critical" | "over_budget" | "crm_difference" | "setup_pending" | "active" | "extra_investment";
+export type ProjectSort = "attention" | "signing" | "contract_value" | "period_effort";
 
 export interface ProjectHealthResponse {
   /** Markings the viewer lacks; their values are null. */
@@ -535,8 +542,16 @@ export interface ProjectHealthResponse {
     warning_projects: number;
     healthy_projects: number;
     no_baseline_projects: number;
+    /** D74: per 主数据类别 (the tabs) and per quick filter, counted before that filter applies. */
+    category_counts?: Record<string, number>;
+    quick_counts?: Record<QuickFilter, number>;
+    listed_before_quick?: number;
   };
   meta: {
+    sort?: ProjectSort;
+    quick_filter?: QuickFilter | null;
+    /** The latest month with work hours, used when no period is chosen (D74). */
+    default_month?: string | null;
     start_month: string;
     end_month: string;
     mode: "month" | "range";

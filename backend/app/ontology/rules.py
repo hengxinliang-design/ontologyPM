@@ -873,6 +873,33 @@ def capped_budget(ctx, values, target) -> str | None:
     return maintenance_rules.capped_budget(_effective(values, target, "contractType"), _effective(values, target, "plannedPersonDays"))
 
 
+SETUP_FILL_FIELDS = ("contractType", "projectManager", "plannedStart", "plannedEnd", "plannedPersonDays")
+
+
+def setup_fill(values: dict[str, Any], target: dict[str, Any] | None) -> dict[str, Any]:
+    """D74 补齐项目基础配置: of the values given, only those for fields the project has not set (项目类型 「未分类」
+    counts as not set). One implementation for the criterion and the handler, so the check sees what is written."""
+    target = target or {}
+    filled = {}
+    for key in SETUP_FILL_FIELDS:
+        if values.get(key) in (None, ""):
+            continue
+        current = target.get(key)
+        if current in (None, "") or (key == "contractType" and current == "unknown"):
+            filled[key] = values[key]
+    return filled
+
+
+@RULES.criterion("setupFill")
+def setup_fill_rules(ctx, values, target) -> str | None:
+    """The project's settings after the fill keep the configureProject rules: budget for 系统实施 / TSnT365, budget
+    above 0, plan end not before start."""
+    after = {**(target or {}), **setup_fill(values, target)}
+    return (maintenance_rules.capped_budget(after.get("contractType"), after.get("plannedPersonDays"))
+            or maintenance_rules.positive_budget(after.get("plannedPersonDays"))
+            or maintenance_rules.date_order(after.get("plannedStart"), after.get("plannedEnd"), "计划结束日期"))
+
+
 @RULES.criterion("dateOrder")
 def date_order(ctx, values, target, *, start: str, end: str, label: str, ignore_target: bool = False) -> str | None:
     """``ignore_target`` for actions that create a new object: the target is its parent, whose dates do not apply."""
@@ -1170,6 +1197,20 @@ def configure_project(ctx, values, target, actor):
     clearable = frozenset(PROJECT_SETTING_FIELDS) - {"contractType", "lifecycleStatus"}
     ctx.projects.upsert_settings(target["projectNumber"], _snake(values, PROJECT_SETTING_FIELDS, clearable))
     return {"edits": [_edit("Project", target["projectNumber"], "update")]}
+
+
+@RULES.handler("completeProjectSetup")
+def complete_project_setup(ctx, values, target, actor):
+    """D74: fill the project's empty setup fields; fields already set are left as they are."""
+    filled = setup_fill(values, target)
+    if filled:
+        payload = _snake(filled, PROJECT_SETTING_FIELDS)
+        if target.get("lifecycleSource") != "manual" and target.get("lifecycleStatus"):
+            # The first saved settings would otherwise default 项目状态 to 计划中 over the CRM status (L62).
+            payload["lifecycle_status"] = target["lifecycleStatus"]
+        ctx.projects.upsert_settings(target["projectNumber"], payload)
+    return {"edits": [_edit("Project", target["projectNumber"], "update")] if filled else [],
+            "record": {"project_number": target["projectNumber"], "filled": sorted(filled)}}
 
 
 @RULES.handler("setCommissionMark")
@@ -1740,6 +1781,15 @@ def fn_project_list(ctx: OntologyContext, params: dict[str, Any]) -> dict[str, A
     return _redact_payload(ctx, result)
 
 
+def _latest_work_month(ctx: OntologyContext) -> str | None:
+    """D74: the latest month, up to this one, with imported work hours — the default 统计月份."""
+    current = ctx.projects.today().isoformat()[:7]
+    with ctx.database.connect() as connection:
+        row = connection.execute("SELECT MAX(substr(work_date, 1, 7)) FROM time_entries WHERE substr(work_date, 1, 7) <= ?",
+                                 (current,)).fetchone()
+    return row[0] if row and row[0] else None
+
+
 @RULES.function("portfolioHealth")
 def fn_portfolio_health(ctx: OntologyContext, params: dict[str, Any]) -> dict[str, Any]:
     facts = ctx.project_facts()
@@ -1758,6 +1808,7 @@ def fn_portfolio_health(ctx: OntologyContext, params: dict[str, Any]) -> dict[st
         contract_type=params.get("contractType"), risk_level=params.get("riskLevel"),
         master_category=params.get("masterCategory"), category=params.get("category"), query=params.get("query"),
         cursor=params.get("cursor"), page_size=_page_size(params),
+        quick_filter=params.get("quickFilter"), sort=params.get("sort"), default_month=_latest_work_month(ctx),
     )
     result["summary"]["maintenance_pending_projects"] = sum(not p["maintenance_complete"] for p in ctx.project_facts())
     return _redact_payload(ctx, result)

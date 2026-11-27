@@ -17,7 +17,8 @@ def upload(client, data_type, rows):
 
 
 def portfolio(client):
-    response = client.post("/api/v1/ontology/functions/portfolioHealth/execute", json={"parameters": {"pageSize": 200}})
+    # D74: 需处理优先 is now the default; the date order (user 2026-11-20) is the 「签约 / 预计签单日期」 sort and the order within each group.
+    response = client.post("/api/v1/ontology/functions/portfolioHealth/execute", json={"parameters": {"pageSize": 200, "sort": "signing"}})
     assert response.status_code == 200, response.text
     return response.json()["data"]["result"]["data"]
 

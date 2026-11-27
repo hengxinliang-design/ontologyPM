@@ -180,7 +180,7 @@ version: v1
 definition:
   apiName: portfolioHealth
   displayName: 项目运营监控
-  description: 「项目管理」页的数据：按单月或月份区间计算每个项目的投入、上期对比、参与人数、超支预警、月度趋势、综合健康状态与预算耗尽预测，并附项目台账字段。没有财务金额权限时金额为空。
+  description: 「项目管理」页的数据：按单月或月份区间计算每个项目的投入、上期对比、参与人数、超支预警、月度趋势、综合健康状态与预算耗尽预测，并附项目台账字段。未指定统计期间时取最近有工时的月份；每行标明是否只因待建档而为关注及缺少的维护项；汇总给出各主数据类别与快速筛选的数量（D74）。没有财务金额权限时金额为空。
   parameters:
     - {apiName: month, displayName: 统计月份, type: string, description: YYYY-MM, format: month}
     - {apiName: startMonth, displayName: 开始月份, type: string, description: YYYY-MM, format: month}
@@ -189,6 +189,8 @@ definition:
     - {apiName: masterCategory, displayName: 主数据类别, type: string, description: 项目、商机或软件佣金；不填时不含软件佣金项目（D70）}
     - {apiName: maintenance, displayName: 维护状态, type: string, description: missing（待维护）或 complete（已维护）}
     - {apiName: paymentFollowUp, displayName: 回款跟进, type: string, description: shortfall（有部分到账缺口，D71）或 crm_difference（系统确认与 CRM 回款不一致，D72）}
+    - {apiName: quickFilter, displayName: 快速筛选, type: string, description: critical（严重）、over_budget（已超预算）、crm_difference（与 CRM 不一致）、setup_pending（待建档）、active（本期有投入）、extra_investment（额外投入）；summary.quick_counts 给出各自数量（D74）}
+    - {apiName: sort, displayName: 排序, type: string, description: attention（需处理优先，缺省：严重、其他关注、待建档、健康，组内按签约 / 预计签单日期）、signing（签约 / 预计签单日期）、contract_value（合同额从高到低）、period_effort（统计期间投入从多到少，运营监控视图）（D74）}
     - {apiName: contractType, displayName: 项目类型, type: enum, valueType: ContractType}
     - {apiName: lifecycleStatus, displayName: 项目状态, type: enum, valueType: LifecycleStatus}
     - {apiName: riskLevel, displayName: 风险等级, type: enum, valueType: RiskLevel}

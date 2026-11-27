@@ -1,0 +1,85 @@
+# 本体构建包（发布稿）：项目管理列表优化与批量建档。本体 9.4.1（portfolioHealth 新增参数 quickFilter、sort 与汇总、行字段；
+# 新增动作 completeProjectSetup 与提交条件 setupFill；非破坏性。9.4.0 在预览库登记后又调整了函数说明与排序取值，按「已登记版本内容不变」升为 9.4.1）。
+# 依据：用户 2026-11-27「项目管理，这个页面看看如何优化，先出设计稿，确认后再动工改造」，确认设计稿后「Build as drawn」（D74）。
+kind: OntologyBuild
+stage: release
+topic: 项目管理按主数据类别分标签、快速筛选与计数、需处理优先排序、待建档单列、默认最近有工时的月份，以及待建档项目批量补齐基础配置（只填空白字段）
+ontologyVersion: 9.4.1
+date: 2026-11-27
+scope:
+  - CQ-L1 打开项目管理，最需要处理的项目是否排在最前？
+  - CQ-L2 哪些项目只是还没建档，哪些是真有风险？
+  - CQ-L3 严重、超预算、与 CRM 不一致、待建档、本期有投入各有多少个？
+  - CQ-L4 运营监控默认看哪个月？为什么不是当月？
+  - CQ-L5 几十个待建档项目怎样一次补齐共同的基础配置，又不覆盖已有的值？
+  - CQ-L6 批量补齐时，系统实施项目没有预算人天会怎样？
+
+rules:
+  - id: R1
+    statement: 项目行的风险等级为关注、且风险原因全部是缺维护（合同类型尚未设置、预算人天尚未设置、尚未设置里程碑）时，setup_only 为是，列表显示「待建档」；每行给出未满足的维护要求（maintenance_missing）与是否已全部维护。风险等级本身不变。
+    basis: D74（设计稿：未建档的项目不再逐格提示，状态为「待建档」）；§5 维护要求。
+    acceptance: 示例中 TPL149 为严重、setup_only 否、维护完整；ZMJ113 为关注、setup_only 是，缺少项含「制定里程碑计划」。
+    verifiedBy: [test_attention_first_and_setup_only_rows]
+    ontology: [portfolioHealth, Project.riskReasons, Project.maintenanceChecklist]
+  - id: R2
+    statement: 排序 sort：attention（缺省，需处理优先）= 严重 → 其他关注（含与 CRM 不一致）→ 待建档 → 健康，组内按签约 / 预计签单日期（2026-11-20 的口径）；signing = 签约 / 预计签单日期；contract_value = 合同额从高到低；period_effort = 统计期间投入从多到少（运营监控视图）。
+    basis: D74（设计稿「排序：需处理优先」「按本期投入从多到少排列」）；保留 v1.44.2 的日期排序作为组内顺序和可选项。
+    acceptance: 缺省排序第一行为 TPL149（严重）；meta.sort 为 attention；9 月按 period_effort 且本期有投入时只列 TPL149。
+    verifiedBy: [test_attention_first_and_setup_only_rows, test_the_period_defaults_to_the_latest_month_with_work_hours, test_projects_are_listed_newest_signing_or_expected_date_first]
+    ontology: [portfolioHealth]
+  - id: R3
+    statement: 快速筛选 quickFilter：critical（风险严重）、over_budget（综合健康为已超预算）、crm_difference（与 CRM 回款不一致）、setup_pending（维护未完成）、active（统计期间有投入）、extra_investment（额外投入）；summary.quick_counts 给出各自数量（在快速筛选之前计数），category_counts 给出各主数据类别数量（随搜索，不随其他筛选），listed_before_quick 为快速筛选前的条数；未知取值报错。
+    basis: D74（设计稿快速筛选与标签计数）。
+    acceptance: 示例中 quick_counts.critical 为 1，critical 筛选只列 TPL149，setup_pending 不含 TPL149；quickFilter=nope 报「快速筛选」错误。
+    verifiedBy: [test_attention_first_and_setup_only_rows]
+    ontology: [portfolioHealth]
+  - id: R4
+    statement: 未指定统计期间时，统计月份取不晚于本月、最近有已导入工时的月份；指定了月份或区间时按指定。
+    basis: D74（当月工时尚未导入时本期投入全为 0）。
+    acceptance: 导入一条 2026-09 的工时后，缺省 start_month 等于 default_month 且不早于 2026-09；指定 2026-11 时为 2026-11。
+    verifiedBy: [test_the_period_defaults_to_the_latest_month_with_work_hours]
+    ontology: [portfolioHealth, TimeEntry]
+  - id: R5
+    statement: 动作 completeProjectSetup（补齐项目基础配置）只写入项目尚未设置的字段（项目类型「未分类」视为未设置）：项目类型、项目经理、计划开始、计划结束、初始预算人天；已有的值不覆盖；首次保存项目设置时保留当前项目状态（不被缺省「计划中」覆盖）。提交条件 setupFill 用同一份补齐结果检查：系统实施、TSnT365 须有预算人天，预算人天大于 0，计划结束不早于计划开始。页面在勾选多个待建档项目后对每个项目各执行一次，各留审计，逐个报告未通过的项目与原因。
+    basis: D74（设计稿「批量建档」：只填写留空的字段）；configureProject 的规则；L62（设置行缺省生命周期会覆盖 CRM 项目状态）。
+    acceptance: 新上传的 SET101 补齐项目类型开口合同、项目经理与计划起止后均写入、项目状态不变；再次补齐系统实施与另一项目经理不覆盖；TPL149 已有项目经理时不变；SET201 只填系统实施被拒（预算人天），加 120 人天后通过；SET202 计划结束早于开始被拒。
+    verifiedBy: [test_complete_project_setup_fills_only_what_is_missing, test_complete_project_setup_keeps_the_project_rules, test_setup_fill_is_one_rule_for_the_check_and_the_write, test_actions_write_only_declared_datasets]
+    ontology: [completeProjectSetup, setupFill, Project.contractType, Project.projectManager, Project.plannedStart, Project.plannedEnd, Project.plannedPersonDays]
+
+exceptions:
+  - rule: R1
+    case: 风险原因除缺维护外还有工时确认缺口、预算关注线等。
+    handling: 不算待建档，照常显示「关注」，排在待建档之前。
+    basis: 有真实提醒的项目不能被「待建档」掩盖（例如 JAC10S、JJY117 有客户未确认工时）。
+  - rule: R1
+    case: 只缺项目经理或计划起止（这些不是风险原因）。
+    handling: 风险可能为健康，不标待建档；建档一栏仍显示缺少的项数，「待建档」快速筛选会列出它。
+    basis: 待建档筛选按维护是否完成，状态标签按风险原因。
+  - rule: R2
+    case: 用户此前要求的签约日期倒序（v1.44.2）。
+    handling: 作为「需处理优先」的组内顺序，并可在排序中直接选择「签约 / 预计签单日期」。
+    basis: 用户确认的设计稿以需处理优先为缺省。
+  - rule: R3
+    case: 商机、软件佣金标签下的快速筛选。
+    handling: 同样计数和筛选；严重、超预算在这些标签下通常为 0。
+    basis: 计数随当前标签。
+  - rule: R4
+    case: 选择「按时间范围」或指定了月份。
+    handling: 按指定期间，不用缺省月份；页面在缺省时注明「最近有工时」。
+    basis: 用户的选择优先。
+  - rule: R4
+    case: 还没有任何工时数据。
+    handling: 回到本月。
+    basis: 没有更合适的期间。
+  - rule: R5
+    case: 批量中部分项目未通过（例如选了系统实施但有的项目没有预算人天）。
+    handling: 已通过的项目照常补齐，未通过的逐个列出原因并保持勾选，便于补充后再试；不回滚已通过的项目。
+    basis: 每个项目是一次独立的动作和审计。
+  - rule: R5
+    case: 里程碑计划、回款约定。
+    handling: 不在批量补齐范围内，仍在项目详情中逐个制定。
+    basis: 里程碑与回款约定是逐项目的计划，不宜批量相同。
+  - rule: R5
+    case: 首次保存设置会把当前项目状态（来自 CRM 合同状态）一并保存为人工值，之后 CRM 状态变化不再自动反映。
+    handling: 与「设置项目」相同；需要时在项目详情中修改项目状态。
+    basis: project_settings 的项目状态不能为空；保留当前值比缺省「计划中」更接近事实。

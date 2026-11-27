@@ -68,6 +68,8 @@ import {
 } from "./api";
 import { CrmReceiptNote, ReceiptForm, ShortfallDateForm } from "./paymentReceipt";
 import type {
+  QuickFilter,
+  ProjectSort,
   AuthenticatedUser,
   PmAssistantResponse,
   ProjectReview,
@@ -130,9 +132,14 @@ export function App() {
   const [riskLevel, setRiskLevel] = useState("");
   const [maintenanceFilter, setMaintenanceFilter] = useState("");
   const [paymentFollowUp, setPaymentFollowUp] = useState("");
-  const [masterCategory, setMasterCategory] = useState("");
+  const [masterCategory, setMasterCategory] = useState("项目");
+  // D74: one-click filter, order and view of the 项目管理 list.
+  const [quickFilter, setQuickFilter] = useState<QuickFilter | "">("");
+  const [projectSort, setProjectSort] = useState<ProjectSort>("attention");
+  const [projectListView, setProjectListView] = useState<"ledger" | "monitor">("ledger");
   const [healthMode, setHealthMode] = useState<"month" | "range">("month");
-  const [healthMonth, setHealthMonth] = useState(new Date().toISOString().slice(0, 7));
+  // Empty = the ontology's default: the latest month with work hours (D74).
+  const [healthMonth, setHealthMonth] = useState("");
   const [healthStartMonth, setHealthStartMonth] = useState("");
   const [healthEndMonth, setHealthEndMonth] = useState("");
   const [worktimePeriod, setWorktimePeriod] = useState<"month" | "year">("month");
@@ -185,7 +192,7 @@ export function App() {
 
   function projectHealthFilters() {
     return {
-      month: healthMode === "month" ? healthMonth : undefined,
+      month: healthMode === "month" ? healthMonth || undefined : undefined,
       startMonth: healthMode === "range" ? healthStartMonth : undefined,
       endMonth: healthMode === "range" ? healthEndMonth : undefined,
       lifecycleStatus: lifecycleStatus || undefined,
@@ -193,6 +200,8 @@ export function App() {
       riskLevel: riskLevel || undefined,
       maintenance: maintenanceFilter || undefined,
       paymentFollowUp: paymentFollowUp || undefined,
+      quickFilter: quickFilter || undefined,
+      sort: projectListView === "monitor" ? "period_effort" : projectSort,
       masterCategory: masterCategory || undefined,
       category: projectCategory || undefined,
       query: query || undefined,
@@ -259,7 +268,7 @@ export function App() {
     } finally {
       if (current()) setLoading(false);
     }
-  }, [authUser, canAccess, view, query, contractType, riskLevel, maintenanceFilter, paymentFollowUp, masterCategory, dataType, status, page, healthMode, healthMonth, healthStartMonth, healthEndMonth, worktimePeriod, worktimeMonth, worktimeYear, resourceMonth, resourcePeriodMode, resourceStartMonth, resourceEndMonth, resourceEmployeeName, crmImportLogPage, lifecycleStatus, projectCategory, salesStage, recordCursors]);
+  }, [authUser, canAccess, view, query, contractType, riskLevel, maintenanceFilter, paymentFollowUp, quickFilter, projectSort, projectListView, masterCategory, dataType, status, page, healthMode, healthMonth, healthStartMonth, healthEndMonth, worktimePeriod, worktimeMonth, worktimeYear, resourceMonth, resourcePeriodMode, resourceStartMonth, resourceEndMonth, resourceEmployeeName, crmImportLogPage, lifecycleStatus, projectCategory, salesStage, recordCursors]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -419,7 +428,11 @@ export function App() {
         {view === "home" ? (
           <Home canDepartment={canAccess("department")} canResource={canAccess("resource")}
             onOpenProject={code => { if (canMaintainProjects) void openProject(code); else { switchView("projects"); setQueryInput(code); setQuery(code); } }}
-            onOpenProjects={filter => { switchView("projects"); setMaintenanceFilter(filter.maintenance ?? ""); setPaymentFollowUp(filter.paymentFollowUp ?? ""); }}
+            onOpenProjects={filter => {
+              switchView("projects"); setMasterCategory("项目"); setProjectListView("ledger"); setMaintenanceFilter("");
+              setPaymentFollowUp(filter.paymentFollowUp === "shortfall" ? "shortfall" : "");
+              setQuickFilter(filter.maintenance === "missing" ? "setup_pending" : filter.paymentFollowUp === "crm_difference" ? "crm_difference" : "");
+            }}
             onOpenView={next => switchView(next)}
             onAsk={question => { setAssistantConversation(null); switchView("assistant"); setAssistantDraft(question); }} />
         ) : view === "projects" ? (
@@ -432,6 +445,10 @@ export function App() {
             riskLevel={riskLevel} setRiskLevel={setRiskLevel}
             maintenance={maintenanceFilter} setMaintenance={setMaintenanceFilter}
             paymentFollowUp={paymentFollowUp} setPaymentFollowUp={setPaymentFollowUp}
+            quickFilter={quickFilter} setQuickFilter={setQuickFilter}
+            sort={projectSort} setSort={setProjectSort}
+            listView={projectListView} setListView={setProjectListView}
+            reload={() => void load()}
             masterCategory={masterCategory} setMasterCategory={setMasterCategory}
             mode={healthMode} setMode={setHealthMode}
             month={healthMonth} setMonth={setHealthMonth}
@@ -834,6 +851,28 @@ function PaymentCell({ row }: { row: ProjectHealthRow }) {
   </div>;
 }
 
+const QUICK_LEDGER: Array<[QuickFilter, string]> = [["critical", "严重"], ["over_budget", "超预算"], ["crm_difference", "与 CRM 不一致"], ["setup_pending", "待建档"]];
+const QUICK_MONITOR: Array<[QuickFilter, string]> = [["active", "本期有投入"], ["over_budget", "超预算"], ["extra_investment", "额外投入"]];
+const CATEGORY_TABS = ["项目", "商机", "软件佣金"] as const;
+
+function wanYuan(value: string | null | undefined) {
+  if (value == null) return "—";
+  return `¥${(Number(value) / 10000).toLocaleString("zh-CN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} 万`;
+}
+
+/** Under ¥10,000 in yuan (a ¥0.20 difference must not read ¥0.0 万), otherwise in 万. */
+function smallMoney(value: string) { return Number(value) < 10000 ? money(value) : wanYuan(value); }
+
+/** D74: the next thing due — the next unpaid payment node, else the current milestone. */
+function nextStep(row: ProjectHealthRow): { name: string; label: string; tone: "danger" | "warning" | "muted" } | null {
+  const node = row.payment_summary?.next_node;
+  const tone = (urgency: string, partial: boolean) => urgency === "overdue" ? (partial ? "warning" : "danger") : urgency === "due_today" || urgency === "due_soon" ? "warning" : "muted";
+  if (node) return { name: node.name, label: `${node.status === "partially_paid" ? "回款缺口" : "回款"}${node.deadline.label}`, tone: tone(node.deadline.urgency, node.status === "partially_paid") };
+  const milestone = row.current_milestone;
+  if (milestone) return { name: milestone.name, label: `里程碑${milestone.deadline.label}`, tone: tone(milestone.deadline.urgency, false) };
+  return null;
+}
+
 function ProjectWorkspace(props: {
   health: ProjectHealthResponse | null; loading: boolean;
   queryInput: string; setQueryInput: (value: string) => void; submitSearch: (event: FormEvent) => void;
@@ -844,78 +883,237 @@ function ProjectWorkspace(props: {
   masterCategory: string; setMasterCategory: (value: string) => void;
   lifecycleStatus: string; setLifecycleStatus: (value: string) => void;
   category: string; setCategory: (value: string) => void;
+  quickFilter: QuickFilter | ""; setQuickFilter: (value: QuickFilter | "") => void;
+  sort: ProjectSort; setSort: (value: ProjectSort) => void;
+  listView: "ledger" | "monitor"; setListView: (value: "ledger" | "monitor") => void;
   loadMore: () => Promise<void>;
+  reload: () => void;
   mode: "month" | "range"; setMode: (value: "month" | "range") => void;
   month: string; setMonth: (value: string) => void;
   startMonth: string; setStartMonth: (value: string) => void;
   endMonth: string; setEndMonth: (value: string) => void;
   openProject?: (projectNumber: string) => void;
 }) {
-  return <section className="panel project-workspace">
-    <div className="panel-head">
-      <div>
-        <h2>项目主数据库</h2>
-        <p>按项目代码汇总 CRM 主数据、里程碑、回款与员工工时，并按统计期间监控预算燃尽、超支风险和月度趋势{props.openProject ? "；点击项目可维护合同类别、预算人天、里程碑、回款和管理干预" : ""}</p>
+  const health = props.health;
+  const summary = health?.summary;
+  const counts = summary?.quick_counts;
+  const monitor = props.listView === "monitor";
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulk, setBulk] = useState({ contractType: "", projectManager: "", plannedStart: "", plannedEnd: "", plannedPersonDays: "" });
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMessage, setBulkMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const bulkMode = props.quickFilter === "setup_pending" && Boolean(props.openProject) && !monitor;
+  const moreActive = [props.category, props.contractType, props.lifecycleStatus, props.riskLevel, props.maintenance, props.paymentFollowUp].filter(Boolean).length;
+  const listed = summary?.listed_before_quick ?? summary?.total_projects ?? 0;
+  const complete = Math.max(0, listed - (counts?.setup_pending ?? 0));
+  const rows = health?.data ?? [];
+  const columns = monitor ? 8 : bulkMode ? 6 : 8;
+
+  useEffect(() => { setSelected([]); }, [props.quickFilter, props.masterCategory, props.listView]);
+
+  function switchView(next: "ledger" | "monitor") {
+    props.setListView(next);
+    if (next === "monitor") props.setQuickFilter("active");
+    else if (props.quickFilter === "active" || props.quickFilter === "extra_investment") props.setQuickFilter("");
+  }
+
+  function toggle(code: string) {
+    setSelected(current => current.includes(code) ? current.filter(item => item !== code) : [...current, code]);
+  }
+
+  async function applyBulk(event: FormEvent) {
+    event.preventDefault();
+    const values = Object.fromEntries(Object.entries(bulk).filter(([, value]) => value.trim()));
+    if (!Object.keys(values).length) { setBulkMessage({ tone: "error", text: "请至少填写一项" }); return; }
+    setBulkBusy(true); setBulkMessage(null);
+    const failures: string[] = [];
+    let done = 0;
+    for (const code of selected) {
+      try { await ontologyAction("completeProjectSetup", { project: code, ...values }); done += 1; }
+      catch (err) { failures.push(`${code}：${err instanceof Error ? err.message : "未通过"}`); }
+    }
+    setBulkBusy(false);
+    setBulkMessage(failures.length
+      ? { tone: "error", text: `已补齐 ${done} 个项目；${failures.length} 个未通过：${failures.join("；")}` }
+      : { tone: "ok", text: `已补齐 ${done} 个项目，已有的值没有覆盖` });
+    setSelected(failures.map(item => item.split("：")[0]));
+    props.reload();
+  }
+
+  const quickButtons = monitor ? QUICK_MONITOR : QUICK_LEDGER;
+  return <section className="project-list">
+    <div className="project-list-head">
+      <Search value={props.queryInput} setValue={props.setQueryInput} submit={props.submitSearch} placeholder="搜索项目名称、客户、项目编号或项目经理" />
+    </div>
+
+    <div className="project-tabs" role="tablist" aria-label="主数据类别">
+      {CATEGORY_TABS.map(tab => <button key={tab} type="button" role="tab" aria-selected={props.masterCategory === tab}
+        className={props.masterCategory === tab ? "active" : ""} onClick={() => { props.setMasterCategory(tab); props.setQuickFilter(""); }}>
+        {tab} <span>{summary?.category_counts?.[tab] ?? "—"}</span></button>)}
+    </div>
+
+    {!monitor && summary && <div className="project-summary">
+      <div><span>合同额（CRM）</span><strong>{wanYuan(summary.contract_value)}</strong><small>{summary.total_projects} 个{props.masterCategory || "项目"}</small></div>
+      <div><span>CRM 待回款</span><strong>{wanYuan(summary.outstanding_receivable_amount)}</strong><small>合同额 − CRM 已回款</small></div>
+      <button type="button" className={`critical ${props.quickFilter === "critical" ? "on" : ""}`} onClick={() => props.setQuickFilter(props.quickFilter === "critical" ? "" : "critical")}>
+        <span>严重</span><strong>{counts?.critical ?? 0} <em>个</em></strong><small>逾期或已超预算，点击筛选</small></button>
+      <button type="button" className={props.quickFilter === "setup_pending" ? "on" : ""} onClick={() => props.setQuickFilter(props.quickFilter === "setup_pending" ? "" : "setup_pending")}>
+        <span>建档完成</span><strong>{complete} <em>/ {listed}</em></strong><small>{counts?.setup_pending ? `${counts.setup_pending} 个待建档，去批量补齐` : "全部完成基础配置"}</small></button>
+    </div>}
+
+    <div className="project-list-panel">
+      <div className="project-toolbar">
+        <div className="project-quick" role="group" aria-label="快速筛选">
+          <button type="button" aria-pressed={!props.quickFilter} className={!props.quickFilter ? "on" : ""} onClick={() => props.setQuickFilter("")}>全部 {listed}</button>
+          {quickButtons.map(([key, label]) => <button key={key} type="button" aria-pressed={props.quickFilter === key} className={props.quickFilter === key ? "on" : ""}
+            onClick={() => props.setQuickFilter(props.quickFilter === key ? "" : key)}>{label} {counts?.[key] ?? 0}</button>)}
+          <button type="button" className="more" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}>更多筛选{moreActive ? `（${moreActive}）` : ""}</button>
+        </div>
+        <div className="project-toolbar-right">
+          {monitor && <>
+            <select value={props.mode} aria-label="选择统计方式" onChange={e => props.setMode(e.target.value as "month" | "range")}><option value="month">按单月</option><option value="range">按时间范围</option></select>
+            {props.mode === "month" ? <label>统计月份<MonthPicker value={props.month || health?.meta.start_month || ""} onChange={props.setMonth} label="选择统计月份" />
+              {!props.month && health?.meta.default_month && <small>最近有工时</small>}</label>
+              : <><label>开始<MonthPicker value={props.startMonth} onChange={props.setStartMonth} label="选择开始月份" /></label><label>结束<MonthPicker value={props.endMonth} onChange={props.setEndMonth} label="选择结束月份" /></label></>}
+          </>}
+          <div className="project-view-switch" role="tablist" aria-label="视图">
+            <button type="button" role="tab" aria-selected={!monitor} className={!monitor ? "on" : ""} onClick={() => switchView("ledger")}>台账</button>
+            <button type="button" role="tab" aria-selected={monitor} className={monitor ? "on" : ""} onClick={() => switchView("monitor")}>运营监控</button>
+          </div>
+          {!monitor && <label>排序<select value={props.sort} onChange={e => props.setSort(e.target.value as ProjectSort)}>
+            <option value="attention">需处理优先</option><option value="signing">签约 / 预计签单日期</option><option value="contract_value">合同额</option></select></label>}
+        </div>
       </div>
-      <Search value={props.queryInput} setValue={props.setQueryInput} submit={props.submitSearch} placeholder="搜索项目名称、客户名称或项目编号" />
+      {moreOpen && <div className="filters project-more-filters">
+        <select value={props.category} aria-label="选择 CRM 分类" onChange={e => props.setCategory(e.target.value)}><option value="">全部 CRM 分类</option>{(health?.meta.categories ?? []).map(category => <option key={category} value={category}>{category}</option>)}</select>
+        <select value={props.contractType} aria-label="选择项目类型" onChange={e => props.setContractType(e.target.value)}><option value="">全部项目类型</option><option value="construction">系统实施</option><option value="maintenance">TSnT365</option><option value="open_ended">开口合同</option><option value="sales">售前阶段</option><option value="unknown">未分类</option></select>
+        <select value={props.lifecycleStatus} aria-label="选择项目状态" onChange={e => props.setLifecycleStatus(e.target.value)}><LifecycleStatusOptions statuses={health?.meta.lifecycle_statuses} /></select>
+        <select value={props.riskLevel} aria-label="选择风险等级" onChange={e => props.setRiskLevel(e.target.value)}><option value="">全部风险</option><option value="critical">严重</option><option value="warning">关注</option><option value="healthy">健康</option></select>
+        <select value={props.maintenance} aria-label="选择维护状态" onChange={e => props.setMaintenance(e.target.value)}><option value="">全部维护状态</option><option value="missing">待维护</option><option value="complete">已维护</option></select>
+        <select value={props.paymentFollowUp} aria-label="选择回款跟进" onChange={e => props.setPaymentFollowUp(e.target.value)}><option value="">全部回款跟进</option><option value="shortfall">有部分到账缺口</option><option value="crm_difference">与 CRM 回款不一致</option></select>
+        {health?.redacted_markings?.length ? <RedactionNote markings={health.redacted_markings} /> : null}
+      </div>}
+      {monitor && health && <p className="project-list-note">{health.meta.start_month === health.meta.end_month ? `${Number(health.meta.start_month.slice(5, 7))} 月` : `${health.meta.start_month} 至 ${health.meta.end_month}`}共 {counts?.active ?? 0} 个项目有工时，按本期投入从多到少排列；对比上期为 {health.data[0]?.previous_period ? (health.data[0].previous_period.start_month === health.data[0].previous_period.end_month ? `${Number(health.data[0].previous_period.start_month.slice(5, 7))} 月` : `${health.data[0].previous_period.start_month} 至 ${health.data[0].previous_period.end_month}`) : "上一期间"}。</p>}
+
+      {bulkMode && selected.length > 0 && <form className="project-bulk" aria-label="批量建档" onSubmit={applyBulk}>
+        <div className="project-bulk-head"><strong>已选 {selected.length} 个项目，批量补齐基础配置</strong><button type="button" className="link-button" onClick={() => setSelected([])}>取消选择</button></div>
+        <label>项目类型<select value={bulk.contractType} onChange={e => setBulk({ ...bulk, contractType: e.target.value })}><option value="">不填</option><option value="construction">系统实施</option><option value="maintenance">TSnT365</option><option value="open_ended">开口合同</option><option value="sales">售前阶段</option></select></label>
+        <label>项目经理<input value={bulk.projectManager} maxLength={100} onChange={e => setBulk({ ...bulk, projectManager: e.target.value })} /></label>
+        <label>计划开始<CalendarDatePicker value={bulk.plannedStart} onChange={value => setBulk({ ...bulk, plannedStart: value })} label="选择计划开始日期" /></label>
+        <label>计划结束<CalendarDatePicker value={bulk.plannedEnd} onChange={value => setBulk({ ...bulk, plannedEnd: value })} label="选择计划结束日期" /></label>
+        <label>初始预算人天<input inputMode="decimal" value={bulk.plannedPersonDays} placeholder="系统实施、TSnT365 必填" onChange={e => setBulk({ ...bulk, plannedPersonDays: e.target.value })} /></label>
+        <button type="submit" className="button primary" disabled={bulkBusy}>{bulkBusy ? "正在补齐…" : `应用到 ${selected.length} 个项目`}</button>
+        <p>只填写留空的字段，已有的值不覆盖；里程碑计划需要在每个项目里单独制定。</p>
+      </form>}
+      {bulkMessage && <div className={`inline-message ${bulkMessage.tone}`} role={bulkMessage.tone === "error" ? "alert" : "status"}><span>{bulkMessage.text}</span><button type="button" aria-label="关闭提示" onClick={() => setBulkMessage(null)}>×</button></div>}
+
+      <div className="table-wrap project-list-table"><table>
+        <thead>{monitor
+          ? <tr><th className="name">项目</th><th className="num">本期投入</th><th className="num">上期</th><th className="num">变化</th><th className="num">参与人数</th><th>预算消耗</th><th>超支预警</th><th>预算耗尽预测</th></tr>
+          : bulkMode
+            ? <tr><th className="check"><input type="checkbox" aria-label="全选本页" checked={rows.length > 0 && rows.every(row => selected.includes(row.project_number))}
+                onChange={e => setSelected(e.target.checked ? rows.map(row => row.project_number) : [])} /></th><th className="name">项目</th><th>销售</th><th>合同额</th><th>还缺</th><th><span className="visually-hidden">操作</span></th></tr>
+            : <tr><th className="name">项目</th><th>状态</th><th>负责人</th><th>合同与 CRM 回款</th><th>下一节点</th><th>预算消耗</th><th>建档</th><th><span className="visually-hidden">操作</span></th></tr>}
+        </thead>
+        <tbody>
+          {props.loading ? <LoadingRows colSpan={columns} /> : rows.map(row => monitor
+            ? <MonitorRow key={row.project_number} row={row} open={props.openProject} />
+            : bulkMode ? <BulkRow key={row.project_number} row={row} checked={selected.includes(row.project_number)} toggle={() => toggle(row.project_number)} open={props.openProject} />
+              : <LedgerRow key={row.project_number} row={row} open={props.openProject} />)}
+          {!props.loading && rows.length === 0 && <tr><td className="empty" colSpan={columns}>没有符合条件的项目</td></tr>}
+        </tbody>
+      </table></div>
+      <div className="project-list-foot">
+        <span>显示 {rows.length} 个，共 {summary?.total_projects ?? 0} 个{props.masterCategory === "项目" && summary?.category_counts?.["软件佣金"] ? `；软件佣金项目在「软件佣金」标签下` : ""}</span>
+        {health?.meta.next_cursor && <button type="button" className="button secondary" onClick={() => void props.loadMore()}>加载更多</button>}
+      </div>
     </div>
-    <div className="data-boundary"><span className="source-tag">系统接口数据</span><p>合同、商机、金额、销售人员和工时来自导入，只读</p><span className="manual-tag">人工维护数据</span><p>项目类型、生命周期、项目经理、预算人天、里程碑和回款约定由管理人员维护</p></div>
-    <div className="filters health-filters">
-      <select value={props.masterCategory} aria-label="选择主数据类别" onChange={e => props.setMasterCategory(e.target.value)}><option value="">项目与商机</option><option value="项目">项目</option><option value="商机">商机</option><option value="软件佣金">软件佣金</option></select>
-      <select value={props.category} aria-label="选择 CRM 分类" onChange={e => props.setCategory(e.target.value)}><option value="">全部 CRM 分类</option>{(props.health?.meta.categories ?? []).map(category => <option key={category} value={category}>{category}</option>)}</select>
-      <select value={props.contractType} aria-label="选择项目类型" onChange={e => props.setContractType(e.target.value)}><option value="">全部项目类型</option><option value="construction">系统实施</option><option value="maintenance">TSnT365</option><option value="open_ended">开口合同</option><option value="sales">售前阶段</option><option value="unknown">未分类</option></select>
-      <select value={props.lifecycleStatus} aria-label="选择项目状态" onChange={e => props.setLifecycleStatus(e.target.value)}><LifecycleStatusOptions statuses={props.health?.meta.lifecycle_statuses} /></select>
-      <select value={props.riskLevel} aria-label="选择风险等级" onChange={e => props.setRiskLevel(e.target.value)}><option value="">全部风险</option><option value="critical">严重</option><option value="warning">关注</option><option value="healthy">健康</option></select>
-      <select value={props.maintenance} aria-label="选择维护状态" onChange={e => props.setMaintenance(e.target.value)}><option value="">全部维护状态</option><option value="missing">待维护</option><option value="complete">已维护</option></select>
-      <select value={props.paymentFollowUp} aria-label="选择回款跟进" onChange={e => props.setPaymentFollowUp(e.target.value)}><option value="">全部回款跟进</option><option value="shortfall">有部分到账缺口</option><option value="crm_difference">与 CRM 回款不一致</option></select>
-      <span className="filter-divider" aria-hidden="true" />
-      <select value={props.mode} aria-label="选择统计方式" onChange={e => props.setMode(e.target.value as "month" | "range")}><option value="month">按单月</option><option value="range">按时间范围</option></select>
-      {props.mode === "month" ? <label>统计月份<MonthPicker value={props.month} onChange={props.setMonth} label="选择统计月份" /></label> : <><label>开始月份<MonthPicker value={props.startMonth} onChange={props.setStartMonth} label="选择开始月份" /></label><label>结束月份<MonthPicker value={props.endMonth} onChange={props.setEndMonth} label="选择结束月份" /></label></>}
-      <span className="result-count">统计期间：{props.health?.meta.start_month ?? "—"} 至 {props.health?.meta.end_month ?? "—"} · 共 {props.health?.summary.total_projects ?? 0} 个项目</span>
-      {props.health?.summary.hidden_commission_projects ? <span className="result-count muted-note">已隐藏 {props.health.summary.hidden_commission_projects} 个软件佣金项目（主数据类别选「软件佣金」查看）</span> : null}
-      {props.health?.redacted_markings?.length ? <RedactionNote markings={props.health.redacted_markings} /> : null}
-    </div>
-    <div className="table-wrap sticky-columns project-table"><table>
-      <thead>
-        <tr className="column-groups">
-          <th colSpan={2}>项目</th><th colSpan={9}>项目台账</th><th colSpan={10}>运营监控（统计期间）</th>
-        </tr>
-        <tr><th>项目代码</th><th>项目名称</th><th>风险</th><th>主数据类别</th><th>CRM 分类</th><th>项目类型</th><th>PM负责人</th><th>销售人员</th><th>项目状态</th><th>当前里程碑</th><th>回款</th><th>计划周期</th><th>预算消耗</th><th>月均预算(人天)</th><th>本期投入(人天)</th><th>上期投入(人天)</th><th>参与人数</th><th>超支预警</th><th>月度趋势</th><th>综合健康状态</th><th>预算耗尽预测</th></tr>
-      </thead>
-      <tbody>
-        {props.loading ? <LoadingRows colSpan={21} /> : props.health?.data.map(row => <ProjectWorkspaceRow key={row.project_number} row={row} open={props.openProject ? () => props.openProject?.(row.project_number) : undefined} />)}
-        {!props.loading && props.health?.data.length === 0 && <tr><td className="empty" colSpan={21}>没有符合条件的项目</td></tr>}
-      </tbody>
-    </table></div>
-    {props.health?.meta.next_cursor && <div className="pagination cursor-pagination"><button type="button" onClick={() => void props.loadMore()}>加载更多项目</button></div>}
   </section>;
 }
 
-function ProjectWorkspaceRow({ row, open }: { row: ProjectHealthRow; open?: () => void }) {
-  const milestone = row.current_milestone;
-  return <tr className={open ? "clickable" : undefined} onClick={open} tabIndex={open ? 0 : undefined}
-    onKeyDown={open ? event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } } : undefined}>
-    <td><strong className="project-code">{row.project_number}</strong></td>
-    <td><div className="subject">{displayProjectName(row.project_number, row.project_name)}</div><small>{row.customer ?? "—"}{row.signing_date ? ` · ${row.signing_date_kind} ${row.signing_date}` : ""}</small></td>
-    <td><RiskBadge project={row} /></td>
-    <td><span className="category-pill">{row.master_category}</span></td>
-    <td>{row.category ?? "未设置"}</td>
-    <td>{contractTypeLabel(row.contract_type)}</td>
-    <td>{row.pm_owner ?? <span className="danger-text">请添加PM负责人</span>}</td>
-    <td>{row.sales_owner ?? "未匹配"}</td>
-    <td>{lifecycleLabel(row.project_status)}</td>
-    <td>{milestone ? <><div>{milestone.name}</div><small className={milestone.deadline.urgency === "overdue" ? "danger-text" : ""}>{milestone.deadline.label}</small></> : <span>未设置</span>}</td>
-    <td><PaymentCell row={row} /></td>
-    <td>{row.planned_start || row.planned_end ? <><div>{row.planned_start ?? "—"} ~ {row.planned_end ?? "—"}</div><small>{row.plan_months ? `${row.plan_months} 个月` : "—"}</small></> : <span className="danger-text">请填写</span>}</td>
-    <td><BudgetCell row={row} /></td>
-    <td>{row.monthly_budget_person_days ?? "—"}</td>
-    <td><strong>{row.period_actual_person_days}</strong></td>
-    <td title={`上期：${row.previous_period.start_month} 至 ${row.previous_period.end_month}，与本期月数相同`}><div>{row.previous_period_person_days}</div><small>{row.previous_period.start_month === row.previous_period.end_month ? row.previous_period.start_month : `${row.previous_period.start_month}~${row.previous_period.end_month}`}</small></td>
-    <td>{row.participant_count}</td>
-    <td><span className={`health-tag ${healthClass(row.overrun_warning)}`}>{row.overrun_warning}</span></td>
-    <td>{row.monthly_trend}</td>
-    <td><span className={`health-tag ${healthClass(row.health_status)}`}>{row.health_status}</span></td>
-    <td title="按统计期实际投入速度推算预算耗尽月份，不代表项目计划完工日期"><div>{row.budget_exhaustion_forecast.label}</div><small>{row.budget_exhaustion_forecast.basis} · 剩余 {row.remaining_budget_person_days ?? "—"} 人天</small></td>
+function ProjectCell({ row }: { row: ProjectHealthRow }) {
+  const kind = row.signing_date ? ` · ${row.signing_date_kind ?? "签约"} ${row.signing_date}` : "";
+  return <><strong className="project-name">{displayProjectName(row.project_number, row.project_name)}</strong>
+    <small>{row.project_number}{kind}{row.contract_type === "open_ended" ? " · 开口合同" : ""}</small></>;
+}
+
+function OpenButton({ code, open }: { code: string; open?: (code: string) => void }) {
+  if (!open) return null;
+  return <button type="button" className="project-open" aria-label={`打开 ${code}`} onClick={event => { event.stopPropagation(); open(code); }}>
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m5 2.5 4.5 4.5L5 11.5" /></svg></button>;
+}
+
+function MiniBar({ percent, tone = "" }: { percent: number; tone?: string }) {
+  return <span className="mini-bar"><i className={tone} style={{ width: `${Math.max(0, Math.min(100, percent))}%` }} /></span>;
+}
+
+function rowProps(code: string, open?: (code: string) => void) {
+  return open ? { className: "clickable", tabIndex: 0, onClick: () => open(code),
+    onKeyDown: (event: React.KeyboardEvent) => { if (event.key === "Enter") { event.preventDefault(); open(code); } } } : {};
+}
+
+function LedgerRow({ row, open }: { row: ProjectHealthRow; open?: (code: string) => void }) {
+  const step = nextStep(row);
+  const received = row.contract_value && Number(row.contract_value) > 0 && row.crm_received_amount != null
+    ? Number(row.crm_received_amount) / Number(row.contract_value) * 100 : null;
+  const difference = row.crm_receipt_difference == null ? null : Math.abs(Number(row.crm_receipt_difference)).toFixed(2);
+  const missing = row.maintenance_missing ?? [];
+  return <tr {...rowProps(row.project_number, open)}>
+    <td className="name"><ProjectCell row={row} /></td>
+    <td>{row.setup_only ? <span className="list-pill setup">待建档</span> : <span className={`list-pill ${row.risk_level}`}>{riskLabel(row.risk_level)}</span>}
+      <small>{lifecycleLabel(row.project_status)}</small></td>
+    <td>{row.pm_owner ? <span>{row.pm_owner}</span> : <span className="muted">未指定</span>}<small>{row.sales_owner ? `销售 ${row.sales_owner}` : "销售未匹配"}</small></td>
+    <td><strong>{wanYuan(row.contract_value)}</strong>
+      {row.revenue_settlement_basis === "workload" ? <small>按工作量结算</small>
+        : received != null ? <span className="bar-line"><MiniBar percent={received} /><small>回款 {received.toFixed(1)}%</small></span> : <small>暂无合同金额</small>}
+      {row.crm_receipt_check === "crm_behind" && <small className="info">CRM 尚未更新{difference ? ` ${smallMoney(difference)}` : ""}</small>}
+      {row.crm_receipt_check === "system_behind" && <small className="info">系统未确认{difference ? ` ${smallMoney(difference)}` : ""}</small>}</td>
+    <td>{step ? <><strong>{step.name}</strong><small className={step.tone}>{step.label}</small></> : <span className="muted">—</span>}</td>
+    <td>{row.budget_utilization != null
+      ? <><span className="bar-line"><MiniBar percent={row.budget_utilization} tone={row.budget_utilization > 100 ? "danger" : ""} /><b className={row.budget_utilization > 100 ? "danger" : ""}>{row.budget_utilization.toFixed(1)}%</b></span>
+        <small>{Number(row.cumulative_actual_person_days).toLocaleString("zh-CN", { maximumFractionDigits: 1 })} / {Number(row.budget_person_days).toLocaleString("zh-CN", { maximumFractionDigits: 1 })} 人天</small></>
+      : row.contract_type === "open_ended" ? <small>不设上限</small> : <span className="muted">—</span>}</td>
+    <td>{row.maintenance_complete ? <span className="done">完整</span>
+      : <button type="button" className="link-button" title={missing.join("、")} onClick={event => { event.stopPropagation(); open?.(row.project_number); }} disabled={!open}>缺 {missing.length} 项</button>}</td>
+    <td><OpenButton code={row.project_number} open={open} /></td>
+  </tr>;
+}
+
+function BulkRow({ row, checked, toggle, open }: { row: ProjectHealthRow; checked: boolean; toggle: () => void; open?: (code: string) => void }) {
+  const SHORT: Record<string, string> = { 选择项目类型: "项目类型", 指定项目经理: "项目经理", 填写计划开始日期: "计划开始", 填写计划结束日期: "计划结束",
+    制定里程碑计划: "里程碑", 填写初始预算人天: "预算人天" };
+  const short = (label: string) => SHORT[label] ?? label;
+  return <tr className={checked ? "selected" : undefined}>
+    <td className="check"><input type="checkbox" checked={checked} onChange={toggle} aria-label={`选择 ${row.project_number}`} /></td>
+    <td className="name"><ProjectCell row={row} /></td>
+    <td>{row.sales_owner ?? <span className="muted">未匹配</span>}</td>
+    <td>{Number(row.contract_value) > 0 ? wanYuan(row.contract_value) : <span className="muted">—</span>}</td>
+    <td><span className="missing-tags">{(row.maintenance_missing ?? []).map(label => <span key={label} title={label}>{short(label)}</span>)}</span></td>
+    <td><button type="button" className="link-button" onClick={() => open?.(row.project_number)}>逐项填写</button></td>
+  </tr>;
+}
+
+function MonitorRow({ row, open }: { row: ProjectHealthRow; open?: (code: string) => void }) {
+  const now = Number(row.period_actual_person_days || 0);
+  const before = Number(row.previous_period_person_days || 0);
+  const change = now - before;
+  const days = (value: number) => value.toLocaleString("zh-CN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const forecast = row.budget_exhaustion_forecast;
+  return <tr {...rowProps(row.project_number, open)}>
+    <td className="name"><strong className="project-name">{displayProjectName(row.project_number, row.project_name)}</strong><small>{row.project_number} · PM {row.pm_owner ?? "未指定"}</small></td>
+    <td className="num"><strong>{days(now)}</strong> <small className="unit">人天</small></td>
+    <td className="num muted">{days(before)}</td>
+    <td className={`num ${change > 30 ? "warning" : "muted"}`}>{change > 0 ? "+" : change < 0 ? "−" : ""}{days(Math.abs(change))}</td>
+    <td className="num">{row.participant_count}</td>
+    <td>{row.budget_utilization != null
+      ? <><span className="bar-line"><MiniBar percent={row.budget_utilization} tone={row.budget_utilization > 100 ? "danger" : ""} /><b className={row.budget_utilization > 100 ? "danger" : ""}>{row.budget_utilization.toFixed(1)}%</b></span>
+        <small>{days(Number(row.cumulative_actual_person_days))} / {days(Number(row.budget_person_days))} 人天</small></>
+      : <small>累计 {days(Number(row.cumulative_actual_person_days))} 人天，未设预算</small>}</td>
+    <td>{row.overrun_warning === "待维护预算"
+      ? <button type="button" className="link-button" onClick={event => { event.stopPropagation(); open?.(row.project_number); }} disabled={!open}>填写预算</button>
+      : <span className={`list-pill ${row.overrun_warning === "已超预算" ? "critical" : row.overrun_warning === "正常" ? "healthy" : "warning"}`}>{row.overrun_warning}</span>}</td>
+    <td>{row.budget_utilization == null ? <span className="muted">—</span> : <><strong className={forecast.label.includes("超支") ? "danger" : ""}>{forecast.label}</strong><small>{forecast.basis}</small></>}</td>
   </tr>;
 }
 

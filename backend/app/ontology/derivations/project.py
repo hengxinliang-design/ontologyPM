@@ -1117,7 +1117,46 @@ def _project_health_row(
         "current_milestone": project.get("current_milestone"),
         "payment_summary": project.get("payment_summary"),
         "risk_reasons": risk_reasons,
+        # D74: a project whose only risk reasons are missing setup is 待建档, not a risk to chase; what is missing.
+        "setup_only": project.get("risk_level") == "warning" and bool(risk_reasons)
+        and all(reason in SETUP_REASONS for reason in risk_reasons),
+        "maintenance_missing": [e["label"] for e in project.get("maintenance_checklist") or [] if not e.get("met")],
+        "maintenance_complete": bool(project.get("maintenance_complete")),
     }
+
+
+# D74: risk reasons that only say a project has not been set up yet (maintenance requirements, §5).
+SETUP_REASONS = frozenset({"合同类型尚未设置", "预算人天尚未设置", "尚未设置里程碑"})
+QUICK_FILTERS = ("critical", "over_budget", "crm_difference", "setup_pending", "active", "extra_investment")
+PROJECT_SORTS = ("attention", "signing", "contract_value", "period_effort")
+
+
+def _quick_match(row: dict[str, Any], quick: str) -> bool:
+    """D74: the list's one-click filters, each a fact the ontology already derives."""
+    if quick == "critical":
+        return row["risk_level"] == "critical"
+    if quick == "over_budget":
+        return row["health_status"] == "已超预算"
+    if quick == "crm_difference":
+        return row.get("crm_receipt_check") in ("crm_behind", "system_behind")
+    if quick == "setup_pending":
+        return not row.get("maintenance_complete")
+    if quick == "active":
+        return Decimal(row.get("period_actual_person_days") or "0") > 0
+    if quick == "extra_investment":
+        return row["health_status"] == "额外投入"
+    raise ValueError(f"未知的快速筛选 {quick}，可选：{'、'.join(QUICK_FILTERS)}")
+
+
+def _attention_rank(row: dict[str, Any]) -> int:
+    """D74 「需处理优先」: 严重, then other 关注 (money, dates, CRM differences), then 待建档, then healthy."""
+    if row["risk_level"] == "critical":
+        return 0
+    if row["risk_level"] == "warning" and not row.get("setup_only"):
+        return 1
+    if row.get("crm_receipt_check") in ("crm_behind", "system_behind"):
+        return 1
+    return 2 if row.get("setup_only") else 3
 
 
 def _budget_thresholds(baseline: dict[str, Any]) -> dict[str, Decimal]:
@@ -1325,7 +1364,15 @@ def project_health_view(
     query: str | None = None,
     cursor: str | None = None,
     page_size: int = 50,
+    quick_filter: str | None = None,
+    sort: str | None = None,
+    default_month: str | None = None,
 ) -> dict[str, Any]:
+    if sort and sort not in PROJECT_SORTS:
+        raise ValueError(f"未知的排序 {sort}，可选：{'、'.join(PROJECT_SORTS)}")
+    # D74: with no period chosen, the latest month that has work hours (the current month is often still empty).
+    if not (month or start_month or end_month) and default_month:
+        month = default_month
     start, end = _health_period(month, start_month, end_month, now)
     rows = []
     included: list[dict[str, Any]] = []
@@ -1334,9 +1381,12 @@ def project_health_view(
     categories = _available_project_categories(projects)
     crm_terms_by_project = crm_terms() if query else {}
     hidden_commission = 0
+    category_counts: dict[str, int] = {}
     for project in projects:
         if project_number and project["project_number"] != project_number:
             continue
+        if not project_number and (not query or matches_project_query(project, query, crm_terms_by_project)):
+            category_counts[project["master_category"]] = category_counts.get(project["master_category"], 0) + 1
         if lifecycle_status and project["lifecycle_status"] != lifecycle_status:
             continue
         if contract_type and project["contract_type"] != contract_type:
@@ -1355,18 +1405,38 @@ def project_health_view(
         ):
             continue
         included.append(project)
-        rows.append(_project_health_row(project, start, end, thresholds))
+        rows.append({**_project_health_row(project, start, end, thresholds),
+                     "crm_receipt_check": project.get("crm_receipt_check")})
+    quick_counts = {quick: sum(1 for row in rows if _quick_match(row, quick)) for quick in QUICK_FILTERS}
+    listed_before_quick = len(rows)
+    if quick_filter:
+        kept = {row["project_number"] for row in rows if _quick_match(row, quick_filter)}
+        rows = [row for row in rows if row["project_number"] in kept]
+        included = [p for p in included if p["project_number"] in kept]
     # The project workspace lists the most recent projects first (user 2026-11-20): 签约 / 预计签单 dates up to today,
     # newest first; then 预计签单 dates still to come, soonest first (strict newest-first put 商机 expected in 2028 above
     # last week's contracts); projects with neither date last; then project code. Risk and health stay filters.
     today = now[:10]
 
-    def sort_key(row: dict[str, Any]) -> tuple[int, int, str]:
+    def by_date(row: dict[str, Any]) -> tuple[int, int, str]:
         signed = row.get("signing_date")
         if not signed:
             return (2, 0, row["project_number"])
         day = date.fromisoformat(signed).toordinal()
         return (0, -day, row["project_number"]) if signed <= today else (1, day, row["project_number"])
+
+    order = sort or "attention"  # D74: 需处理优先 by default; within each group, the signing-date order above
+    if order == "attention":
+        def sort_key(row: dict[str, Any]) -> tuple[Any, ...]:
+            return (_attention_rank(row), *by_date(row))
+    elif order == "contract_value":
+        def sort_key(row: dict[str, Any]) -> tuple[Any, ...]:
+            return (-Decimal(row.get("contract_value") or "0"), *by_date(row))
+    elif order == "period_effort":  # the 运营监控 view: most hours in the period first
+        def sort_key(row: dict[str, Any]) -> tuple[Any, ...]:
+            return (-Decimal(row.get("period_actual_person_days") or "0"), *by_date(row))
+    else:
+        sort_key = by_date
 
     rows.sort(key=sort_key)
     page, next_cursor = _cursor_page(
@@ -1386,6 +1456,8 @@ def project_health_view(
             master_category=master_category,
             category=category,
             query=query,
+            quick_filter=quick_filter,
+            sort=order,
         ),
     )
     return {
@@ -1406,6 +1478,11 @@ def project_health_view(
             ),
             "healthy_projects": sum(row["health_status"] == "健康" for row in rows),
             "no_baseline_projects": sum(row["health_status"] == "无基线" for row in rows),
+            # D74: the tabs (主数据类别) and the one-click filters, counted before the filter is applied.
+            "category_counts": category_counts,
+            "quick_counts": quick_counts,
+            "listed_before_quick": listed_before_quick,
+            "maintenance_complete_projects": sum(1 for p in included if p.get("maintenance_complete")),
         },
         "meta": {
             "start_month": start,
@@ -1415,5 +1492,8 @@ def project_health_view(
             "next_cursor": next_cursor,
             "lifecycle_statuses": lifecycle_statuses,
             "categories": categories,
+            "sort": order,
+            "quick_filter": quick_filter,
+            "default_month": default_month,
         },
     }

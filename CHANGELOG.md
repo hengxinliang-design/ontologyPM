@@ -4,6 +4,7 @@
 
 | 产品版本 | 本体版本 | 日期 | 构建包 |
 | --- | --- | --- | --- |
+| v1.48.0 | 9.4.1 | 2026-11-27 | [2026-11-27-project-list](docs/ontology-builds/2026-11-27-project-list.yaml) |
 | v1.47.0 | 9.3.0 | 2026-11-27 | [2026-11-27-home-workbench](docs/ontology-builds/2026-11-27-home-workbench.yaml) |
 | v1.46.0 | 9.2.0 | 2026-11-23 | [2026-11-23-partial-receipts](docs/ontology-builds/2026-11-23-partial-receipts.yaml) |
 | v1.45.0 | 9.1.0 | 2026-11-23 | [2026-11-23-commission-projects](docs/ontology-builds/2026-11-23-commission-projects.yaml) |
@@ -50,6 +51,13 @@
 | v1.22.0 | 7.6.0 | 2026-10-30 | [2026-10-29-logical-delete](docs/ontology-builds/2026-10-29-logical-delete.yaml) |
 | v1.21.0 | 7.5.0 | 2026-10-29 | [2026-10-29-rule-homes-and-linkages](docs/ontology-builds/2026-10-29-rule-homes-and-linkages.yaml) |
 | v1.20.0 | 7.4.0 | 2026-10-29 | [2026-10-29-milestone-span-period](docs/ontology-builds/2026-10-29-milestone-span-period.yaml) |
+
+## v1.48.0 — 项目管理优化与批量建档（本体 9.4.1 版本）
+
+- **项目管理改版**（需求基线 D74，构建包 [2026-11-27-project-list](docs/ontology-builds/2026-11-27-project-list.yaml)）：项目、商机、软件佣金分标签（默认项目）；汇总卡片（合同额、CRM 待回款、严重、建档完成）；快速筛选并显示数量（严重、超预算、与 CRM 不一致、待建档），其余筛选收进「更多筛选」。
+- 表格从 21 列改为两种视图：台账 7 列（项目、状态、负责人、合同与 CRM 回款、下一节点、预算消耗、建档），运营监控 8 列（本期、上期、变化、参与人数、预算消耗、超支预警、耗尽预测）。只因缺维护而为「关注」的项目显示「待建档」和缺少几项，不再逐格提示。
+- 默认「需处理优先」排序（严重、其他关注、待建档、健康，组内仍按签约 / 预计签单日期），可改为签约日期或合同额；运营监控按本期投入排序，默认统计最近有工时的月份（不再默认当月而全为 0）。
+- **批量建档**：「待建档」下勾选项目，一次填写项目类型、项目经理、计划起止、初始预算人天，只填各项目留空的字段；新增本体动作「补齐项目基础配置」，每个项目各执行、各留审计。
 
 ## v1.47.0 — 首页工作台（本体 9.3.0 版本）
 

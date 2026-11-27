@@ -171,6 +171,8 @@ export function fetchProjectHealth(filters: {
   riskLevel?: string;
   maintenance?: string;
   paymentFollowUp?: string;
+  quickFilter?: string;
+  sort?: string;
   masterCategory?: string;
   category?: string;
   query?: string;
@@ -181,7 +183,8 @@ export function fetchProjectHealth(filters: {
   return ontologyFunction<ProjectHealthResponse>("portfolioHealth", {
     month: filters.month, startMonth: filters.startMonth, endMonth: filters.endMonth, projectNumber: filters.projectNumber,
     lifecycleStatus: filters.lifecycleStatus, contractType: filters.contractType, riskLevel: filters.riskLevel,
-    maintenance: filters.maintenance, paymentFollowUp: filters.paymentFollowUp, masterCategory: filters.masterCategory,
+    maintenance: filters.maintenance, paymentFollowUp: filters.paymentFollowUp, quickFilter: filters.quickFilter, sort: filters.sort,
+    masterCategory: filters.masterCategory,
     category: filters.category, query: filters.query, cursor: filters.cursor, pageSize: filters.pageSize
   });
 }
