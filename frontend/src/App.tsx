@@ -1,4 +1,4 @@
-import { ChangeEvent, FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, Fragment, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CalendarDatePicker } from "./components/CalendarDatePicker";
 import { MonthPicker } from "./components/MonthPicker";
@@ -66,8 +66,10 @@ import {
   ontologyAction,
   setShortfallDueDate
 } from "./api";
-import { CrmReceiptNote, ReceiptForm, ShortfallDateForm } from "./paymentReceipt";
-import { FinanceOwnerSettings, FinanceReceivableSection, FinanceUploadCard, ReceivableBreakdown, agingLabel } from "./finance/FinanceViews";
+import { ReceiptForm, ShortfallDateForm } from "./paymentReceipt";
+import { DetailTabs, EffortCard, EffortTab, MoneyCard, type DetailTab } from "./projectDetail/DetailViews";
+import { attentionItems, planRows, planTotals, type NodeGroup, type PlanRow } from "./projectDetail/detailModel";
+import { FinanceOwnerSettings, FinanceReceivableSection, FinanceUploadCard, agingLabel } from "./finance/FinanceViews";
 import type {
   QuickFilter,
   ProjectSort,
@@ -91,6 +93,7 @@ import type {
   SyncStatus,
   UserRole,
   TimeEntry,
+  TodoEvent,
   WorktimeBaseline
 } from "./types";
 
@@ -1332,42 +1335,6 @@ function EmployeeWorktimeRowView({ row }: { row: EmployeeWorktimeRow }) {
   </tr>;
 }
 
-function PmoResourceTable({ project }: { project: ProjectDetail }) {
-  const summary = project.pmo_resource_summary;
-  const rows = project.pmo_resource_rows;
-  return <section className="detail-section pmo-resource-section">
-    <div className="section-title">
-      <div>
-        <h3>PMO 人员资源与人力成本 <span className="source-tag">系统接口 · 只读</span></h3>
-        <small>成本以已导入工时折算为人天；正常投入与加班投入单独展示，未配置员工成本单价，不计算人民币金额。</small>
-      </div>
-      <span className="pmo-cost-basis">成本口径：{summary.cost_basis}</span>
-    </div>
-    <div className="pmo-resource-metrics">
-      <article><span>参与人员</span><b>{summary.participant_count} 人</b></article>
-      <article><span>常规投入</span><b>{summary.normal_person_days} 人天</b></article>
-      <article className={Number(summary.overtime_person_days) > 0 ? "overtime" : ""}><span>加班投入</span><b>{summary.overtime_person_days} 人天</b></article>
-      <article><span>人力成本（人天）</span><b>{summary.reported_person_days} 人天</b></article>
-      <article className={Number(summary.confirmation_gap_person_days) > 0 ? "gap" : ""}><span>待客户确认</span><b>{summary.confirmation_gap_person_days} 人天</b></article>
-    </div>
-    {rows.length > 0 ? <div className="table-wrap pmo-resource-table"><table><thead><tr><th>人员</th><th>参与月份</th><th>记录 / 参与天数</th><th>常规投入</th><th>加班投入</th><th>人力成本（人天）</th><th>客户确认</th><th>确认缺口</th><th>项目投入占比</th><th>加班占比</th><th>月均投入</th></tr></thead><tbody>
-      {rows.map(row => <tr key={`${row.employee_id ?? "name"}-${row.employee_name}`}>
-        <td><strong className="project-code">{row.employee_name}</strong></td>
-        <td>{row.active_month_count} 个月</td>
-        <td>{row.entry_count} 条 / {row.active_day_count} 天</td>
-        <td>{row.normal_person_days} 人天</td>
-        <td className={Number(row.overtime_person_days) > 0 ? "overtime-text" : ""}>{row.overtime_person_days} 人天</td>
-        <td><strong>{row.reported_person_days} 人天</strong></td>
-        <td>{row.approved_person_days} 人天</td>
-        <td className={Number(row.confirmation_gap_person_days) > 0 ? "danger-text" : ""}>{row.confirmation_gap_person_days} 人天</td>
-        <td>{row.project_effort_share_percent}%</td>
-        <td className={row.overtime_ratio_percent > 0 ? "overtime-text" : ""}>{row.overtime_ratio_percent}%</td>
-        <td>{row.monthly_average_person_days} 人天</td>
-      </tr>)}
-    </tbody></table></div> : <p className="detail-empty">暂无员工项目工时，导入工时后将按项目代码自动汇总人员资源。</p>}
-  </section>;
-}
-
 // Labels of the ontology value types InterventionType and InterventionStatus (ontology.yaml, D34).
 const INTERVENTION_STATUS_LABELS: Record<string, string> = { open: "待处理", in_progress: "处理中", closed: "已关闭" };
 
@@ -1408,7 +1375,9 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
   const [closing, setClosing] = useState<{ id: string; conclusion: string } | null>(null);
   // D71: the receipt form (amount, date, shortfall date) or the shortfall date form, open on one payment to-do.
   const [receiving, setReceiving] = useState<{ id: string; mode: "receipt" | "reschedule" } | null>(null);
-  const [expandedMonth, setExpandedMonth] = useState(project.monthly_time_entries[0]?.month ?? "");
+  // v1.50: the drawer opens on 概览; 计划与回款 and 投入 are tabs. A refresh after an action keeps the tab.
+  const [tab, setTab] = useState<DetailTab>("overview");
+  const planFormsRef = useRef<HTMLDivElement>(null);
   const [configEditing, setConfigEditing] = useState(false);
   const [aiAnalysis, setAiAnalysis] = useState<Pick<PmAssistantResponse, "answer" | "sources" | "review" | "facts" | "model"> | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
@@ -1416,7 +1385,6 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
 
   useEffect(() => {
     setSettings({ contract_type: project.contract_type, lifecycle_status: project.lifecycle_status, planned_person_days: project.planned_person_days ?? "", hours_per_person_day: project.settings.hours_per_person_day ?? "8.00", planned_start: project.planned_start ?? "", planned_end: project.planned_end ?? "", project_manager: project.project_manager ?? "" });
-    setExpandedMonth(project.monthly_time_entries[0]?.month ?? "");
     setConfigEditing(false);
     setMilestoneFormOpen(false);
     setEditingMilestoneId(null);
@@ -1426,6 +1394,12 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
     setAiAnalysis(null);
     setAnalysisError(null);
   }, [project]);
+
+  useEffect(() => { setTab("overview"); }, [project.project_number]);
+  // A milestone or payment-term form opened from a row appears at the top of the plan card; bring it into view.
+  useEffect(() => {
+    if (tab === "plan" && (milestoneFormOpen || paymentTermFormOpen)) planFormsRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [tab, milestoneFormOpen, paymentTermFormOpen, editingMilestoneId, editingPaymentTermId]);
 
   async function run(action: () => Promise<void>, success: string) {
     setSaving(true); setMessage(null);
@@ -1619,15 +1593,140 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
         detail: reason
       }))
     ];
-  const pendingTodoEvents = project.todo_events.filter(item => !item.completed);
-  const completedTodoEvents = project.todo_events
-    .filter(item => item.completed)
-    .sort((left, right) => (right.completed_at ?? right.due_date).localeCompare(left.completed_at ?? left.due_date));
+  const items = attentionItems(project, actionAlerts);
+  const plan = planRows(project);
+  const totals = planTotals(project);
+  const overdueRows = plan.open.filter(row => row.urgency === "overdue").length;
+  const effortBadge = project.budget_utilization != null && project.budget_utilization > 100 ? `${Math.round(project.budget_utilization)}%` : null;
+  const nextRow = plan.open.filter(row => row.urgency === "upcoming").sort((left, right) => (left.end ?? "").localeCompare(right.end ?? ""))[0];
+  const pendingMaintenance = (project.maintenance_checklist ?? []).filter(item => !item.met).length;
+  const metMaintenance = (project.maintenance_checklist ?? []).length - pendingMaintenance;
+  const doneRows = plan.done;
+  const doneReceived = doneRows.reduce((sum, row) => sum + Number(row.payment?.actual_amount || 0), 0);
+  const doneLate = doneRows.filter(row => row.milestone?.completed_date && row.milestone.completed_date > row.milestone.planned_end).length;
+
+  function confirmMilestoneNow(milestoneId: string) {
+    const name = actor();
+    if (name) void run(() => confirmMilestone(project.project_number, milestoneId, name), "里程碑已确认完成");
+  }
+  function openInterventionForm() {
+    setIntervention({ ...emptyIntervention, owner: settings.project_manager });
+    setInterventionFormOpen(true);
+  }
+  const receiptForm = (event: TodoEvent | null) => {
+    if (!event || receiving?.id !== event.event_id) return null;
+    return receiving.mode === "receipt"
+      ? <ReceiptForm outstanding={event.amount} today={new Date().toLocaleDateString("sv-SE")} saving={saving} money={money}
+        onCancel={() => setReceiving(null)}
+        onSubmit={receipt => { const name = actor(); if (name) void aiAct(() => confirmPayment(project.project_number, event.event_id, name, receipt), receipt.remainingDueDate ? "已确认部分到账，缺口纳入跟踪" : "回款已确认到账").then(ok => { if (ok) setReceiving(null); }); }} />
+      : <ShortfallDateForm current={event.due_date} saving={saving}
+        onCancel={() => setReceiving(null)}
+        onSubmit={(date, reason) => void aiAct(() => setShortfallDueDate(event.event_id, date, reason), "缺口预计到账日期已调整").then(ok => { if (ok) setReceiving(null); })} />;
+  };
+  const aiFor = (alert: (typeof actionAlerts)[number]) => {
+    const action = aiActionFor(aiAnalysis?.review, alert);
+    return action ? <Fragment key={`ai-${alert.code}-${alert.title}`}>
+      <p className="anomaly-alert-action"><span>AI 提案</span>{action}</p>
+      {aiOverview && alert.code && !alert.code.startsWith("AI_") && <InterventionDraft project={project.project_number} code={alert.code} alertTitle={alert.title}
+        action={action} owner={project.project_manager ?? ""} act={aiAct} saving={saving} />}
+    </Fragment> : null;
+  };
+  const confirmer = <label className="confirmer">确认人<input value={confirmedBy} onChange={e => setConfirmedBy(e.target.value)} placeholder="管理人员姓名" /></label>;
+
+  const nodeItem = (group: NodeGroup) => {
+    const milestoneEvent = group.milestoneEvent;
+    const paymentEvent = group.paymentEvent;
+    const invoice = group.payment?.finance_invoice;
+    const financeNote = group.financeAlert?.detail.split("财务备注：")[1];
+    return <article className={`attention-item ${group.severity}`} key={group.key}>
+      <span className="attention-icon" aria-hidden="true">{group.severity === "critical" ? "!" : <ClockIcon />}</span>
+      <div className="attention-body">
+        <div className="attention-title"><strong>{group.name}</strong><span className="state">{group.label}</span>
+          <small>计划 {group.dueDate}{group.term?.payment_ratio ? ` · 回款约定 ${Number(group.term.payment_ratio)}%` : ""}</small></div>
+        <ul className="attention-facts">
+          {milestoneEvent && <li><span>里程碑</span><span>尚未确认完成{milestoneEvent.deliverable ? ` · 输出物：${milestoneEvent.deliverable}` : ""}</span></li>}
+          {paymentEvent && <li><span>回款</span><span>{paymentEvent.partial
+            ? `部分到账：已到账 ${money(paymentEvent.received_amount ?? null)}，缺口 ${money(paymentEvent.amount)} 预计 ${paymentEvent.due_date} 到账`
+            : `${money(paymentEvent.amount)} 尚未确认到账${!invoice && project.finance_report_date ? "，财务周报里没有同额发票" : ""}`}</span></li>}
+          {invoice && <li><span>财务周报</span><span>{invoice.invoice_date ?? "日期未填"} 已开票 · {invoice.aging_label}（截至 {invoice.report_date}）</span></li>}
+          {financeNote && <li><span>财务备注</span><span>{financeNote}</span></li>}
+        </ul>
+        {milestoneEvent && invoice && <p className="attention-hint">财务已经开票，{group.name}可能已经完成；核对后确认完成，这件就只剩催收。</p>}
+        <div className="attention-actions">
+          {milestoneEvent && <button type="button" className="button primary" disabled={saving} onClick={() => confirmMilestoneNow(milestoneEvent.event_id)}>确认里程碑完成</button>}
+          {paymentEvent && <button type="button" className={`button ${milestoneEvent ? "secondary" : "primary"}`} disabled={saving} onClick={() => setReceiving({ id: paymentEvent.event_id, mode: "receipt" })}>确认到账</button>}
+          {paymentEvent?.partial && <button type="button" className="button secondary" disabled={saving} onClick={() => setReceiving({ id: paymentEvent.event_id, mode: "reschedule" })}>改缺口日期</button>}
+          {group.milestone && group.milestone.status !== "completed" && <button type="button" className="button secondary" disabled={saving} onClick={() => { setTab("plan"); editMilestone(group.milestone!); }}>调整日期</button>}
+        </div>
+        {receiptForm(paymentEvent)}
+        {[...group.alerts, ...(group.financeAlert ? [group.financeAlert] : [])].map(aiFor)}
+      </div>
+    </article>;
+  };
+
+  const alertItem = (alert: (typeof actionAlerts)[number], index: number) => <article className={`attention-item ${alert.severity}`} key={`${alert.code}-${index}`}>
+    <span className="attention-icon" aria-hidden="true">{alert.severity === "critical" ? "!" : <ClockIcon />}</span>
+    <div className="attention-body">
+      <div className="attention-title"><strong>{alert.title}</strong><span className="state">{alert.severity === "critical" ? "严重" : "关注"}</span></div>
+      <p className="attention-detail">{alert.detail}</p>
+      {(alert.code === "BUDGET_OVERRUN" || alert.code === "BUDGET_NEAR_LIMIT") && <div className="attention-actions">
+        <button type="button" className="button primary" disabled={saving} onClick={openInterventionForm}>发起干预</button>
+        <button type="button" className="button secondary" disabled={saving} onClick={() => setConfigEditing(true)}>调整预算人天</button>
+      </div>}
+      {alert.code === "TIME_CONFIRMATION_GAP" && <button type="button" className="link-button detail-more" onClick={() => setTab("effort")}>查看哪些月份、哪些人</button>}
+      {alert.code === "FINANCE_RECEIVABLE_OVERDUE" && <button type="button" className="link-button detail-more" onClick={() => setTab("plan")}>查看回款节点与财务发票</button>}
+      {aiFor(alert)}
+    </div>
+  </article>;
+
+  const planRowView = (row: PlanRow) => {
+    const milestone = row.milestone;
+    const payment = row.payment;
+    const term = row.term;
+    const milestoneEvent = row.milestoneEvent && !row.milestoneEvent.completed ? row.milestoneEvent : null;
+    const paymentEvent = row.paymentEvent && !row.paymentEvent.completed ? row.paymentEvent : null;
+    const invoice = payment?.finance_invoice;
+    const paidAt = row.paymentEvent?.completed ? row.paymentEvent.completed_at : null;
+    return <article key={row.key} className={`plan-row ${row.done ? "done" : row.urgency} ${milestone && editingMilestoneId === milestone.milestone_id ? "editing" : ""}`}>
+      <span className="plan-seq">{row.done ? <TickIcon /> : row.sequence ?? "—"}</span>
+      <div className="plan-main">
+        <div className="plan-title"><div><strong>{row.name}</strong><small>{row.start ? `${row.start} 至 ${row.end}` : `计划 ${row.end ?? "未设置"}`}</small></div><b>{row.done ? "已完成" : row.label}</b></div>
+        <div className="plan-cells">
+          {milestone && <div className="plan-cell"><span>里程碑{milestone.sequence_no != null ? ` ${milestone.sequence_no}` : ""}</span>
+            {milestone.status === "completed"
+              ? <b>已完成{milestone.completed_date ? ` ${milestone.completed_date}` : ""}{milestone.confirmed_by ? ` · ${milestone.confirmed_by}` : ""}</b>
+              : <b className={milestoneEvent?.urgency === "overdue" ? "danger" : ""}>{milestoneEvent?.urgency === "overdue" ? "未确认完成" : "未完成"}</b>}
+            {milestone.deliverable && <small>输出物：{milestone.deliverable}</small>}</div>}
+          <div className="plan-cell"><span>{term?.payment_ratio ? `回款 ${Number(term.payment_ratio)}%` : "回款"}</span>
+            {!payment ? <b className="muted">未关联回款约定</b>
+              : payment.status === "paid" ? <b>{money(payment.actual_amount)} 已到账{paidAt ? ` · ${paidAt}` : ""}</b>
+                : paymentEvent?.partial ? <b>已到账 {money(paymentEvent.received_amount ?? null)} · <span className="danger">缺口 {money(paymentEvent.amount)}</span></b>
+                  : <b>{money(payment.planned_amount)} <span className={paymentEvent?.urgency === "overdue" ? "danger" : "muted"}>未到账</span></b>}
+            {term?.notes && <small>{term.notes}</small>}</div>
+          {payment && payment.status !== "paid" && <div className={`plan-cell ${invoice ? "invoice" : ""}`}><span>财务发票</span>
+            {invoice ? <b>{invoice.invoice_date ?? "日期未填"} 已开票 · {invoice.aging_label}</b>
+              : <b className="muted">{project.finance_report_date ? "周报中没有同额发票" : "未导入财务周报"}</b>}</div>}
+        </div>
+        {!row.done && <div className="plan-actions">
+          {milestoneEvent && <button type="button" className={`button ${row.urgency === "upcoming" ? "secondary" : "primary"}`} disabled={saving} onClick={() => confirmMilestoneNow(milestoneEvent.event_id)}>确认完成</button>}
+          {paymentEvent && <button type="button" className={`button ${milestoneEvent || row.urgency === "upcoming" ? "secondary" : "primary"}`} disabled={saving} onClick={() => setReceiving({ id: paymentEvent.event_id, mode: "receipt" })}>确认到账</button>}
+          {paymentEvent?.partial && <button type="button" className="button secondary" disabled={saving} onClick={() => setReceiving({ id: paymentEvent.event_id, mode: "reschedule" })}>改缺口日期</button>}
+          {milestone && milestone.status !== "completed" && <button type="button" className="button secondary" disabled={saving} onClick={() => editMilestone(milestone)}>编辑里程碑</button>}
+          {term && payment?.status !== "paid" && <button type="button" className="button secondary" disabled={saving} onClick={() => editPaymentTerm(term)}>编辑约定</button>}
+          {!milestone && payment && <button type="button" className="button secondary" disabled={saving} onClick={() => editPaymentNode(payment)}>编辑</button>}
+          {milestone && milestone.status !== "completed" && <button type="button" className="button secondary" disabled={saving} onClick={() => removeMilestone(milestone)}>移除</button>}
+          {!milestone && payment && <button type="button" className="button secondary" disabled={saving} onClick={() => removePaymentNode(payment)}>移除</button>}
+        </div>}
+        {receiptForm(paymentEvent)}
+      </div>
+    </article>;
+  };
 
   return <div className="drawer-backdrop" onClick={close}><aside className="project-drawer" onClick={e => e.stopPropagation()}>
-    <button className="drawer-close" onClick={close}>×</button>
+    <button className="drawer-close" onClick={close} aria-label="关闭项目详情">×</button>
     <p className="eyebrow">{project.project_number}</p><h2>{displayProjectName(project.project_number, project.subject)}</h2>
     <div className="drawer-badges">{commission ? <span className="commission-badge">软件佣金</span> : <span>{contractTypeLabel(project.contract_type)}</span>}<span>{lifecycleLabel(project.lifecycle_status)}</span><span className={`risk ${project.risk_level}`}>{riskLabel(project.risk_level)}</span>{project.redacted_markings?.length ? <RedactionNote markings={project.redacted_markings} /> : null}</div>
+    <p className="drawer-facts"><span>项目经理 <b>{project.project_manager || "未设置"}</b></span><span>销售 <b>{project.sales_owner || "未匹配"}</b></span><span>计划 <b>{project.planned_start ?? "未设置"} 至 {project.planned_end ?? "未设置"}</b></span></p>
     {commission ? <section className="commission-banner" aria-label="软件佣金项目">
       <div><strong>软件佣金项目</strong><p>ERP 软件代理销售佣金，不维护投入、里程碑与项目管理；金额计入部门合同额与经营收入。依据：{project.commission_source === "manual" ? "人工标记" : "合同主题均含「佣金」"}</p></div>
       <div className="commission-actions">
@@ -1635,83 +1734,42 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
         {project.commission_source === "manual" && <button type="button" className="button secondary" disabled={saving} onClick={() => void markCommission("auto", "已恢复自动判断")}>恢复自动判断</button>}
       </div>
     </section> : null}
-    {actionAlerts.length > 0 && <section className="alert-stack" aria-label="项目待处理事项"><div className="alert-stack-head"><div className="alert-stack-icon" aria-hidden="true">!</div><div><h3>项目待处理事项</h3><small>按优先级处理风险和人工维护事项</small></div><span className="alert-stack-count">{actionAlerts.length} 项</span><button type="button" className="ai-analysis-button" disabled={analyzing} onClick={() => void requestAiAnalysis()}>{analyzing ? "正在分析…" : aiAnalysis ? "重新分析" : "AI 分析"}</button></div><div className="alert-stack-list">{actionAlerts.map((alert, index) => <article className={`anomaly-alert ${alert.severity}`} key={`${alert.code}-${index}`}><span className="anomaly-alert-icon" aria-hidden="true">{alert.severity === "critical" ? "!" : "◷"}</span><div className="anomaly-alert-content"><div><strong>{alert.title}</strong><span>{alert.severity === "critical" ? "严重" : "关注"}</span></div><p>{alert.detail}</p>{(() => { const action = aiActionFor(aiAnalysis?.review, alert); return action ? <>
-              <p className="anomaly-alert-action"><span>AI 提案</span>{action}</p>
-              {aiOverview && alert.code && !alert.code.startsWith("AI_") && <InterventionDraft project={project.project_number} code={alert.code} alertTitle={alert.title}
-                action={action} owner={project.project_manager ?? ""} act={aiAct} saving={saving} />}
-            </> : null; })()}</div></article>)}</div>{aiAnalysis && <ProjectReviewCard analysis={aiAnalysis} />}{analysisError && <p className="ai-analysis-error">{analysisError}</p>}</section>}
+    <DetailTabs tab={tab} setTab={setTab} planBadge={overdueRows ? `${overdueRows} 延期` : null} effortBadge={effortBadge} />
     {message && <div className={`inline-message ${message.tone}`} role={message.tone === "error" ? "alert" : "status"}><span>{message.text}</span><button type="button" aria-label="关闭提示" onClick={() => setMessageState(null)}>×</button></div>}
-    <section className="detail-section source-section"><div className="section-title"><div><h3>项目主数据库汇总 <span className="source-tag">系统接口 · 只读</span></h3><small>{project.revenue_settlement_basis === "workload" ? "开口合同按工作量结算：合同金额只是框架额，不计算回款完成率和未开票。" : "合同金额取 CRM 导入模板；开票表示事情做完、已给客户开票，不是收入；工时与人工维护字段分别独立汇总"}</small></div></div><div className="detail-metrics six"><article><span>{project.revenue_settlement_basis === "workload" ? "合同框架额（CRM）" : "合同金额（CRM）"}</span><b>{money(project.contract_value)}</b></article><article><span>已开票（CRM）</span><b>{money(project.invoiced_amount)}</b></article><article><span>{project.revenue_settlement_basis === "workload" ? "实际已回款（CRM）" : "已回款（CRM）"}</span><b>{money(project.crm_received_amount)}</b></article><article><span>预算人天</span><b>{project.planned_person_days ? `${project.planned_person_days} 人天` : "未设置"}</b></article><article><span>累计实际人天</span><b>{project.actual_person_days} 人天</b></article><article className={Number(project.confirmation_gap_person_days) > 0 ? "metric-alert" : ""}><span>待客户确认缺口</span><b>{project.confirmation_gap_person_days} 人天</b></article></div>
-      <ReceivableBreakdown project={project} />
-      <CrmReceiptNote check={project.crm_receipt_check} difference={project.crm_receipt_difference} crmReceived={project.crm_received_amount} money={money} /></section>
 
-    <section className="detail-section"><div className="section-title"><div><h3>月度工时清单 <span className="source-tag">系统接口 · 只读</span></h3><small>点击月份展开员工填报明细</small></div></div>
-      <div className="month-list">{project.monthly_time_entries.map(month => <article className="month-card" key={month.month}><button type="button" onClick={() => setExpandedMonth(expandedMonth === month.month ? "" : month.month)}><strong>{month.month}</strong><span>{month.entry_count} 条 · 填报 {month.reported_person_days} 人天{Number(month.overtime_person_days) > 0 && `（含加班 ${month.overtime_person_days} 人天）`} · 确认 {month.approved_person_days} 人天{month.excluded_entry_count > 0 && ` · 不计入 ${month.excluded_entry_count} 条（${month.excluded_person_days} 人天）`}</span><b>{expandedMonth === month.month ? "收起" : "展开"}</b></button>{expandedMonth === month.month && <div className="month-entries">{month.entries.map(item => <div className="detail-row compact" key={item.external_id}><div><strong>{NOT_EFFORT_STATUS[item.approval_status] && <span className="mini-state excluded">{NOT_EFFORT_STATUS[item.approval_status]} · 不计入</span>}{item.employee_name} · 填报 {timeEntryPersonDays(item)} 人天{Number(item.overtime_hours) > 0 && `（加班 ${hoursToDays(item.overtime_hours)} 人天）`} / 确认 {hoursToDays(item.approved_hours)} 人天</strong><small>{item.work_content}</small></div><time>{item.work_date}</time></div>)}</div>}</article>)}</div>
-      {project.monthly_time_entries.length === 0 && <p className="detail-empty">暂无月度工时数据</p>}
-    </section>
-
-    <FinanceReceivableSection project={project} />
-
-    <PmoResourceTable project={project} />
-
-    {/* To-dos: one compact row per pending milestone or payment; nothing pending folds the section to one line; completed items fold into a count. */}
-    <section className={`detail-section todo-section ${pendingTodoEvents.length ? "" : "idle"}`} aria-label="待办">
-      <div className="todo-section-head">
-        <div><h3>待办 <span className={`todo-count ${pendingTodoEvents.length ? "" : "none"}`}>{pendingTodoEvents.length ? `${pendingTodoEvents.length} 项待处理` : "暂无待处理"}</span></h3>{pendingTodoEvents.length > 0 && <small>按当前日期自动计算；完成后确认，逾期会持续提示</small>}</div>
-        {pendingTodoEvents.length > 0 && <label>当前确认人<input value={confirmedBy} onChange={e => setConfirmedBy(e.target.value)} placeholder="管理人员姓名" /></label>}
-      </div>
-      {pendingTodoEvents.length > 0 && <ul className="panel-rows">{pendingTodoEvents.map(item => {
-        const linkedMilestone = item.event_type === "milestone" ? project.milestones.find(milestoneItem => milestoneItem.milestone_id === item.event_id) : null;
-        const linkedPayment = item.event_type === "payment" ? project.payment_nodes.find(paymentItem => paymentItem.payment_node_id === item.event_id) : null;
-        const paymentMilestone = linkedPayment ? project.milestones.find(milestoneItem => milestoneItem.payment_node_id === linkedPayment.payment_node_id) : null;
-        return <li className={`panel-row ${item.urgency}`} key={`${item.event_type}-${item.event_id}`}>
-          <span className="panel-row-lead">{item.partial ? "回款缺口" : item.event_type === "payment" ? "回款" : "里程碑"}</span>
-          <div className="panel-row-main"><strong>{item.name}</strong>{item.partial
-            ? <small>缺口 {money(item.amount)} · 预计 {item.due_date} 到账 · 已到账 {money(item.received_amount ?? null)} / 计划 {money(item.planned_amount ?? null)}</small>
-            : <small>{item.due_date}{item.amount && ` · ${money(item.amount)}`}{item.deliverable && ` · 输出物：${item.deliverable}`}</small>}
-            {linkedPayment?.finance_invoice && <small className="finance-tag">财务已开票 {linkedPayment.finance_invoice.invoice_date ?? ""} · {linkedPayment.finance_invoice.aging_label}（截至 {linkedPayment.finance_invoice.report_date}）</small>}
-            {receiving?.id === item.event_id && receiving.mode === "receipt" && <ReceiptForm outstanding={item.amount} today={new Date().toLocaleDateString("sv-SE")} saving={saving} money={money}
-              onCancel={() => setReceiving(null)}
-              onSubmit={receipt => { const name = actor(); if (name) void aiAct(() => confirmPayment(project.project_number, item.event_id, name, receipt), receipt.remainingDueDate ? "已确认部分到账，缺口纳入跟踪" : "回款已确认到账").then(ok => { if (ok) setReceiving(null); }); }} />}
-            {receiving?.id === item.event_id && receiving.mode === "reschedule" && <ShortfallDateForm current={item.due_date} saving={saving}
-              onCancel={() => setReceiving(null)}
-              onSubmit={(date, reason) => void aiAct(() => setShortfallDueDate(item.event_id, date, reason), "缺口预计到账日期已调整").then(ok => { if (ok) setReceiving(null); })} />}
+    {tab === "overview" && <>
+      <section className="attention" aria-labelledby="attention-title">
+        <div className="attention-head">
+          <div><h3 id="attention-title">{items.length ? `需要处理 ${items.length} 件` : "没有需要处理的事项"}</h3>
+            {items.length > 0 && <small>{actionAlerts.length > items.length ? `同一节点的里程碑、回款与财务发票合成一件，共 ${actionAlerts.length} 条提醒` : "按紧急程度排列"}</small>}</div>
+          <div className="attention-tools">
+            {items.some(item => item.kind === "node") && confirmer}
+            <button type="button" className="ai-analysis-button" disabled={analyzing} onClick={() => void requestAiAnalysis()}>{analyzing ? "正在分析…" : aiAnalysis ? "重新分析" : "AI 分析"}</button>
           </div>
-          <b className="panel-row-status">{item.label}</b>
-          {item.event_type === "milestone" ? <div className="panel-row-actions">
-            {linkedMilestone && <button type="button" className="icon-action secondary-action" aria-label="编辑里程碑" title="编辑" disabled={saving} onClick={() => editMilestone(linkedMilestone)}>✎</button>}
-            {linkedMilestone && <button type="button" className="icon-action danger-action" aria-label="删除里程碑" title="删除" disabled={saving} onClick={() => removeMilestone(linkedMilestone)}>×</button>}
-            <button className="icon-action confirm-action" aria-label="确认完成" title="确认完成" disabled={saving} onClick={() => { const name = actor(); if (name) void run(() => confirmMilestone(project.project_number, item.event_id, name), "里程碑已确认完成"); }}>✓</button>
-          </div> : <div className="panel-row-actions">
-            {item.partial ? <button type="button" className="row-action" disabled={saving} onClick={() => setReceiving({ id: item.event_id, mode: "reschedule" })}>改期</button> : <>
-            {paymentMilestone && paymentMilestone.status !== "completed" && <button type="button" className="icon-action secondary-action" aria-label="编辑回款节点" title="编辑" disabled={saving} onClick={() => editMilestone(paymentMilestone)}>✎</button>}
-            {linkedPayment && !paymentMilestone && <button type="button" className="icon-action secondary-action" aria-label="编辑回款节点" title="编辑" disabled={saving} onClick={() => editPaymentNode(linkedPayment)}>✎</button>}
-            {paymentMilestone && paymentMilestone.status !== "completed" && <button type="button" className="icon-action danger-action" aria-label="删除回款节点" title="删除" disabled={saving} onClick={() => removeMilestone(paymentMilestone)}>×</button>}
-            {linkedPayment && !paymentMilestone && <button type="button" className="icon-action danger-action" aria-label="删除回款节点" title="删除" disabled={saving} onClick={() => removePaymentNode(linkedPayment)}>×</button>}
-            </>}
-            <button className="icon-action confirm-action" aria-label="确认到账" title="确认到账（可填部分金额）" disabled={saving} onClick={() => setReceiving({ id: item.event_id, mode: "receipt" })}>✓</button>
-          </div>}
-        </li>;
-      })}</ul>}
-      {completedTodoEvents.length > 0 && <details className="completed-todo-section collapsible"><summary className="completed-todo-head"><div><h4>已完成 {completedTodoEvents.length} 项</h4><small>{completedTodoEvents.some(item => item.completion_state === "delayed") ? `其中延期完成 ${completedTodoEvents.filter(item => item.completion_state === "delayed").length} 项` : "均按期完成"}</small></div><span className="collapsible-toggle" /></summary>
-        <div className="completed-todo-list">{completedTodoEvents.map(item => <article className={`completed-todo-row ${item.completion_state === "delayed" ? "delayed-completed" : ""}`} key={`${item.event_type}-${item.event_id}`}><span className="completed-todo-type">{item.event_type === "payment" ? "回款" : "里程碑"}</span><strong>{item.name}</strong><span className="completed-todo-status">{item.completion_label ?? "已完成"}</span><small>计划：{item.due_date}{item.amount && ` · ${money(item.amount)}`}{item.deliverable && ` · 输出物：${item.deliverable}`}</small><small>实际{item.event_type === "payment" ? "到账" : "完成"}：{item.completed_at ?? "未记录"}{item.confirmed_by && ` · 确认人：${item.confirmed_by}`}</small></article>)}</div>
-      </details>}
-    </section>
+        </div>
+        {items.map((item, index) => item.kind === "node" ? nodeItem(item.group) : alertItem(item.alert, index))}
+        {aiAnalysis && <ProjectReviewCard analysis={aiAnalysis} />}{analysisError && <p className="ai-analysis-error">{analysisError}</p>}
+      </section>
 
-    <MaintenanceArea commission={commission}>
-    <MaintenanceChecklist project={project} />
+      <div className="detail-grid">
+        <MoneyCard project={project} openPlan={() => setTab("plan")} />
+        <EffortCard project={project} openEffort={() => setTab("effort")} />
+      </div>
 
-    <section className="detail-section"><div className="section-title"><div><h3>项目基础配置 <span className="manual-tag">人工维护</span></h3><small>同步不会覆盖以下字段</small></div><button type="button" className="button secondary" disabled={saving} onClick={() => setConfigEditing(!configEditing)}>{configEditing ? "取消编辑" : "编辑"}</button></div>
-      {!configEditing ? <div className="config-summary">
-        <article><span>项目类型</span><strong>{contractTypeLabel(project.contract_type)}</strong></article>
-        <article><span>生命周期</span><strong>{lifecycleLabel(project.lifecycle_status)}</strong></article>
-        <article><span>初始预算人天</span><strong>{project.planned_person_days ? `${project.planned_person_days} 人天` : project.contract_type === "open_ended" ? "无上限" : "未设置"}</strong></article>
-        <article><span>每人天小时</span><strong>{project.settings.hours_per_person_day ?? "8.00"} h</strong></article>
-        <article><span>计划开始</span><strong>{project.planned_start ?? "未设置"}</strong></article>
-        <article><span>计划结束</span><strong>{project.planned_end ?? "未设置"}</strong></article>
-        <article><span>项目经理</span><strong>{project.project_manager || "未设置"}</strong></article>
-        <article><span>销售人员（CRM）</span><strong>{project.sales_owner || "未匹配"}</strong></article>
-      </div> : <form className="config-form" onSubmit={saveSettings}>
+      {nextRow && <div className="detail-rows"><div className="detail-row-line">
+        <span><b>下一个节点</b><span>{nextRow.name} · {nextRow.end}{nextRow.payment && nextRow.payment.status !== "paid" ? ` · 回款 ${money(nextRow.payment.planned_amount)}` : ""} · {nextRow.label}</span></span>
+        <button type="button" className="link-button" onClick={() => setTab("plan")}>全部节点</button>
+      </div></div>}
+
+      <MaintenanceArea commission={commission}>
+        {pendingMaintenance > 0 && <MaintenanceChecklist project={project} />}
+        <section className="detail-section"><div className="section-title"><div><h3>项目档案 <span className="manual-tag">人工维护</span>{pendingMaintenance === 0 && metMaintenance > 0 && <span className="profile-pill">{metMaintenance} 项维护要求已满足</span>}</h3><small>CRM 同步不会覆盖以下字段</small></div><button type="button" className="button secondary" disabled={saving} onClick={() => setConfigEditing(!configEditing)}>{configEditing ? "取消编辑" : "编辑"}</button></div>
+          {!configEditing ? <div className="config-summary">
+            <article><span>项目类型</span><strong>{contractTypeLabel(project.contract_type)}</strong></article>
+            <article><span>生命周期</span><strong>{lifecycleLabel(project.lifecycle_status)}</strong></article>
+            <article><span>初始预算人天</span><strong>{project.planned_person_days ? `${project.planned_person_days} 人天` : project.contract_type === "open_ended" ? "无上限" : "未设置"}</strong></article>
+            <article><span>每人天小时</span><strong>{project.settings.hours_per_person_day ?? "8.00"} h</strong></article>
+          </div> : <form className="config-form" onSubmit={saveSettings}>
         <label>项目类型<select value={settings.contract_type} onChange={e => setSettings({ ...settings, contract_type: e.target.value as ProjectDetail["contract_type"] })}><option value="unknown">请选择</option><option value="construction">系统实施</option><option value="maintenance">TSnT365</option><option value="open_ended">开口合同</option><option value="sales">售前阶段</option></select></label>
         <label>生命周期<select value={settings.lifecycle_status} onChange={e => setSettings({ ...settings, lifecycle_status: e.target.value as ProjectDetail["lifecycle_status"] })}><option value="planned">计划中</option><option value="active">执行中</option><option value="on_hold">已暂停</option><option value="completed">结束</option><option value="closed">已关闭</option></select></label>
         <label>初始预算人天<input type="number" min="0" step="0.01" disabled={settings.contract_type === "open_ended"} required={["construction", "maintenance"].includes(settings.contract_type)} value={settings.contract_type === "open_ended" ? "" : settings.planned_person_days} placeholder={settings.contract_type === "open_ended" ? "无上限，无需填写" : "例如 120"} onChange={e => setSettings({ ...settings, planned_person_days: e.target.value })} /></label>
@@ -1723,63 +1781,11 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
           {projectManagerHint(settings.project_manager, managerNames) && <small className="field-hint warn-text">{projectManagerHint(settings.project_manager, managerNames)}</small>}</label>
         <div className="form-actions span-2"><button className="button primary" disabled={saving}>保存基础配置</button><button type="button" className="button secondary" disabled={saving} onClick={() => { setSettings({ contract_type: project.contract_type, lifecycle_status: project.lifecycle_status, planned_person_days: project.planned_person_days ?? "", hours_per_person_day: project.settings.hours_per_person_day ?? "8.00", planned_start: project.planned_start ?? "", planned_end: project.planned_end ?? "", project_manager: project.project_manager ?? "" }); setConfigEditing(false); }}>取消</button></div>
       </form>}
-    </section>
+        </section>
 
-    <section className="detail-section"><div className="section-title"><div><h3>合同回款约定 <span className="manual-tag">人工维护</span></h3><small>初始化时维护比例、节点内容和金额；不要求填写绝对回款日期。</small></div>{!paymentTermFormOpen && <button type="button" className="button secondary add-action" disabled={saving} onClick={() => setPaymentTermFormOpen(true)}>＋ 添加约定</button>}</div>
-      {(() => {
-        const received = (item: ProjectDetail["payment_terms"][number]) => project.payment_nodes.some(node => node.payment_node_id === item.payment_node_id && node.status === "paid");
-        const row = (item: ProjectDetail["payment_terms"][number]) => {
-          const paid = received(item);
-          return <li key={item.payment_term_id} className={`panel-row ${paid ? "completed" : item.linked_milestone_id ? "" : "due_soon"} ${editingPaymentTermId === item.payment_term_id ? "editing" : ""}`}>
-            <span className="panel-row-lead">{item.payment_ratio ? `${Number(item.payment_ratio)}%` : "—"}</span>
-            <div className="panel-row-main"><strong>{item.name}</strong><small>{money(item.planned_amount)}{item.notes ? ` · ${item.notes}` : ""}</small></div>
-            <b className="panel-row-status">{paid ? "已到账" : item.linked_milestone_id ? "已关联里程碑" : "待关联里程碑"}</b>
-            <div className="panel-row-actions">{!paid && <>
-              <button type="button" className="icon-action secondary-action" aria-label={`编辑回款约定 ${item.name}`} title="编辑" disabled={saving} onClick={() => editPaymentTerm(item)}>✎</button>
-              <button type="button" className="icon-action danger-action" aria-label={`删除回款约定 ${item.name}`} title={item.linked_milestone_id ? "已关联里程碑，请先在里程碑中解除关联" : "删除"} disabled={saving || Boolean(item.linked_milestone_id)} onClick={() => removePaymentTerm(item)}>×</button>
-            </>}</div>
-          </li>;
-        };
-        const open = project.payment_terms.filter(item => !received(item));
-        const done = project.payment_terms.filter(received);
-        return <>{open.length > 0 && <ul className="panel-rows">{open.map(row)}</ul>}<DoneFold title={`已到账 ${done.length} 个`} note={`合计 ${money(String(done.reduce((sum, item) => sum + Number(item.planned_amount || 0), 0)))}`}>{done.map(row)}</DoneFold></>;
-      })()}
-      {project.payment_terms.length === 0 && !paymentTermFormOpen && <p className="detail-empty">暂无合同回款约定。可先录入比例、节点内容和金额，再在里程碑中关联。</p>}
-      {paymentTermFormOpen && <form className={`milestone-form inline-form three ${editingPaymentTermId ? "editing" : ""}`} onSubmit={savePaymentTerm}><div className="inline-form-head"><strong>{editingPaymentTermId ? "编辑回款约定" : "添加回款约定"}</strong><span>金额必填；回款跟踪日期取关联里程碑的结束日期</span></div><label>回款节点内容<input required value={paymentTerm.name} placeholder="如：合同生效首期款、蓝图确认款" onChange={e => setPaymentTerm({ ...paymentTerm, name: e.target.value })} /></label><label>回款比例（%）<input type="number" min="0" max="100" step="0.01" value={paymentTerm.payment_ratio} placeholder="如：30" onChange={e => setPaymentTerm({ ...paymentTerm, payment_ratio: e.target.value })} /></label><label>约定金额（元）<input type="number" required min="0" step="0.01" value={paymentTerm.planned_amount} placeholder="如：206700" onChange={e => setPaymentTerm({ ...paymentTerm, planned_amount: e.target.value })} /></label><label className="span-2">付款条件 / 备注<input value={paymentTerm.notes} placeholder="如：收到等额发票后 30 日内支付" onChange={e => setPaymentTerm({ ...paymentTerm, notes: e.target.value })} /></label><div className="form-actions span-2"><button type="button" className="button secondary" disabled={saving} onClick={resetPaymentTermForm}>取消</button><button className="button primary" disabled={saving}>{editingPaymentTermId ? "保存约定" : "添加回款约定"}</button></div></form>}
-    </section>
-
-    <section className="detail-section"><div className="section-title"><div><h3>里程碑计划 <span className="manual-tag">人工维护</span></h3><small>关联回款约定后，系统将使用里程碑结束日期生成并跟踪回款事件。</small></div>{!milestoneFormOpen && <button type="button" className="button secondary add-action" disabled={saving} onClick={openNewMilestoneForm}>＋ 添加</button>}</div>
-      {(() => {
-        const row = (item: ProjectDetail["milestones"][number]) => <li key={item.milestone_id} className={`panel-row ${item.deadline.urgency} ${editingMilestoneId === item.milestone_id ? "editing" : ""}`}>
-          <span className="panel-row-lead sequence-lead">{item.sequence_no ?? "—"}</span>
-          <div className="panel-row-main"><strong>{item.name}</strong><small>{item.planned_start} 至 {item.planned_end}{item.deliverable ? ` · 输出物：${item.deliverable}` : ""}{item.is_payment_node ? ` · 关联回款 ${money(item.payment_amount)}` : ""}</small></div>
-          <b className="panel-row-status">{item.status === "completed" ? `已完成${item.confirmed_by ? ` · ${item.confirmed_by}` : ""}` : item.deadline.label}</b>
-          <div className="panel-row-actions">{item.status !== "completed" && <>
-            <button type="button" className="icon-action secondary-action" aria-label={`编辑里程碑 ${item.name}`} title="编辑" disabled={saving} onClick={() => editMilestone(item)}>✎</button>
-            <button type="button" className="icon-action danger-action" aria-label={`删除里程碑 ${item.name}`} title="删除" disabled={saving} onClick={() => removeMilestone(item)}>×</button>
-          </>}</div>
-        </li>;
-        const open = project.milestones.filter(item => item.status !== "completed");
-        const done = project.milestones.filter(item => item.status === "completed");
-        return <>{open.length > 0 && <ul className="panel-rows">{open.map(row)}</ul>}<DoneFold title={`已完成 ${done.length} 个`} note={(() => { const late = done.filter(item => item.completed_date && item.completed_date > item.planned_end).length; return late ? `其中延期完成 ${late} 个` : "均按期完成"; })()}>{done.map(row)}</DoneFold></>;
-      })()}
-      {project.milestones.length === 0 && !milestoneFormOpen && <p className="detail-empty">暂无里程碑。</p>}
-      {milestoneFormOpen && <form className={`milestone-form inline-form ${editingMilestoneId ? "editing" : ""}`} onSubmit={addMilestone}>
-        <div className="inline-form-head">{editingMilestoneId ? <><strong>编辑待确认里程碑</strong><span>保存后将重新计算待办日期和关联回款提醒</span></> : <><strong>添加里程碑</strong><span>选择回款约定后，会按该里程碑结束日期生成回款跟踪事件</span></>}</div>
-        <label>里程碑名称<input required value={milestone.name} onChange={e => setMilestone({ ...milestone, name: e.target.value })} /></label>
-        <label>负责人<input value={milestone.owner} onChange={e => setMilestone({ ...milestone, owner: e.target.value })} /></label>
-        <label>开始日期<CalendarDatePicker value={milestone.planned_start} onChange={planned_start => setMilestone({ ...milestone, planned_start })} label="选择里程碑开始日期" /></label>
-        <label>结束日期<CalendarDatePicker value={milestone.planned_end} onChange={planned_end => setMilestone({ ...milestone, planned_end })} label="选择里程碑结束日期" minDate={milestone.planned_start} /></label>
-        <label className="span-2">输出物<input value={milestone.deliverable} onChange={e => setMilestone({ ...milestone, deliverable: e.target.value })} placeholder="如：需求说明书、软件设计方案" /></label>
-        <label className="span-2">关联合同回款约定<select value={milestone.payment_term_id} onChange={e => setMilestone({ ...milestone, payment_term_id: e.target.value })}><option value="">不关联回款约定</option>{project.payment_terms.filter(term => !term.linked_milestone_id || term.linked_milestone_id === editingMilestoneId).map(term => <option key={term.payment_term_id} value={term.payment_term_id}>{term.name} · {term.payment_ratio ? `${term.payment_ratio}% · ` : ""}{money(term.planned_amount)}</option>)}</select><small>关联后以本里程碑结束日期作为回款跟踪日期。</small></label>
-        {showsLegacyPaymentNote(milestone, editingTermId) && <p className="legacy-payment-note span-2">这是历史回款事件，仍按原有回款日期和金额维护；新建回款请先添加合同回款约定。</p>}
-        <div className="form-actions span-2"><button type="button" className="button secondary" disabled={saving} onClick={resetMilestoneForm}>取消</button><button className="button primary" disabled={saving}>{editingMilestoneId ? "保存修改" : "添加里程碑"}</button></div>
-      </form>}
-    </section>
-
-    <ProjectAiSection overview={aiOverview} saving={saving} act={aiAct} />
-
-    <section className="detail-section"><div className="section-title"><div><h3>管理干预 <span className="manual-tag">人工维护</span></h3><small>针对项目风险需要跟踪到关闭的事项；过了截止日期仍未关闭会进入待处理事项提醒，不影响风险等级。</small></div>{!interventionFormOpen && <button type="button" className="button secondary add-action" disabled={saving} onClick={() => { setIntervention({ ...emptyIntervention, owner: settings.project_manager }); setInterventionFormOpen(true); }}>＋ 发起干预</button>}</div>
+        {project.interventions.length === 0 && !interventionFormOpen
+          ? <div className="detail-rows"><div className="detail-row-line"><span><b>管理干预</b><span>暂无；过了截止日期仍未关闭会进入需要处理</span></span><button type="button" className="button secondary" disabled={saving} onClick={openInterventionForm}>发起干预</button></div></div>
+          : <section className="detail-section"><div className="section-title"><div><h3>管理干预 <span className="manual-tag">人工维护</span></h3><small>针对项目风险需要跟踪到关闭的事项；过了截止日期仍未关闭会进入待处理事项提醒，不影响风险等级。</small></div>{!interventionFormOpen && <button type="button" className="button secondary add-action" disabled={saving} onClick={openInterventionForm}>＋ 发起干预</button>}</div>
       {(() => {
         const row = (item: ProjectDetail["interventions"][number]) => <li key={item.intervention_id} className={`panel-row ${item.status === "closed" ? "completed" : item.overdue ? "overdue" : ""}`}>
           <span className="panel-row-lead">{INTERVENTION_TYPE_LABELS[item.intervention_type] ?? item.intervention_type}</span>
@@ -1816,12 +1822,72 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
         <label>备注<input value={intervention.notes} placeholder="背景、期望结果" onChange={e => setIntervention({ ...intervention, notes: e.target.value })} /></label>
         <div className="form-actions span-2"><button type="button" className="button secondary" disabled={saving} onClick={() => { setIntervention(emptyIntervention); setInterventionFormOpen(false); }}>取消</button><button className="button primary" disabled={saving}>发起干预</button></div>
       </form>}
-    </section>
-    </MaintenanceArea>
-    {!commission && <p className="commission-mark-link">{project.commission_mark === "normal"
-      ? <>已人工标为普通项目 <button type="button" className="link-button" disabled={saving} onClick={() => void markCommission("auto", "已恢复自动判断")}>恢复自动判断</button></>
-      : <button type="button" className="link-button" disabled={saving} onClick={() => void markCommission("commission", "已标记为软件佣金项目")}>这是 ERP 软件代理佣金？标记为软件佣金项目</button>}</p>}
+    </section>}
+
+        <ProjectAiSection overview={aiOverview} saving={saving} act={aiAct} />
+      </MaintenanceArea>
+      {!commission && <p className="commission-mark-link">{project.commission_mark === "normal"
+        ? <>已人工标为普通项目 <button type="button" className="link-button" disabled={saving} onClick={() => void markCommission("auto", "已恢复自动判断")}>恢复自动判断</button></>
+        : <button type="button" className="link-button" disabled={saving} onClick={() => void markCommission("commission", "已标记为软件佣金项目")}>这是 ERP 软件代理佣金？标记为软件佣金项目</button>}</p>}
+    </>}
+
+    {tab === "plan" && <>
+      <MaintenanceArea commission={commission}>
+        <section className="detail-card flush" aria-labelledby="plan-title">
+          <div className="plan-head">
+            <div><h3 id="plan-title">里程碑与回款节点</h3><small>每个里程碑和它关联的回款约定、财务发票在同一行；关联回款约定后，以里程碑结束日期跟踪回款</small></div>
+            <div className="attention-tools">
+              {plan.open.length > 0 && confirmer}
+              {!milestoneFormOpen && <button type="button" className="button secondary" disabled={saving} onClick={openNewMilestoneForm}>添加里程碑</button>}
+              {!paymentTermFormOpen && <button type="button" className="button secondary" disabled={saving} onClick={() => setPaymentTermFormOpen(true)}>添加回款约定</button>}
+            </div>
+          </div>
+          <div className="plan-forms" ref={planFormsRef}>{paymentTermFormOpen && <form className={`milestone-form inline-form three ${editingPaymentTermId ? "editing" : ""}`} onSubmit={savePaymentTerm}><div className="inline-form-head"><strong>{editingPaymentTermId ? "编辑回款约定" : "添加回款约定"}</strong><span>金额必填；回款跟踪日期取关联里程碑的结束日期</span></div><label>回款节点内容<input required value={paymentTerm.name} placeholder="如：合同生效首期款、蓝图确认款" onChange={e => setPaymentTerm({ ...paymentTerm, name: e.target.value })} /></label><label>回款比例（%）<input type="number" min="0" max="100" step="0.01" value={paymentTerm.payment_ratio} placeholder="如：30" onChange={e => setPaymentTerm({ ...paymentTerm, payment_ratio: e.target.value })} /></label><label>约定金额（元）<input type="number" required min="0" step="0.01" value={paymentTerm.planned_amount} placeholder="如：206700" onChange={e => setPaymentTerm({ ...paymentTerm, planned_amount: e.target.value })} /></label><label className="span-2">付款条件 / 备注<input value={paymentTerm.notes} placeholder="如：收到等额发票后 30 日内支付" onChange={e => setPaymentTerm({ ...paymentTerm, notes: e.target.value })} /></label><div className="form-actions span-2"><button type="button" className="button secondary" disabled={saving} onClick={resetPaymentTermForm}>取消</button><button className="button primary" disabled={saving}>{editingPaymentTermId ? "保存约定" : "添加回款约定"}</button></div></form>}{milestoneFormOpen && <form className={`milestone-form inline-form ${editingMilestoneId ? "editing" : ""}`} onSubmit={addMilestone}>
+        <div className="inline-form-head">{editingMilestoneId ? <><strong>编辑待确认里程碑</strong><span>保存后将重新计算待办日期和关联回款提醒</span></> : <><strong>添加里程碑</strong><span>选择回款约定后，会按该里程碑结束日期生成回款跟踪事件</span></>}</div>
+        <label>里程碑名称<input required value={milestone.name} onChange={e => setMilestone({ ...milestone, name: e.target.value })} /></label>
+        <label>负责人<input value={milestone.owner} onChange={e => setMilestone({ ...milestone, owner: e.target.value })} /></label>
+        <label>开始日期<CalendarDatePicker value={milestone.planned_start} onChange={planned_start => setMilestone({ ...milestone, planned_start })} label="选择里程碑开始日期" /></label>
+        <label>结束日期<CalendarDatePicker value={milestone.planned_end} onChange={planned_end => setMilestone({ ...milestone, planned_end })} label="选择里程碑结束日期" minDate={milestone.planned_start} /></label>
+        <label className="span-2">输出物<input value={milestone.deliverable} onChange={e => setMilestone({ ...milestone, deliverable: e.target.value })} placeholder="如：需求说明书、软件设计方案" /></label>
+        <label className="span-2">关联合同回款约定<select value={milestone.payment_term_id} onChange={e => setMilestone({ ...milestone, payment_term_id: e.target.value })}><option value="">不关联回款约定</option>{project.payment_terms.filter(term => !term.linked_milestone_id || term.linked_milestone_id === editingMilestoneId).map(term => <option key={term.payment_term_id} value={term.payment_term_id}>{term.name} · {term.payment_ratio ? `${term.payment_ratio}% · ` : ""}{money(term.planned_amount)}</option>)}</select><small>关联后以本里程碑结束日期作为回款跟踪日期。</small></label>
+        {showsLegacyPaymentNote(milestone, editingTermId) && <p className="legacy-payment-note span-2">这是历史回款事件，仍按原有回款日期和金额维护；新建回款请先添加合同回款约定。</p>}
+        <div className="form-actions span-2"><button type="button" className="button secondary" disabled={saving} onClick={resetMilestoneForm}>取消</button><button className="button primary" disabled={saving}>{editingMilestoneId ? "保存修改" : "添加里程碑"}</button></div>
+      </form>}</div>
+          {doneRows.length > 0 && <details className="plan-done"><summary><span><TickIcon /><b>已完成 {doneRows.length} 个节点</b>
+            <small>{doneReceived > 0 ? `已到账 ${money(String(doneReceived))}；` : ""}{doneLate ? `其中延期完成 ${doneLate} 个` : "均按期完成"}</small></span><em /></summary>
+            {doneRows.map(planRowView)}</details>}
+          {plan.open.map(planRowView)}
+          {plan.unlinkedTerms.length > 0 && <div className="plan-unlinked"><h4>待关联里程碑的回款约定 {plan.unlinkedTerms.length} 条</h4><ul>
+            {plan.unlinkedTerms.map(term => <li key={term.payment_term_id}><span>{term.payment_ratio ? `${Number(term.payment_ratio)}% · ` : ""}{term.name} · {money(term.planned_amount)}{term.notes ? ` · ${term.notes}` : ""}</span>
+              <span className="plan-actions"><button type="button" className="button secondary" disabled={saving} onClick={() => editPaymentTerm(term)}>编辑</button><button type="button" className="button secondary" disabled={saving} onClick={() => removePaymentTerm(term)}>删除</button></span></li>)}
+          </ul></div>}
+          {plan.open.length + doneRows.length + plan.unlinkedTerms.length === 0 && !milestoneFormOpen && !paymentTermFormOpen && <p className="detail-empty padded">暂无里程碑和回款约定。先添加回款约定（比例、金额），再添加里程碑并关联。</p>}
+        </section>
+
+        {totals.termCount > 0 && <section className="detail-card" aria-labelledby="plan-total-title">
+          <h3 id="plan-total-title">回款约定合计</h3>
+          <div className="plan-totals">
+            <div><span>约定比例</span><b>{totals.termCount} 个约定{totals.ratioSum != null ? `，合计 ${Number(totals.ratioSum.toFixed(2))}%` : ""}</b></div>
+            <div><span>已到账</span><b>{money(String(totals.received))}</b></div>
+            <div><span>逾期未到账</span><b className={totals.overdue > 0 ? "danger" : ""}>{money(String(totals.overdue))}</b></div>
+            <div><span>尚未到期</span><b>{money(String(totals.upcoming))}</b></div>
+          </div>
+          <p className="detail-note">{plan.unlinkedTerms.length ? `${plan.unlinkedTerms.length} 条回款约定还没有关联里程碑，关联后才会跟踪回款。` : "所有回款约定都已关联里程碑。"}</p>
+        </section>}
+      </MaintenanceArea>
+      <FinanceReceivableSection project={project} />
+    </>}
+
+    {tab === "effort" && <EffortTab project={project} hoursToDays={hoursToDays} entryDays={timeEntryPersonDays} excludedLabel={status => NOT_EFFORT_STATUS[status]} />}
   </aside></div>;
+}
+
+function ClockIcon() {
+  return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>;
+}
+
+function TickIcon() {
+  return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>;
 }
 
 function SyncStatusPanel({ sync, logs, logPage, setLogPage, refresh, reportError }: { sync: SyncStatus | null; logs: CrmImportLogsResponse | null; logPage: number; setLogPage: React.Dispatch<React.SetStateAction<number>>; refresh: () => Promise<void>; reportError: (message: string | null) => void }) {

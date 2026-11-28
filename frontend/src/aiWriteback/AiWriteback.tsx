@@ -42,9 +42,8 @@ export function ProjectAiSection({ overview, saving, act }: { overview: AiOvervi
   const [reason, setReason] = useState("");
   if (!overview) return null;
   if (!overview.pending.length && !overview.riskFlags.length && !overview.recent.length) {
-    return <section className="detail-section ai-section ai-empty">
-      <div className="section-title"><div><h3>AI 提案与风险标记 <span className="ai-tag">需批准</span></h3>
-        <small>暂无 AI 提案或风险标记。在 PM Assistant 或上方「AI 项目研判」中点「提交审批」后会出现在这里，批准后才写进系统。</small></div></div>
+    return <section className="detail-rows ai-empty" aria-label="AI 提案与风险标记">
+      <div className="detail-row-line"><span><b>AI 提案与风险标记</b><span>暂无 AI 提案或风险标记；在 PM Assistant 或「AI 分析」中点「提交审批」后出现在这里，批准后才写进系统</span></span></div>
     </section>;
   }
   const decide = (item: AiProposal, approve: boolean) => approve

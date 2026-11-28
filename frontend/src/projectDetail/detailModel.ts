@@ -1,0 +1,207 @@
+// Project detail drawer (v1.50 redesign): how the drawer arranges what the ontology derives. Nothing here decides a
+// business fact; it only groups the alerts, to-dos, milestones, payment terms and nodes the server already returned.
+import type { ProjectDetail, TodoEvent } from "../types";
+
+export type Alert = ProjectDetail["anomaly_alerts"][number];
+export type Milestone = ProjectDetail["milestones"][number];
+export type PaymentNode = ProjectDetail["payment_nodes"][number];
+export type PaymentTerm = ProjectDetail["payment_terms"][number];
+
+/** The urgencies that raise a MILESTONE_DUE / PAYMENT_DUE alert on the server (derivations/project.py). */
+const ATTENTION = new Set(["overdue", "due_today", "due_soon"]);
+const NODE_ALERTS = new Set(["MILESTONE_DUE", "PAYMENT_DUE", "PAYMENT_SHORTFALL"]);
+const OVERDUE_BUCKETS = new Set(["1_30", "31_60", "61_90", "91_plus"]);
+
+/** One milestone and its payment node, with every alert that is about them. */
+export interface NodeGroup {
+  key: string;
+  name: string;
+  severity: "critical" | "warning";
+  label: string;
+  dueDate: string;
+  daysRemaining: number;
+  milestone: Milestone | null;
+  milestoneEvent: TodoEvent | null;
+  payment: PaymentNode | null;
+  paymentEvent: TodoEvent | null;
+  term: PaymentTerm | null;
+  alerts: Alert[];
+  /** The project's finance-overdue alert, when the overdue invoices are all this node's. */
+  financeAlert: Alert | null;
+}
+
+export type AttentionItem = { kind: "node"; group: NodeGroup } | { kind: "alert"; alert: Alert };
+
+function nodeKey(project: ProjectDetail, event: TodoEvent): { key: string; milestone: Milestone | null; payment: PaymentNode | null } {
+  if (event.event_type === "milestone") {
+    const milestone = project.milestones.find(item => item.milestone_id === event.event_id) ?? null;
+    const payment = milestone?.payment_node_id ? project.payment_nodes.find(item => item.payment_node_id === milestone.payment_node_id) ?? null : null;
+    return { key: `m:${event.event_id}`, milestone, payment };
+  }
+  const payment = project.payment_nodes.find(item => item.payment_node_id === event.event_id) ?? null;
+  const milestone = project.milestones.find(item => item.payment_node_id === event.event_id) ?? null;
+  return { key: milestone ? `m:${milestone.milestone_id}` : `p:${event.event_id}`, milestone, payment };
+}
+
+function termFor(project: ProjectDetail, milestone: Milestone | null, payment: PaymentNode | null): PaymentTerm | null {
+  return project.payment_terms.find(term => (milestone?.payment_term_id && term.payment_term_id === milestone.payment_term_id)
+    || (payment && term.payment_node_id === payment.payment_node_id)
+    || (milestone && term.linked_milestone_id === milestone.milestone_id)) ?? null;
+}
+
+function alertTitle(event: TodoEvent): string {
+  return event.partial ? `${event.name} · 回款缺口${event.label}` : `${event.name} · ${event.label}`;
+}
+
+/**
+ * The drawer's 「需要处理」 list: a milestone and its payment become one item instead of two alerts, and finance's
+ * overdue alert joins the node whose invoice it is. Every other alert stays as it is. Critical items come first.
+ */
+export function attentionItems(project: ProjectDetail, alerts: Alert[]): AttentionItem[] {
+  const groups = new Map<string, NodeGroup>();
+  for (const event of project.todo_events) {
+    if (event.completed || !ATTENTION.has(event.urgency)) continue;
+    const { key, milestone, payment } = nodeKey(project, event);
+    const group = groups.get(key) ?? {
+      key, name: milestone?.name ?? event.name, severity: "warning", label: event.label, dueDate: event.due_date,
+      daysRemaining: event.days_remaining, milestone, milestoneEvent: null, payment, paymentEvent: null,
+      term: termFor(project, milestone, payment), alerts: [], financeAlert: null,
+    } satisfies NodeGroup;
+    if (event.event_type === "milestone") group.milestoneEvent = event;
+    else group.paymentEvent = event;
+    if (event.urgency === "overdue") group.severity = "critical";
+    if (event.days_remaining < group.daysRemaining) { group.daysRemaining = event.days_remaining; group.label = event.label; group.dueDate = event.due_date; }
+    groups.set(key, group);
+  }
+
+  const others: Alert[] = [];
+  for (const alert of alerts) {
+    if (!NODE_ALERTS.has(alert.code)) { others.push(alert); continue; }
+    const wanted = alert.code === "MILESTONE_DUE" ? "milestone" : "payment";
+    const group = [...groups.values()].find(item => {
+      const event = wanted === "milestone" ? item.milestoneEvent : item.paymentEvent;
+      return event != null && alertTitle(event) === alert.title;
+    });
+    if (group) group.alerts.push(alert);
+    else others.push(alert);
+  }
+
+  // D77 matched invoices: when every overdue invoice belongs to a node listed here (and nothing is bad debt),
+  // the finance alert is told inside that node rather than as an eighth item.
+  const finance = others.find(alert => alert.code === "FINANCE_RECEIVABLE_OVERDUE");
+  if (finance && Number(project.finance_bad_debt_amount ?? 0) === 0) {
+    const withInvoice = [...groups.values()].filter(group => group.payment?.finance_invoice && OVERDUE_BUCKETS.has(group.payment.finance_invoice.aging_bucket));
+    const covered = withInvoice.reduce((sum, group) => sum + Number(group.payment?.finance_invoice?.outstanding_amount ?? 0), 0);
+    const overdue = Number(project.finance_overdue_amount ?? 0);
+    if (withInvoice.length && overdue > 0 && covered + 0.005 >= overdue) {
+      withInvoice[0].financeAlert = finance;
+      others.splice(others.indexOf(finance), 1);
+    }
+  }
+
+  const items: AttentionItem[] = [
+    ...[...groups.values()].map(group => ({ kind: "node" as const, group })),
+    ...others.map(alert => ({ kind: "alert" as const, alert })),
+  ];
+  const rank = (item: AttentionItem) => (item.kind === "node" ? item.group.severity : item.alert.severity) === "critical" ? 0 : 1;
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((left, right) => rank(left.item) - rank(right.item)
+      || (left.item.kind === "node" && right.item.kind === "node" ? left.item.group.daysRemaining - right.item.group.daysRemaining : 0)
+      || left.index - right.index)
+    .map(entry => entry.item);
+}
+
+/** One line of 「计划与回款」: a milestone with its payment term, node and finance invoice, or a node with no milestone. */
+export interface PlanRow {
+  key: string;
+  sequence: number | null;
+  name: string;
+  start: string | null;
+  end: string | null;
+  milestone: Milestone | null;
+  payment: PaymentNode | null;
+  term: PaymentTerm | null;
+  milestoneEvent: TodoEvent | null;
+  paymentEvent: TodoEvent | null;
+  done: boolean;
+  label: string;
+  urgency: string;
+}
+
+export function planRows(project: ProjectDetail): { open: PlanRow[]; done: PlanRow[]; unlinkedTerms: PaymentTerm[] } {
+  const events = new Map(project.todo_events.map(event => [`${event.event_type}:${event.event_id}`, event]));
+  const rows: PlanRow[] = [];
+  const milestones = [...project.milestones].sort((left, right) => (left.sequence_no ?? 1e9) - (right.sequence_no ?? 1e9) || left.planned_end.localeCompare(right.planned_end));
+  for (const milestone of milestones) {
+    const payment = milestone.payment_node_id ? project.payment_nodes.find(item => item.payment_node_id === milestone.payment_node_id) ?? null : null;
+    const milestoneEvent = events.get(`milestone:${milestone.milestone_id}`) ?? null;
+    const paymentEvent = payment ? events.get(`payment:${payment.payment_node_id}`) ?? null : null;
+    rows.push(planRow(`m:${milestone.milestone_id}`, milestone.sequence_no, milestone.name, milestone.planned_start, milestone.planned_end,
+      milestone, payment, termFor(project, milestone, payment), milestoneEvent, paymentEvent));
+  }
+  const linkedNodes = new Set(project.milestones.map(item => item.payment_node_id).filter(Boolean));
+  for (const payment of project.payment_nodes) {
+    if (linkedNodes.has(payment.payment_node_id)) continue;
+    rows.push(planRow(`p:${payment.payment_node_id}`, null, payment.name, null, payment.planned_date, null, payment,
+      termFor(project, null, payment), null, events.get(`payment:${payment.payment_node_id}`) ?? null));
+  }
+  const unlinkedTerms = project.payment_terms.filter(term => !term.linked_milestone_id && !term.payment_node_id);
+  return { open: rows.filter(row => !row.done), done: rows.filter(row => row.done), unlinkedTerms };
+}
+
+function planRow(key: string, sequence: number | null, name: string, start: string | null, end: string | null, milestone: Milestone | null,
+  payment: PaymentNode | null, term: PaymentTerm | null, milestoneEvent: TodoEvent | null, paymentEvent: TodoEvent | null): PlanRow {
+  const milestoneDone = !milestone || milestone.status === "completed";
+  const paymentDone = !payment || payment.status === "paid";
+  const pending = [milestoneEvent, paymentEvent].filter((event): event is TodoEvent => event != null && !event.completed)
+    .sort((left, right) => left.days_remaining - right.days_remaining);
+  const lead = pending[0];
+  return {
+    key, sequence, name, start, end, milestone, payment, term, milestoneEvent, paymentEvent,
+    done: milestoneDone && paymentDone,
+    label: lead?.label ?? milestone?.deadline.label ?? (paymentDone ? "已到账" : ""),
+    urgency: lead?.urgency ?? (milestoneDone && paymentDone ? "completed" : milestone?.deadline.urgency ?? "upcoming"),
+  };
+}
+
+/** 回款约定合计: received from the nodes, outstanding split by whether its to-do is overdue. */
+export function planTotals(project: ProjectDetail) {
+  const ratios = project.payment_terms.map(term => term.payment_ratio).filter((value): value is string => value != null && value !== "");
+  const received = project.payment_nodes.reduce((sum, node) => sum + Number(node.actual_amount || 0), 0);
+  let overdue = 0;
+  let upcoming = 0;
+  for (const event of project.todo_events) {
+    if (event.completed || event.event_type !== "payment") continue;
+    if (event.urgency === "overdue") overdue += Number(event.amount || 0);
+    else upcoming += Number(event.amount || 0);
+  }
+  return {
+    termCount: project.payment_terms.length,
+    ratioSum: ratios.length ? ratios.reduce((sum, value) => sum + Number(value), 0) : null,
+    received, overdue, upcoming,
+  };
+}
+
+/** Months oldest first, with the month in which the cumulative effort passed the budget. */
+export function effortMonths(project: ProjectDetail) {
+  const months = [...project.monthly_time_entries].sort((left, right) => left.month.localeCompare(right.month));
+  const budget = Number(project.planned_person_days ?? 0);
+  let cumulative = 0;
+  let budgetSpentIn: string | null = null;
+  for (const month of months) {
+    cumulative += Number(month.reported_person_days || 0);
+    if (budget > 0 && budgetSpentIn == null && cumulative > budget) budgetSpentIn = month.month;
+  }
+  return { months, budgetSpentIn };
+}
+
+/** Share of the planned period that has passed, or null without both dates. */
+export function timeProgress(start: string | null | undefined, end: string | null | undefined, today = new Date().toLocaleDateString("sv-SE")): number | null {
+  if (!start || !end) return null;
+  const from = Date.parse(start);
+  const to = Date.parse(end);
+  const now = Date.parse(today);
+  if (!(to > from)) return null;
+  return Math.max(0, Math.min(100, ((now - from) / (to - from)) * 100));
+}

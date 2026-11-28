@@ -84,6 +84,6 @@ export function CrmReceiptNote({ check, difference, crmReceived, money }: {
   const figures = confirmed != null ? `系统确认到账 ${money(confirmed)}，CRM 已回款 ${money(crmReceived ?? null)}，相差 ${money(gap)}。` : "";
   return <p className="crm-receipt-note" role="note">
     <strong>{check === "crm_behind" ? "CRM 尚未更新" : "系统未确认到账"}</strong>
-    {figures}{check === "crm_behind" ? "CRM 由人工线下维护、更新滞后，经营收入以 CRM 为准；请提醒 CRM 补录。" : "CRM 已记录的回款在系统中还没有确认，请核对后在待办中确认到账。"}
+    {figures}{check === "crm_behind" ? "CRM 由人工线下维护、更新滞后，经营收入以 CRM 为准；请提醒 CRM 补录。" : "CRM 已记录的回款在系统中还没有确认，请核对后在「计划与回款」中确认到账。"}
   </p>;
 }
