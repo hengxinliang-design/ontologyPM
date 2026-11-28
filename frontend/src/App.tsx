@@ -22,6 +22,7 @@ import { ROLE_OPTIONS, defaultMenus, menuAllowed, projectManagerHint, roleOption
 import { InvestmentAnalysisPage } from "./investment/InvestmentAnalysis";
 import { DepartmentOperationsPage } from "./department/DepartmentOperations";
 import { ResourceOperations } from "./resource/ResourceOperations";
+import { CrmPage } from "./crm/CrmPage";
 import { fetchResourceHealth } from "./department/api";
 import type { ResourceHealthResponse } from "./department/types";
 import "react-day-picker/style.css";
@@ -44,7 +45,6 @@ import {
   fetchResourceOperations,
   fetchProject,
   fetchProjectHealth,
-  fetchRecords,
   fetchSyncStatus,
   fetchWorktimeBaseline,
   importTimeEntriesXlsx,
@@ -77,7 +77,6 @@ import type {
   PmAssistantResponse,
   ProjectReview,
   ChinaHolidayCalendarDay,
-  CrmRecord,
   CrmImportLogsResponse,
   EmployeeWorktimeResponse,
   EmployeeWorktimeRow,
@@ -89,7 +88,6 @@ import type {
   ProjectHealthRow,
   ProjectSummary,
   ResourceOperationsResponse,
-  RecordsResponse,
   SyncStatus,
   UserRole,
   TimeEntry,
@@ -123,7 +121,6 @@ export function App() {
   const [resourceHealth, setResourceHealth] = useState<ResourceHealthResponse | null>(null);
   const [loadForecast, setLoadForecast] = useState<LoadForecastResult | null>(null);
   const [worktimeBaseline, setWorktimeBaseline] = useState<WorktimeBaseline | null>(null);
-  const [records, setRecords] = useState<RecordsResponse | null>(null);
   const [sync, setSync] = useState<SyncStatus | null>(null);
   const [crmImportLogs, setCrmImportLogs] = useState<CrmImportLogsResponse | null>(null);
   const [crmImportLogPage, setCrmImportLogPage] = useState(1);
@@ -157,11 +154,7 @@ export function App() {
   const [resourceEndMonth, setResourceEndMonth] = useState("");
   const [resourceEmployeeInput, setResourceEmployeeInput] = useState("");
   const [resourceEmployeeName, setResourceEmployeeName] = useState("");
-  const [dataType, setDataType] = useState("");
-  const [status, setStatus] = useState("");
-  const [salesStage, setSalesStage] = useState("");
   const [page, setPage] = useState(1);
-  const [recordCursors, setRecordCursors] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -257,7 +250,7 @@ export function App() {
         // D49: the next-month forecast; its model state is shown even when no output is enabled.
         keep(setLoadForecast)(await executeFunction("employeeLoadForecast", {}).then(r => r as LoadForecastResult).catch(() => null));
       } else if (view === "crm") {
-        keep(setRecords)(await fetchRecords({ dataType, query, status, salesStage, page, pageSize: PAGE_SIZE, cursor: page > 1 ? recordCursors[page - 2] : undefined }));
+        // v1.54: CrmPage loads every record once and filters on the page.
       } else if (view === "sync") {
         keep(setCrmImportLogs)(await fetchCrmImportLogs({ page: crmImportLogPage, pageSize: IMPORT_LOG_PAGE_SIZE }));
       }
@@ -272,14 +265,10 @@ export function App() {
     } finally {
       if (current()) setLoading(false);
     }
-  }, [authUser, canAccess, view, query, contractType, riskLevel, maintenanceFilter, paymentFollowUp, quickFilter, projectSort, projectListView, masterCategory, dataType, status, page, healthMode, healthMonth, healthStartMonth, healthEndMonth, worktimePeriod, worktimeMonth, worktimeYear, resourceMonth, resourcePeriodMode, resourceStartMonth, resourceEndMonth, resourceEmployeeName, crmImportLogPage, lifecycleStatus, projectCategory, salesStage, recordCursors]);
+  }, [authUser, canAccess, view, query, contractType, riskLevel, maintenanceFilter, paymentFollowUp, quickFilter, projectSort, projectListView, masterCategory, page, healthMode, healthMonth, healthStartMonth, healthEndMonth, worktimePeriod, worktimeMonth, worktimeYear, resourceMonth, resourcePeriodMode, resourceStartMonth, resourceEndMonth, resourceEmployeeName, crmImportLogPage, lifecycleStatus, projectCategory]);
 
   useEffect(() => { void load(); }, [load]);
 
-  useEffect(() => {
-    setPage(1);
-    setRecordCursors([]);
-  }, [dataType, status, salesStage, query]);
 
   async function loadMoreHealth() {
     const cursor = health?.meta.next_cursor;
@@ -297,13 +286,6 @@ export function App() {
       const next = await fetchResourceOperations({ month: resourcePeriodMode === "month" ? resourceMonth : undefined, startMonth: resourcePeriodMode === "range" ? resourceStartMonth : undefined, endMonth: resourcePeriodMode === "range" ? resourceEndMonth : undefined, employeeName: resourceEmployeeName || undefined, cursor, pageSize: ANALYTICS_PAGE_SIZE });
       setResourceOperations(current => current ? { ...next, data: [...current.data, ...next.data] } : next);
     } catch (err) { setError(err instanceof Error ? err.message : "加载更多人员失败"); }
-  }
-
-  function nextRecordsPage() {
-    const cursor = records?.meta.next_cursor;
-    if (!cursor) return;
-    setRecordCursors(current => [...current.slice(0, page - 1), cursor]);
-    setPage(current => current + 1);
   }
 
   useEffect(() => {
@@ -349,21 +331,16 @@ export function App() {
     { label: "合同 / 订单源记录", value: sync?.source_stats.contract_order ?? "—", tone: "" },
     { label: "销售机会源记录", value: sync?.source_stats.sales_opportunity ?? "—", tone: "" },
     { label: "转项目已合并", value: sync?.validation.merged_opportunities ?? "—", tone: "" }
-  ] : view === "home" || view === "settings" || view === "ontology" || view === "investment" || view === "department" || view === "assistant" ? [] : [
-    { label: "有效记录", value: records?.meta.total_records ?? "—", tone: "" },
-    { label: "合同 / 订单", value: sync?.source_stats.contract_order ?? "—", tone: "" },
-    { label: "销售机会", value: sync?.source_stats.sales_opportunity ?? "—", tone: "" },
-    { label: "转项目商机", value: sync?.validation.merged_opportunities ?? "—", tone: "" }
-  ], [view, health, employeeWorktime, resourceOperations, records, sync]);
+  ] : [], [view, employeeWorktime, sync]);
 
   function switchView(next: View) {
     if (next !== "assistant") setAssistantDraft(undefined);
-    setView(next); setQuery(""); setQueryInput(""); setPage(1); setRecordCursors([]); setSelected(null);
+    setView(next); setQuery(""); setQueryInput(""); setPage(1); setSelected(null);
     if (next === "sync") setCrmImportLogPage(1);
   }
 
   function submitSearch(event: FormEvent) {
-    event.preventDefault(); setPage(1); setRecordCursors([]); setQuery(queryInput.trim());
+    event.preventDefault(); setPage(1); setQuery(queryInput.trim());
   }
 
   async function openProject(projectNumber: string) {
@@ -486,7 +463,7 @@ export function App() {
         ) : view === "ontology" ? (
           <OntologyExplorer />
         ) : view === "assistant" ? (
-          <AssistantPage key={assistantDraft ?? ""} conversationId={assistantConversation} onSelect={setAssistantConversation} revision={assistantRevision} onChanged={assistantChanged} initialDraft={assistantDraft} />
+          <AssistantPage key={assistantDraft ?? ""} conversationId={assistantConversation} onSelect={setAssistantConversation} revision={assistantRevision} onChanged={assistantChanged} initialDraft={assistantDraft} onOpenProject={code => void openProject(code)} />
         ) : view === "department" ? (
           <DepartmentOperationsPage canEditPlan={canAccess("department")} openView={next => { if (canAccess(next)) switchView(next); }} />
         ) : view === "investment" ? (
@@ -495,14 +472,7 @@ export function App() {
             canEditOutcome={canAccess("projects") || canAccess("investment")}
           />
         ) : (
-          <CrmRecords
-            records={records} loading={loading} queryInput={queryInput}
-            setQueryInput={setQueryInput} submitSearch={submitSearch}
-            dataType={dataType} setDataType={setDataType} status={status}
-            setStatus={setStatus} salesStage={salesStage} setSalesStage={setSalesStage} page={page}
-            previousPage={() => setPage(value => Math.max(1, value - 1))}
-            nextPage={nextRecordsPage}
-          />
+          <CrmPage openProject={projectNumber => void openProject(projectNumber)} />
         )}
       </main>
       {selected && <ProjectDrawer
@@ -515,7 +485,7 @@ export function App() {
         }}
       />}
       {canAccess("projects") && view !== "assistant" && <AssistantLauncher conversationId={assistantConversation} onSelect={setAssistantConversation}
-        onChanged={assistantChanged} onOpenPage={() => switchView("assistant")} />}
+        onChanged={assistantChanged} onOpenPage={() => switchView("assistant")} onOpenProject={code => void openProject(code)} />}
     </div>
   );
 }
@@ -1844,12 +1814,7 @@ function ImportCard(props: { dataType: "contract_order" | "sales_opportunity"; i
   </article>;
 }
 
-function CrmRecords(props: { records: RecordsResponse | null; loading: boolean; queryInput: string; setQueryInput: (value: string) => void; submitSearch: (event: FormEvent) => void; dataType: string; setDataType: (value: string) => void; status: string; setStatus: (value: string) => void; salesStage: string; setSalesStage: (value: string) => void; page: number; previousPage: () => void; nextPage: () => void; }) {
-  return <section className="panel"><div className="panel-head"><div><h2>CRM 数据记录</h2><p>展示全部成功解析并入库的合同与销售机会；项目主数据库另按项目编号汇总</p></div><Search value={props.queryInput} setValue={props.setQueryInput} submit={props.submitSearch} /></div><div className="filters"><select value={props.dataType} onChange={e => props.setDataType(e.target.value)}><option value="">全部数据类型</option><option value="contract_order">合同 / 订单</option><option value="sales_opportunity">销售机会</option></select><select value={props.status} onChange={e => props.setStatus(e.target.value)}><option value="">全部状态</option><option value="已完成">合同已完成</option><option value="未完成">合同未完成</option><option value="成功">商机成功</option><option value="跟踪">商机跟踪</option></select><input className="crm-stage-filter" value={props.salesStage} onChange={e => props.setSalesStage(e.target.value)} placeholder="按销售阶段筛选" aria-label="按销售阶段筛选" /><span className="result-count">共 {props.records?.meta.total_records ?? 0} 条成功入库记录</span></div><div className="table-wrap"><table><thead><tr><th>类型</th><th>项目编号</th><th>主题</th><th>签约 / 预计签单</th><th>客户 / 分类</th><th>所有者</th><th>总金额</th><th>回款金额</th><th>开票金额</th><th>可能性</th><th>阶段</th><th>状态</th><th>源更新时间</th></tr></thead><tbody>{props.loading ? <LoadingRows colSpan={13} /> : props.records?.data.map(record => <RecordRow key={record.record_id} record={record} />)}</tbody></table></div><div className="pagination"><button disabled={props.page <= 1} onClick={props.previousPage}>上一页</button><span>第 {props.page} 页 · 共 {props.records?.meta.total_records ?? 0} 条</span><button disabled={!props.records?.meta.next_cursor} onClick={props.nextPage}>下一页</button></div></section>;
-}
-
 function Search({ value, setValue, submit, placeholder = "搜索主题、客户或项目编号" }: { value: string; setValue: (value: string) => void; submit: (event: FormEvent) => void; placeholder?: string }) { return <form className="search" onSubmit={submit}><input value={value} onChange={e => setValue(e.target.value)} placeholder={placeholder} /><button type="submit">搜索</button></form>; }
-function RecordRow({ record }: { record: CrmRecord }) { return <tr><td><span className={`type-pill ${record.data_type}`}>{record.data_type === "contract_order" ? "合同/订单" : "销售机会"}</span></td><td><strong className="project-code">{record.project_number ?? "—"}</strong></td><td><div className="subject">{record.subject}</div></td><td><div>{record.signed_at ?? "—"}</div>{record.data_type === "sales_opportunity" && <small>预计签单日期</small>}</td><td><div>{record.customer ?? "—"}</div><small>{record.category ?? ""}</small></td><td>{record.owner}</td><td className="money">{record.total_amount?.display ?? "—"}</td><td className="money">{record.received_amount?.display ?? "—"}</td><td className="money">{record.invoiced_amount?.display ?? "—"}</td><td>{record.probability == null ? "—" : `${record.probability}%`}</td><td>{record.sales_stage ? <span className="stage-pill">{record.sales_stage}</span> : "—"}</td><td><span className={`state ${record.status === "成功" || record.status === "已完成" ? "success" : record.status === "未完成" ? "unfinished" : "tracking"}`}>{record.status ?? "—"}</span></td><td>{record.source_updated_at ?? "—"}</td></tr>; }
 function LoadingRows({ colSpan = 10 }: { colSpan?: number }) { return <>{Array.from({ length: 5 }, (_, index) => <tr className="skeleton" key={index}><td colSpan={colSpan}><span /></td></tr>)}</>; }
 // Amounts show two decimals, as they are stored (user 2026-11-20: 回款约定 showed ¥701,969 for 701,969.10).
 function money(value?: string | null) { if (value == null) return "—"; return new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value)); }

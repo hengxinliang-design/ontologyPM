@@ -31,14 +31,38 @@ describe("an answer in the thread", () => {
     expect(html).toMatch(/>提交审批</);
     expect(text(html)).toContain("建议动作（未执行）");
     expect(text(html)).toContain("编辑里程碑");
-    expect(html).toMatch(/<details class="assistant-basis"><summary>依据 2 项<\/summary>/);
+    // v1.55: sources are short labels under the answer instead of a folded list.
+    expect(text(html)).toContain("依据 项目预算消耗 项目（对象）");
   });
 
   it("shows the welcome with starter questions when empty, and the pending line while sending", () => {
-    expect(text(renderToStaticMarkup(<ui.AssistantThread thread={thread([])} />))).toContain("可以问我什么？");
+    const welcome = text(renderToStaticMarkup(<ui.AssistantThread thread={thread([])} />));
+    expect(welcome).toContain("想了解什么？");
+    expect(welcome).toContain("哪些项目的应收账款已经逾期？");
+    expect(welcome).not.toContain("待回款");
     const sending = renderToStaticMarkup(<ui.AssistantThread thread={thread([{ role: "user", content: "问" }], { sending: true })} />);
     expect(text(sending)).toContain("正在查询系统本体并整理回答");
     expect(sending).toMatch(/<button[^>]*disabled=""[^>]*>回答中<\/button>/);
+  });
+});
+
+describe("how an answer is laid out (v1.55)", () => {
+  it("boxes the conclusion, links the projects it names, and shows a cut-short answer as unfinished", () => {
+    const messages: AssistantMessage[] = [
+      { role: "user", content: "XHC 的项目怎么样？" },
+      { role: "assistant", content: "## 结论\n\nXHC101 整体健康。\n\n## 依据\n\n- projectList", sources: ["函数 项目台账（projectList）"] },
+      { role: "user", content: "当前存在风险的项目哪些？" },
+      { role: "assistant", content: "（查询步骤较多，以上是已取得资料的结论；请缩小问题范围后再问。）", sources: ["函数 项目台账（projectList）"] },
+    ];
+    const html = text(renderToStaticMarkup(<ui.AssistantThread thread={thread(messages)} onOpenProject={() => undefined} />));
+    expect(html).toContain("结论 XHC101 整体健康");
+    expect(html).toContain("模型写的依据说明");
+    expect(html).toContain("打开 XHC101");
+    expect(html).toContain("查了 1 个本体函数后停止");
+    expect(html).toContain("这次没有查完");
+    expect(html).toContain("只取得了项目台账");
+    expect(html).toContain("XHC101 有哪些风险？");
+    expect(html).toContain("按原问题再试一次");
   });
 });
 

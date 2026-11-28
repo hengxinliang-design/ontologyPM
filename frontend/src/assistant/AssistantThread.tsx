@@ -4,8 +4,10 @@ import { Markdown } from "../AssistantMarkdown";
 import { ProposalDraftCard } from "../aiWriteback/AiWriteback";
 import { askAssistant, getConversation } from "./api";
 import type { AssistantMessage } from "./types";
+import { STARTER_GROUPS, functionCount, isIncomplete, narrowerQuestions, projectCodes, questionBefore, sourceLabel, splitAnswer } from "./answer";
 
-export const STARTER_QUESTIONS = ["哪些项目需要优先关注？", "目前有哪些待回款项目？", "工时超预算的项目有哪些？"];
+/** Kept for the floating panel and older callers: the first question of each starter group. */
+export const STARTER_QUESTIONS = STARTER_GROUPS.map(group => group.questions[0]);
 const FALLBACK_ERROR = "PM Assistant 暂时无法回答，请稍后重试。";
 
 /**
@@ -88,8 +90,13 @@ export function useAssistantThread(conversationId: string | null, onSaved: (conv
   return { messages, loading, sending, error, send };
 }
 
+function clock(iso?: string): string {
+  if (!iso) return "";
+  const time = new Date(iso);
+  return Number.isNaN(time.getTime()) ? "" : time.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
 function AnswerBasis({ message }: { message: AssistantMessage }) {
-  const sources = message.sources ?? [];
   // 8.6.0: drafted AI suggestions (submitAiProposal) get their own card with 「提交审批」; other actions stay suggestions.
   const drafts = (message.suggestions ?? []).filter(item => item.actionType === "submitAiProposal");
   const suggestions = (message.suggestions ?? []).filter(item => item.actionType !== "submitAiProposal");
@@ -106,16 +113,34 @@ function AnswerBasis({ message }: { message: AssistantMessage }) {
       </article>)}
       <small>请在业务页面执行；执行时系统会按当时的数据再次校验。</small>
     </div>}
-    {sources.length > 0 && <details className="assistant-basis">
-      <summary>依据 {sources.length} 项</summary>
-      <div>{sources.map(source => <small key={source}>{source}</small>)}</div>
-    </details>}
   </>;
 }
 
-export function AssistantThread({ thread, compact = false, initialDraft }: {
+/** v1.55: the conclusion in a box, the body, the model's own 依据 folded; then the projects it names, its sources and copy. */
+function AnswerView({ message, onOpenProject }: { message: AssistantMessage; onOpenProject?: (code: string) => void }) {
+  const parts = splitAnswer(message.content);
+  const sources = message.sources ?? [];
+  const codes = onOpenProject ? projectCodes(message.content) : [];
+  const [copied, setCopied] = useState(false);
+  const copy = () => { void navigator.clipboard?.writeText(message.content).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }); };
+  return <>
+    {parts.conclusion && <section className="assistant-conclusion" aria-label="结论"><span>结论</span><Markdown text={parts.conclusion} /></section>}
+    {parts.body && <Markdown text={parts.body} />}
+    {parts.basis && <details className="assistant-more"><summary>模型写的依据说明</summary><Markdown text={parts.basis} /></details>}
+    <AnswerBasis message={message} />
+    <footer className="assistant-answer-foot">
+      {codes.length > 0 && <div className="assistant-chips"><span>提到的项目</span>{codes.map(code => <button key={code} type="button" className="assistant-chip" onClick={() => onOpenProject?.(code)}>打开 {code}</button>)}</div>}
+      {sources.length > 0 && <div className="assistant-chips"><span>依据</span>{sources.map(source => <small key={source} className="assistant-source" title={source}>{sourceLabel(source)}</small>)}</div>}
+      <div className="assistant-answer-meta"><span>{message.model ? `模型 ${message.model}` : ""}</span><button type="button" className="assistant-copy" onClick={copy}>{copied ? "已复制" : "复制回答"}</button></div>
+    </footer>
+  </>;
+}
+
+export function AssistantThread({ thread, compact = false, initialDraft, onOpenProject }: {
   thread: ReturnType<typeof useAssistantThread>;
   compact?: boolean;
+  /** Opens a project named in an answer (the page and the panel pass the app's project drawer). */
+  onOpenProject?: (code: string) => void;
   /** A question typed elsewhere (the home page): put in the box, not sent, so the user decides to ask (D73). */
   initialDraft?: string;
 }) {
@@ -158,6 +183,12 @@ export function AssistantThread({ thread, compact = false, initialDraft }: {
     input.current?.focus();
   }
 
+  // Starter and narrower questions fill the box; the user decides to send (saves model calls).
+  function fill(question: string) {
+    setDraft(question);
+    input.current?.focus();
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     void ask(draft);
@@ -174,17 +205,32 @@ export function AssistantThread({ thread, compact = false, initialDraft }: {
     <div className="assistant-messages" ref={scroller} aria-live="polite">
       {loading && <p className="assistant-note">正在打开对话…</p>}
       {!loading && !messages.length && <div className="assistant-welcome">
-        <strong>可以问我什么？</strong>
-        <p>我会调用系统的本体函数和对象查询，按「结论、数据、依据」回答；资料不足时说明缺少什么。需要改数据时只给出经系统预检的建议，不会直接修改。</p>
-        <div className="assistant-starters">{STARTER_QUESTIONS.map(question => <button key={question} type="button" disabled={sending} onClick={() => void ask(question)}>{question}</button>)}</div>
+        <strong>想了解什么？</strong>
+        <p>我会按你的权限查询系统里的项目、回款、工时和部门数据，按「结论、数据、依据」回答。需要改数据时只给出经系统预检的建议，不会直接修改。问得越具体回答越快、越完整：带上项目编号、客户、人名或月份。</p>
+        <div className="assistant-starter-groups">{STARTER_GROUPS.map(group => <section key={group.title}>
+          <h3>{group.title}</h3>
+          {group.questions.map(question => <button key={question} type="button" disabled={sending} onClick={() => fill(question)}>{question}</button>)}
+        </section>)}</div>
+        <small>点问题会放进输入框，确认后再发送。</small>
       </div>}
-      {messages.map((message, index) => <article key={message.message_id ?? `${message.role}-${index}`} className={`assistant-message ${message.role}`}>
-        {message.role === "assistant" ? <>
-          <span className="assistant-author">PM Assistant</span>
-          <Markdown text={message.content} />
-          <AnswerBasis message={message} />
-        </> : <p>{message.content}</p>}
-      </article>)}
+      {messages.map((message, index) => {
+        if (message.role === "user") return <article key={message.message_id ?? `user-${index}`} className="assistant-message user"><p>{message.content}</p></article>;
+        const cut = isIncomplete(message);
+        const sources = message.sources ?? [];
+        const count = functionCount(sources);
+        const time = clock(message.created_at);
+        const question = questionBefore(messages, index);
+        return <article key={message.message_id ?? `assistant-${index}`} className={`assistant-message assistant ${cut ? "incomplete" : ""}`}>
+          <span className="assistant-author">PM Assistant{time ? ` · ${time}` : ""}{count ? ` · ${cut ? `查了 ${count} 个本体函数后停止` : `查了 ${count} 个本体函数`}` : ""}</span>
+          {cut ? <div className="assistant-cut">
+            <b>这次没有查完</b>
+            <p>问题需要的查询步数超过了一次回答的上限{sources.length ? `，只取得了${sources.map(sourceLabel).join("、")}` : ""}。可以缩小范围再问：</p>
+            <div className="assistant-chips">{narrowerQuestions(messages, index).map(item => <button key={item} type="button" className="assistant-chip" disabled={sending} onClick={() => fill(item)}>{item}</button>)}</div>
+            {question && <div className="assistant-cut-actions"><button type="button" className="button secondary" disabled={sending} onClick={() => void ask(question)}>按原问题再试一次</button>
+              <small>风险项目的完整清单也可以直接看「项目管理」的「需处理」。</small></div>}
+          </div> : <AnswerView message={message} onOpenProject={onOpenProject} />}
+        </article>;
+      })}
       {sending && <article className="assistant-message assistant pending"><span className="assistant-author">PM Assistant</span><p>正在查询系统本体并整理回答…</p></article>}
     </div>
     {error && <p className="assistant-error" role="alert">{error}</p>}
