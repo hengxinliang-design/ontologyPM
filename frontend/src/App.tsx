@@ -4,7 +4,7 @@ import { CalendarDatePicker } from "./components/CalendarDatePicker";
 import { MonthPicker } from "./components/MonthPicker";
 import { paymentProgress } from "./paymentProgress";
 import { executeFunction } from "./ontology/api";
-import { forecastCell, forecastEnabled, forecastOutputLines, forecastStatusLine, type LoadForecastResult } from "./loadForecast";
+import type { LoadForecastResult } from "./loadForecast";
 import { DayPicker } from "react-day-picker";
 import { Markdown } from "./AssistantMarkdown";
 import { AssistantLauncher } from "./assistant/AssistantLauncher";
@@ -21,9 +21,9 @@ import { milestonePayload, showsLegacyPaymentNote } from "./milestoneForm";
 import { ROLE_OPTIONS, defaultMenus, menuAllowed, projectManagerHint, roleOption } from "./roles";
 import { InvestmentAnalysisPage } from "./investment/InvestmentAnalysis";
 import { DepartmentOperationsPage } from "./department/DepartmentOperations";
+import { ResourceOperations } from "./resource/ResourceOperations";
 import { fetchResourceHealth } from "./department/api";
-import { HEALTH_STATUS_LABEL, HEALTH_STATUS_TONE } from "./department/types";
-import type { ResourceHealthResponse, ResourceHealthRow, ResourceHealthStatus } from "./department/types";
+import type { ResourceHealthResponse } from "./department/types";
 import "react-day-picker/style.css";
 import {
   confirmMilestone,
@@ -343,10 +343,7 @@ export function App() {
     { label: "需要关注", value: employeeWorktime?.summary.attention_count ?? "—", tone: "warn" },
     { label: "严重不足", value: employeeWorktime?.summary.critical_count ?? "—", tone: "bad" }
   ] : view === "resource" ? [
-    { label: "纳入监控人员", value: resourceOperations?.summary.total_employees ?? "—", tone: "" },
-    { label: resourcePeriodMode === "range" ? "可调剂人员（按期末月）" : "可调剂人员", value: resourceOperations?.summary.available_count ?? "—", tone: "good" },
-    { label: resourcePeriodMode === "range" ? "负荷较高（按期末月）" : "负荷较高", value: resourceOperations?.summary.high_load_count ?? "—", tone: "warn" },
-    { label: resourcePeriodMode === "range" ? "可调剂人天（按期末月）" : "可调剂人天", value: resourceOperations?.summary.available_person_days ?? "—", tone: "" }
+    // v1.53: the page opens with its own 本月产能 section, so it has no summary cards.
   ] : view === "sync" ? [
     { label: "导入状态", value: statusLabel(sync?.status), tone: sync?.status === "succeeded" ? "green" : "amber" },
     { label: "合同 / 订单源记录", value: sync?.source_stats.contract_order ?? "—", tone: "" },
@@ -1142,129 +1139,6 @@ function RedactionNote({ markings }: { markings: string[] }) {
   return <span className="redaction-note" title="数据来自本体语义层，按安全标记脱敏">🔒 当前账号没有{markings.map(m => MARKING_LABEL[m] ?? m).join("、")}权限，相关数值已隐藏</span>;
 }
 
-const HEALTH_FILTER_ORDER: ResourceHealthStatus[] = ["overloaded", "fatigue", "fragmented", "idle", "first_month", "healthy"];
-
-function ResourceOperations({ data, health, forecast, loading, month, setMonth, periodMode, setPeriodMode, startMonth, setStartMonth, endMonth, setEndMonth, employeeInput, setEmployeeInput, submitEmployeeSearch, clearEmployeeSearch, openProject, loadMore }: {
-  data: ResourceOperationsResponse | null;
-  health: ResourceHealthResponse | null;
-  forecast: LoadForecastResult | null;
-  loading: boolean;
-  month: string;
-  setMonth: (value: string) => void;
-  periodMode: "month" | "range";
-  setPeriodMode: (value: "month" | "range") => void;
-  startMonth: string;
-  setStartMonth: (value: string) => void;
-  endMonth: string;
-  setEndMonth: (value: string) => void;
-  employeeInput: string;
-  setEmployeeInput: (value: string) => void;
-  submitEmployeeSearch: (event: FormEvent) => void;
-  clearEmployeeSearch: () => void;
-  openProject: (projectNumber: string) => void;
-  loadMore: () => Promise<void>;
-}) {
-  const [healthFilter, setHealthFilter] = useState<ResourceHealthStatus | null>(null);
-  const healthByEmployee = useMemo(() => new Map<string, ResourceHealthRow>((health?.data ?? []).map(row => [row.employee_id ?? row.employee_name, row])), [health]);
-  const healthOf = (row: { employee_id: string | null; employee_name: string }) => healthByEmployee.get(row.employee_id ?? row.employee_name) ?? healthByEmployee.get(row.employee_name);
-  const rows = (data?.data ?? []).filter(row => !healthFilter || healthOf(row)?.statuses.includes(healthFilter));
-  useEffect(() => { setHealthFilter(null); }, [health]);
-  // D48/D49: the forecast column appears only when the monthly backtest switched an output on.
-  const showForecast = forecastEnabled(forecast);
-  const forecastByEmployee = useMemo(() => new Map((forecast?.data ?? []).map(row => [row.employee_id ?? row.employee_name, row])), [forecast]);
-  const columns = showForecast ? 8 : 7;
-  // One toolbar, one status line, the rules folded: the page title already names the page, so the panel has no
-  // second title, and the method notes sit behind 「计算口径」 (2026-11-06).
-  const calendarNotes = [
-    data?.meta.holiday_excluded_days ? `已扣除公休 ${data.meta.holiday_excluded_days} 天` : "",
-    data?.meta.makeup_workdays ? `含补班 ${data.meta.makeup_workdays} 天` : "",
-    data && !data.meta.calendar_available ? "节假日订阅暂不可用，按周末排除" : "",
-  ].filter(Boolean).join("，");
-  return <section className="panel resource-operations-panel">
-    <div className="filters health-filters resource-operation-filters">
-      <div className="resource-filter-group">
-        <span className="resource-filter-label">统计周期</span>
-        <select value={periodMode} aria-label="选择统计周期" onChange={event => {
-          const nextMode = event.target.value as "month" | "range";
-          setPeriodMode(nextMode);
-          if (nextMode === "range" && !startMonth && !endMonth) {
-            setStartMonth(month);
-            setEndMonth(month);
-          }
-        }}><option value="month">按单月</option><option value="range">按时间范围</option></select>
-      </div>
-      <div className="resource-filter-group resource-period-group">
-        <span className="resource-filter-label">{periodMode === "month" ? "统计月份" : "统计范围"}</span>
-        {periodMode === "month" ? <MonthPicker value={month} onChange={setMonth} label="选择资源运营监控月份" /> : <div className="resource-month-range"><MonthPicker value={startMonth} onChange={setStartMonth} label="选择资源投入开始月份" /><span>至</span><MonthPicker value={endMonth} onChange={setEndMonth} label="选择资源投入结束月份" /></div>}
-      </div>
-      <form className="resource-employee-search" onSubmit={submitEmployeeSearch}>
-        <label htmlFor="resource-employee-search">人员检索</label>
-        <div className="resource-search-input">
-          <input id="resource-employee-search" value={employeeInput} onChange={event => setEmployeeInput(event.target.value)} placeholder="输入姓名进行筛选" />
-          <button className="resource-search-submit" type="submit">查询</button>
-        </div>
-        {data?.meta.employee_name && <button className="resource-search-clear" type="button" onClick={clearEmployeeSearch}>清除</button>}
-      </form>
-    </div>
-    <div className="resource-status-bar">
-      {periodMode === "month" ? health && <div className="resource-health-filter" role="group" aria-label="按健康状态筛选">
-        <span className="resource-filter-label">资源健康</span>
-        <button type="button" className={healthFilter ? "" : "active"} onClick={() => setHealthFilter(null)}>全部</button>
-        {HEALTH_FILTER_ORDER.map(status => <button type="button" key={status} className={healthFilter === status ? "active" : ""} disabled={!health.summary[status]} onClick={() => setHealthFilter(healthFilter === status ? null : status)}>
-          <i className={`health-tag ${HEALTH_STATUS_TONE[status]}`}>{HEALTH_STATUS_LABEL[status]}</i>{health.summary[status] ?? 0}
-        </button>)}
-      </div> : <p className="resource-range-hint">跨月查询：调剂建议按 {data?.meta.end_month ?? "期末月"} 判定，利用率只算有工时的月份</p>}
-      <span className="resource-period-meta" title={`${data?.meta.start_date ?? ""} 至 ${data?.meta.end_date ?? ""}`}>{data?.meta.working_days ?? "—"} 个工作日 · 基线 {hoursToDays(data?.meta.baseline_hours)} 人天{data?.meta.employee_name ? ` · 人员：${data.meta.employee_name}` : ""}</span>
-      <details className="resource-method">
-        <summary>计算口径</summary>
-        <ul>
-          <li>统计范围：{data?.meta.start_date ?? "—"} 至 {data?.meta.end_date ?? "—"}，{data?.meta.working_days ?? "—"} 个工作日，基线 {hoursToDays(data?.meta.baseline_hours)} 人天{calendarNotes ? `（${calendarNotes}）` : ""}。</li>
-          <li>{data?.meta.recommendation_limitations ?? "基于已导入的工时、工时基线与项目计划计算。"}</li>
-          <li>资源健康按单月评估：持续过载、加班占比高、同期项目过多或利用率过低；阈值在系统设置的运营口径中维护，首次出现工时的月份不判闲置。</li>
-          <li>跨月查询：调剂建议、可调剂人天按区间最后一个月判定（只有当下才能调剂）；利用率只算有工时的月份，没有工时的月份不算闲置。</li>
-        </ul>
-      </details>
-      <details className="resource-method resource-forecast-state">
-        <summary>{forecastStatusLine(forecast)}</summary>
-        <ul>
-          {forecastOutputLines(forecast).map(line => <li key={line.label}><strong>{line.label}：{line.enabled ? "已启用" : "未启用"}</strong>　{line.reason}</li>)}
-          {forecast?.model && <li>模型版本 {forecast.model.version}：有工时的月份 {forecast.model.history_months} 个、「人 × 月」{forecast.model.person_months} 个；系统每月初用上月完整工时自动训练并回测，门槛在运营口径中维护。</li>}
-          {forecast?.message && !forecast.model && <li>{forecast.message}</li>}
-          <li>预测说的是「预计」：用于提前安排工作，不用于排班和绩效评价。</li>
-        </ul>
-      </details>
-    </div>
-    <div className="table-wrap resource-operations-table"><table><thead><tr><th>人员</th><th>本期投入</th><th>加班</th><th>参与项目</th><th>健康状态</th><th>{periodMode === "range" && data?.meta.end_month ? `调剂建议（按 ${data.meta.end_month}）` : "调剂建议"}</th>{showForecast && <th>{`预计 ${forecast?.target_month ?? "下月"}`}</th>}<th>当前项目安排</th></tr></thead><tbody>
-      {loading ? <LoadingRows colSpan={columns} /> : rows.map(row => <tr key={`${row.employee_id}-${row.employee_name}`}>
-        <td><strong className="project-code">{row.employee_name}</strong><small>{row.entry_count} 条项目工时{row.internal_nonproject_entry_count > 0 ? ` · ${row.internal_nonproject_entry_count} 条内部可调剂工时` : ""}</small></td>
-        <td><strong>{row.reported_person_days} 人天</strong>{(row.total_months ?? 1) > 1
-          ? <><small>在岗月均利用率 {row.utilization_percent}%</small><small>在岗 {row.present_months} / {row.total_months} 个月{row.overload_months ? <span className="overtime-text"> · {row.overload_months} 个月超过过载线</span> : ""}</small></>
-          : <small>利用率 {row.utilization_percent}%</small>}</td>
-        <td className={Number(row.overtime_person_days) > 0 ? "overtime-text" : ""}>{row.overtime_person_days} 人天<small>加班占比 {row.reported_person_days === "0.00" ? "0" : `${(Number(row.overtime_person_days) / Number(row.reported_person_days) * 100).toFixed(1)}%`}</small></td>
-        <td>{row.project_count} 个</td>
-        <td className="resource-health-cell">{(() => { const state = healthOf(row); return state ? <>
-          <div className="tag-row">{state.statuses.map(status => <span key={status} className={`health-tag ${HEALTH_STATUS_TONE[status]}`}>{HEALTH_STATUS_LABEL[status]}</span>)}</div>
-          {state.reasons.length > 0 && <small title={state.reasons.join("\n")}>{state.reasons.join("；")}</small>}
-        </> : <span className="resource-muted">{periodMode === "month" ? "—" : "按单月评估"}</span>; })()}</td>
-        <td><span className={`health-tag ${resourceAllocationClass(row.allocation_status)}`}>{row.allocation_status}</span>{Number(row.available_person_days) > 0 && <small><strong className="available-days">可调剂 {row.available_person_days} 人天</strong>{Number(row.basis_internal_person_days ?? row.internal_nonproject_person_days) > 0 && `（含内部工时 ${row.basis_internal_person_days ?? row.internal_nonproject_person_days} 人天）`}</small>}</td>
-        {showForecast && <td className="resource-forecast-cell">{(() => { const cell = forecastCell(forecastByEmployee.get(row.employee_id ?? row.employee_name) ?? forecastByEmployee.get(row.employee_name)); const reasons = forecastByEmployee.get(row.employee_id ?? row.employee_name)?.reasons ?? [];
-          return cell.main || cell.detail ? <div title={reasons.length ? `主要因素：${reasons.join("；")}` : undefined}>{cell.main && <strong>{cell.main}</strong>}{cell.detail && <small><span className={`health-tag ${cell.tone}`}>{cell.detail}</span></small>}</div> : <span className="resource-muted">—</span>; })()}</td>}
-        <td>{row.assignments.length > 0 ? <div className="resource-project-list">{row.assignments.map(project => project.is_internal_nonproject ? <span className="internal-allocation" key={project.project_number}><strong>{project.project_number}</strong><small>{project.reported_person_days} 人天 · 可调剂</small></span> : <button key={project.project_number} type="button" onClick={() => void openProject(project.project_number)}>{project.project_number}<small>{project.reported_person_days} 人天</small></button>)}</div> : <span className="resource-muted">无项目</span>}</td>
-      </tr>)}
-      {!loading && data?.data.length === 0 && <tr><td className="empty" colSpan={columns}>该筛选条件下暂无已导入员工工时，无法生成资源安排分析。</td></tr>}
-      {!loading && (data?.data.length ?? 0) > 0 && rows.length === 0 && <tr><td className="empty" colSpan={columns}>已加载的人员中没有「{healthFilter ? HEALTH_STATUS_LABEL[healthFilter] : ""}」{data?.meta.next_cursor ? "，可加载更多人员后再看" : ""}</td></tr>}
-    </tbody></table></div>
-    {data?.meta.next_cursor && <div className="pagination cursor-pagination"><button type="button" onClick={() => void loadMore()}>加载更多人员</button></div>}
-  </section>;
-}
-
-function resourceAllocationClass(status: string) {
-  if (status === "本月负荷过高") return "critical";
-  if (status === "负荷较高") return "warning";
-  if (status === "可优先调剂" || status === "可适度支持") return "healthy";
-  if (status === "期末无工时") return "baseline";
-  return "baseline";
-}
 
 function EmployeeWorktime(props: {
   assessment: EmployeeWorktimeResponse | null;
