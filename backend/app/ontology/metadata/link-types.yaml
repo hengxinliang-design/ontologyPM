@@ -208,3 +208,17 @@ definition:
    source: AnnualOperatingPlan, target: CrmReceiptChange, cardinality: many_to_many, description: 计入年度计划所属年度经营收入的 CRM 回款变动（期初估算与变动，D68）。允许悬空：起点不计收入，没有年度计划的年份也会有变动,
    join: {sourceKey: year, targetKey: revenueYear}}
 
+---
+kind: LinkType
+version: v1
+definition:
+  {apiName: financeReceivables, reverseApiName: project, displayName: 财务应收, reverseDisplayName: 所属项目,
+   source: Project, target: FinanceReceivable, cardinality: one_to_many, description: 财务最新一期应收账款明细表中这个项目的发票（D75）。允许悬空：财务表里有系统没有的项目代码（老合同、其他业务线），列为未匹配（D79）,
+   join: {sourceKey: projectNumber, targetKey: projectNumber}}
+---
+kind: LinkType
+version: v1
+definition:
+  {apiName: receivables, reverseApiName: financeOwner, displayName: 负责的发票, reverseDisplayName: 财务责任人,
+   source: FinanceOwner, target: FinanceReceivable, cardinality: one_to_many, description: 财务表中该责任人的发票（D80）。允许悬空：已确认对照的责任人在最新一期可能没有发票,
+   join: {sourceKey: ownerName, targetKey: ownerName}}

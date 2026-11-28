@@ -1,3 +1,4 @@
+import { DepartmentFinance } from "../finance/FinanceViews";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { fetchDepartmentReview, recordOperatingCost, saveAnnualPlan } from "./api";
@@ -101,6 +102,7 @@ export function DepartmentOperationsPage({ canEditPlan }: { canEditPlan: boolean
     {loading && !review ? <section className="panel"><div className="resource-loading">正在汇总部门经营数据…</div></section> : review && <>
       <KpiGrid review={review} />
       <OperatingCostPanel review={review} canEdit={canEditPlan} onSaved={() => void load()} reportError={setError} />
+      <DepartmentFinance summary={review.finance_receivables} />
       <div className="department-columns">
         <SignalPanel review={review} onChanged={() => void load()} />
         <UtilizationPanel review={review} />

@@ -6,7 +6,7 @@ version: v1
 definition:
   apiName: tsg-pm
   displayName: TSG PM 项目运营本体
-  version: 9.4.1
+  version: 10.0.0
   description: 把 CRM、工时与人工维护数据统一为项目运营语义模型：对象、关系、动作、函数与安全策略。
 ---
 kind: Marking
@@ -69,6 +69,40 @@ definition:
     - {value: in_progress, label: 进行中}
     - {value: completed, label: 已完成}
     - {value: blocked, label: 受阻}
+---
+kind: ValueType
+version: v1
+definition:
+  apiName: FinanceAgingBucket
+  displayName: 财务应收账龄
+  values:
+    - {value: none, label: 已结清}
+    - {value: normal, label: 未到期}
+    - {value: "1_30", label: 逾期 1–30 天}
+    - {value: "31_60", label: 逾期 31–60 天}
+    - {value: "61_90", label: 逾期 61–90 天}
+    - {value: "91_plus", label: 逾期 91 天以上}
+    - {value: doubtful, label: 疑难（已计提坏账）}
+---
+kind: ValueType
+version: v1
+definition:
+  apiName: FinanceReceivableCheck
+  displayName: 财务与 CRM 应收比对
+  values:
+    - {value: matched, label: 一致}
+    - {value: finance_higher, label: 财务应收多于 CRM}
+    - {value: crm_higher, label: CRM 应收多于财务}
+---
+kind: ValueType
+version: v1
+definition:
+  apiName: FinanceReceivableSheet
+  displayName: 财务应收工作表
+  values:
+    - {value: receivable, label: 应收账款明细表}
+    - {value: bad_debt, label: 已计提坏账准备}
+    - {value: received_not_invoiced, label: 已回款未开票}
 ---
 kind: ValueType
 version: v1

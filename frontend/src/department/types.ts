@@ -110,6 +110,8 @@ export interface DepartmentReview {
   /** D71 / D72: shortfalls of partly received payment nodes still being chased, and projects whose confirmations differ
    * from CRM (a reminder). shortfall_amount is null without finance access. */
   payment_follow_up?: PaymentFollowUp;
+  /** D75: finance's latest weekly receivables report (null before the first upload; amounts null without finance access). */
+  finance_receivables?: import("../finance/FinanceViews").DepartmentFinanceSummary | null;
   // 8.6.0 (D51, D53): approved AI strategy notes and strategy suggestions waiting for approval, beside the rule signals.
   aiStrategyNotes?: AiStrategyNote[];
   aiStrategyProposals?: AiStrategyProposal[];

@@ -178,6 +178,48 @@ CREATE TABLE IF NOT EXISTS annual_operating_plans (
     UNIQUE(year, department)
 );
 
+-- D75: finance's weekly receivables report, one snapshot per report date.
+CREATE TABLE IF NOT EXISTS finance_receivable_imports (
+    import_id TEXT PRIMARY KEY,
+    report_date TEXT NOT NULL,
+    filename TEXT,
+    imported_at TEXT NOT NULL,
+    imported_by TEXT,
+    line_count INTEGER NOT NULL DEFAULT 0,
+    outstanding_total TEXT
+);
+
+CREATE TABLE IF NOT EXISTS finance_receivables (
+    line_id TEXT PRIMARY KEY,
+    import_id TEXT NOT NULL,
+    report_date TEXT NOT NULL,
+    sheet TEXT NOT NULL CHECK (sheet IN ('receivable', 'bad_debt', 'received_not_invoiced')),
+    seq INTEGER,
+    customer TEXT,
+    project_code TEXT,
+    project_numbers TEXT NOT NULL DEFAULT '[]',
+    invoice_date TEXT,
+    invoiced_amount TEXT, month_invoiced_amount TEXT, received_amount TEXT, outstanding_amount TEXT,
+    week_received_amount TEXT, month_received_amount TEXT, normal_amount TEXT, overdue_amount TEXT,
+    aging_bucket TEXT,
+    overdue_1_30 TEXT, overdue_31_60 TEXT, overdue_61_90 TEXT, overdue_91_plus TEXT,
+    period_increase TEXT, period_decrease TEXT, doubtful_amount TEXT,
+    owner_name TEXT,
+    notes TEXT,
+    received_on TEXT,
+    line_key TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_finance_receivables_date ON finance_receivables(report_date);
+
+-- D80: finance's Chinese 责任人 mapped to the CRM owner (confirmed by an administrator).
+CREATE TABLE IF NOT EXISTS finance_owner_map (
+    owner_name TEXT PRIMARY KEY,
+    crm_owner TEXT,
+    updated_by TEXT,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS time_entries (
     external_id TEXT PRIMARY KEY,
     project_number TEXT NOT NULL,
@@ -601,6 +643,9 @@ def active_filter(table: str) -> str:
 
 OBJECT_DATASETS = (
     "records",
+    "finance_receivables",
+    "finance_receivable_imports",
+    "finance_owner_map",
     "project_settings",
     "time_entries",
     "milestones",

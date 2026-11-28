@@ -55,7 +55,7 @@ describe("FunctionResultView", () => {
   it("renders payment status with amounts and the next node deadline", () => {
     const html = render("PaymentStatus", {
       contractStatus: "进行中", contractValue: "149900.00", invoicedAmount: "74950.00", crmReceivedAmount: "0.00",
-      outstandingReceivableAmount: "149900.00", collectionRate: 0, overduePaymentNodes: 2,
+      receivableAmount: "149900.00", collectionRate: 0, overduePaymentNodes: 2,
       paymentPlan: { total_nodes: 2, paid_nodes: 0, planned_amount: "149900.00", actual_amount: "0.00",
         next_node: { name: "首期款", planned_date: "2026-07-20", planned_amount: "74950.00", status: "invoiced", deadline: { urgency: "overdue", label: "已延期 96 天" } } }
     });

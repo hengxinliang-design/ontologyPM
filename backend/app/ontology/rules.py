@@ -14,11 +14,13 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Callable
 
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from .derivations import ai_basis
 from .derivations.economics import SIGNAL_LABELS, DepartmentAnalysis, payment_follow_up, plan_targets
 from .derivations.workbench import workbench
+from .derivations.finance import department_finance
+from ..finance_receivables import BUCKET_LABELS, latest_lines
 from ..ai_findings import FINDING_TABLES, AiFindingRepository
 from .derivations.resources import ResourceMetrics
 from .derivations.load_forecast import LoadForecastService
@@ -260,6 +262,7 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
             True, thresholds, policy, as_of,
             maintenance_reasons=[entry["label"] for entry in item["maintenanceChecklist"] if not entry["met"]],
             commission_mark=bundle.get("commission_mark"),
+            finance_lines=bundle.get("finance_lines"), finance_report_date=bundle.get("finance_report_date"),
         )
         p["maintenance_checklist"] = item["maintenanceChecklist"]
         _add_ai_alerts(p, ai_items.get(item["projectNumber"], {}))
@@ -269,7 +272,17 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
             "signedYear": p["signed_year"],
             "opportunityCount": p["opportunity_count"],
             "revenueSettlementBasis": p.get("revenue_settlement_basis"),
-            "outstandingReceivableAmount": p.get("outstanding_receivable_amount"),
+            "receivableAmount": p.get("receivable_amount"),
+            "unbilledAmount": p.get("unbilled_amount"),
+            "contractUnpaidAmount": p.get("contract_unpaid_amount"),
+            # D75–D78: finance's latest weekly receivables report.
+            "financeReceivableAmount": p.get("finance_receivable_amount"),
+            "financeOverdueAmount": p.get("finance_overdue_amount"),
+            "financeBadDebtAmount": p.get("finance_bad_debt_amount"),
+            "financeAgingBucket": p.get("finance_aging_bucket"),
+            "financeReceivableCheck": p.get("finance_receivable_check"),
+            "financeReceivableDifference": p.get("finance_receivable_difference"),
+            "financeReportDate": p.get("finance_report_date"),
             "receivedAmount": p["received_amount"],
             "crmSyncPendingAmount": p["crm_sync_pending_amount"],
             "crmReceiptDifference": p.get("crm_receipt_difference"),
@@ -782,6 +795,81 @@ def load_operating_costs(ctx: OntologyContext) -> list[dict[str, Any]]:
         }
         for row in ctx.table("operating_costs", "month DESC, department")
     ]
+
+
+def _finance_lines(ctx: OntologyContext) -> list[dict[str, Any]]:
+    return latest_lines(ctx.table("finance_receivables", "report_date, sheet, seq"))
+
+
+def _finance_owner_map(ctx: OntologyContext) -> dict[str, str | None]:
+    return {row["owner_name"]: row["crm_owner"] for row in ctx.table("finance_owner_map", "owner_name")}
+
+
+@RULES.datasource("financeReceivables")
+def load_finance_receivables(ctx: OntologyContext) -> list[dict[str, Any]]:
+    """D75, D79: one object per invoice line and project code of finance's latest report; a 「A/B」 line appears on
+    both projects and is counted once (on its first code) in department totals."""
+    owners = _finance_owner_map(ctx)
+    result = []
+    for line in _finance_lines(ctx):
+        codes = line["project_numbers"] or [line.get("project_code") or "—"]
+        for index, code in enumerate(codes):
+            result.append({
+                "receivableId": f"{line['line_id']}:{code}", "lineId": line["line_id"], "projectNumber": code,
+                "projectCode": line.get("project_code"), "customer": line.get("customer"), "sheet": line["sheet"],
+                "reportDate": line["report_date"], "invoiceDate": line.get("invoice_date"),
+                "invoicedAmount": line.get("invoiced_amount"), "receivedAmount": line.get("received_amount"),
+                "outstandingAmount": line.get("outstanding_amount"), "overdueAmount": line.get("overdue_amount"),
+                "agingBucket": line.get("aging_bucket"), "weekReceivedAmount": line.get("week_received_amount"),
+                "monthReceivedAmount": line.get("month_received_amount"), "ownerName": line.get("owner_name"),
+                "crmOwner": owners.get(line.get("owner_name") or ""), "notes": line.get("notes"),
+                "sharedInvoice": len(codes) > 1, "countedInTotals": index == 0,
+            })
+    return result
+
+
+@RULES.datasource("financeOwners")
+def load_finance_owners(ctx: OntologyContext) -> list[dict[str, Any]]:
+    """D80: finance's 责任人 names, the CRM owner each maps to, and a suggestion — the CRM owner most often on the
+    projects of that name's invoices (finance writes 程龙玉, CRM Cheng Longyu)."""
+    owners = _finance_owner_map(ctx)
+    crm_owner = {p["project_number"]: p.get("sales_owner") for p in ctx.project_facts()}
+    names: dict[str, dict[str, Any]] = {}
+    for line in _finance_lines(ctx):
+        name = line.get("owner_name")
+        if not name:
+            continue
+        item = names.setdefault(name, {"lines": 0, "outstanding": Decimal("0"), "seen": {}})
+        item["lines"] += 1
+        item["outstanding"] += Decimal(line.get("outstanding_amount") or "0")
+        for code in line["project_numbers"]:
+            if crm_owner.get(code):
+                item["seen"][crm_owner[code]] = item["seen"].get(crm_owner[code], 0) + 1
+    for name in owners:
+        names.setdefault(name, {"lines": 0, "outstanding": Decimal("0"), "seen": {}})
+    return [{
+        "ownerName": name, "crmOwner": owners.get(name),
+        "suggestedCrmOwner": max(item["seen"], key=item["seen"].get) if item["seen"] else None,
+        "confirmed": bool(owners.get(name)), "lineCount": item["lines"],
+        "outstandingAmount": format(item["outstanding"], ".2f"),
+    } for name, item in sorted(names.items())]
+
+
+@RULES.handler("setFinanceOwnerMapping")
+def set_finance_owner_mapping(ctx, values, target, actor):
+    """D80: confirm (or clear) the CRM owner for one of finance's 责任人 names."""
+    crm_owner = (values.get("crmOwner") or "").strip() or None
+    with ctx.database.connect() as connection:
+        if crm_owner is None:
+            connection.execute("DELETE FROM finance_owner_map WHERE owner_name = ?", (target["ownerName"],))
+        else:
+            connection.execute(
+                """INSERT INTO finance_owner_map(owner_name, crm_owner, updated_by, updated_at) VALUES (?, ?, ?, ?)
+                   ON CONFLICT(owner_name) DO UPDATE SET crm_owner = excluded.crm_owner, updated_by = excluded.updated_by,
+                   updated_at = excluded.updated_at""",
+                (target["ownerName"], crm_owner, actor, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+        connection.commit()
+    return {"edits": [_edit("FinanceOwner", target["ownerName"], "update")]}
 
 
 @RULES.datasource("crmReceiptChanges")
@@ -1469,7 +1557,10 @@ def fn_project_payment(ctx: OntologyContext, params: dict[str, Any]) -> dict[str
         "contractValue": project["contract_value"],
         "invoicedAmount": project["invoiced_amount"],
         "crmReceivedAmount": project["crm_received_amount"],
-        "outstandingReceivableAmount": project.get("outstanding_receivable_amount"),
+        # D81: 应收账款 (invoiced, not yet paid) and 未开票 — not one ambiguous 待回款.
+        "receivableAmount": project.get("receivable_amount"),
+        "unbilledAmount": project.get("unbilled_amount"),
+        "contractUnpaidAmount": project.get("contract_unpaid_amount"),
         "collectionRate": round(float(crm_received / contract_value * 100), 1) if contract_value > 0 else None,
         "paymentPlan": project["payment_summary"],
         "overduePaymentNodes": project["overdue_payment_nodes"],
@@ -1530,7 +1621,8 @@ def fn_portfolio_summary(ctx: OntologyContext, params: dict[str, Any]) -> dict[s
         "total_projects": len(projects),
         "contract_value": _money_sum(p["contract_value"] for p in projects),
         "received_amount": _money_sum(p["received_amount"] for p in projects),
-        "outstanding_receivable_amount": _money_sum(p["outstanding_receivable_amount"] or "0" for p in projects),
+        "receivable_amount": _money_sum(p["receivable_amount"] or "0" for p in projects),
+        "unbilled_amount": _money_sum(p["unbilled_amount"] or "0" for p in projects),
         "critical_projects": sum(p["risk_level"] == "critical" for p in projects),
         "warning_projects": sum(p["risk_level"] == "warning" for p in projects),
         "healthy_projects": sum(p["risk_level"] == "healthy" for p in projects),
@@ -1690,6 +1782,11 @@ def fn_department_review(ctx: OntologyContext, params: dict[str, Any]) -> dict[s
     if year and month and int(month[:4]) != int(year):  # D41: an explicit month must lie in the chosen year
         raise ValueError(f"截至月份 {month} 不在 {year} 年内")
     review = {**_department(ctx).department_review(int(year) if year else None, month), **_ai_strategy_view(ctx)}
+    # D75, D79, D80: finance's latest weekly receivables report, for the department.
+    lines = _finance_lines(ctx)
+    review["finance_receivables"] = department_finance(
+        lines, {p["project_number"] for p in ctx.project_facts()}, _finance_owner_map(ctx),
+        lines[0]["report_date"] if lines else None)
     if _finance_visible(ctx):
         return review
     money_kpis = {"new_contracts", "revenue_excl_tax", "collections"}
@@ -1701,13 +1798,15 @@ def fn_department_review(ctx: OntologyContext, params: dict[str, Any]) -> dict[s
         "kpis": {k: ({**v, "actual": None, "target": None, "sources": None, "commission_amount": None} if k in money_kpis else v)
                  for k, v in review["kpis"].items()},
         "payment_follow_up": {**review["payment_follow_up"], "shortfall_amount": None},  # D71: counts stay
+        "finance_receivables": _mask_finance(review["finance_receivables"]) if review.get("finance_receivables") else None,
     }
 
 
 # ------------------------------------------------------------- page functions (ontology-first, 3.1.0)
 FINANCE_PAYLOAD_KEYS = frozenset({
-    "contract_value", "received_amount", "crm_received_amount", "invoiced_amount", "outstanding_receivable_amount",
-    "recognized_revenue_amount", "total_amount", "contract_person_day_rate", "crm_receipt_difference",
+    "contract_value", "received_amount", "crm_received_amount", "invoiced_amount", "receivable_amount",
+    "unbilled_amount", "contract_unpaid_amount", "total_amount", "contract_person_day_rate", "crm_receipt_difference",
+    "finance_receivable_difference", "invoiced_amount",
 })
 
 
@@ -1730,6 +1829,7 @@ def _mask_finance(value: Any) -> Any:
             masked[key] = [
                 {**alert, "detail": "回款尚未确认到账（金额已脱敏）"} if alert.get("code") == "PAYMENT_DUE"
                 else {**alert, "detail": "部分到账，缺口尚未到账（金额已脱敏）"} if alert.get("code") == "PAYMENT_SHORTFALL"
+                else {**alert, "detail": "财务应收有逾期（金额已脱敏）"} if alert.get("code") == "FINANCE_RECEIVABLE_OVERDUE"
                 else alert
                 for alert in item
             ]
@@ -1839,8 +1939,8 @@ def fn_workbench(ctx: OntologyContext, params: dict[str, Any]) -> dict[str, Any]
     follow_up = payment_follow_up(facts)
     result["payments"] = {
         **follow_up,
-        "outstanding_receivable_amount": format(sum((Decimal(p.get("outstanding_receivable_amount") or "0") for p in facts),
-                                                    Decimal("0")), ".2f"),
+        "receivable_amount": format(sum((Decimal(p.get("receivable_amount") or "0") for p in facts), Decimal("0")), ".2f"),
+        "unbilled_amount": format(sum((Decimal(p.get("unbilled_amount") or "0") for p in facts), Decimal("0")), ".2f"),
     }
     result["freshness"] = {"contracts_uploaded_at": uploads.get("contract_order"),
                            "opportunities_uploaded_at": uploads.get("sales_opportunity"), "worktime_until": latest_work}

@@ -132,7 +132,8 @@ function PaymentView({ result }: { result: Json }) {
       <Stat label="合同金额" value={money(result.contractValue)} />
       <Stat label="已开票" value={money(result.invoicedAmount)} />
       <Stat label="CRM 已回款" value={money(result.crmReceivedAmount)} />
-      <Stat label="待回款" value={money(result.outstandingReceivableAmount)} tone={Number(result.outstandingReceivableAmount) > 0 ? "warn" : "neutral"} />
+      <Stat label="应收账款" value={money(result.receivableAmount)} hint="已开票、客户尚未支付" tone={Number(result.receivableAmount) > 0 ? "warn" : "neutral"} />
+      {result.unbilledAmount != null && <Stat label="未开票" value={money(result.unbilledAmount)} hint="合同额 − 已开票" />}
     </div>
     <Meter label="回款率" percent={percentOf(result.collectionRate)} tone={Number(result.collectionRate) >= 100 ? "good" : "warn"} caption="CRM 已回款 / 合同金额" />
     <Section title="回款计划">
@@ -456,7 +457,7 @@ function ProjectOverviewView({ result, label }: { result: Json; label: Labeler }
     <div className="fr-stats">
       <Stat label="合同金额" value={money(result.contract_value)} />
       <Stat label="已回款" value={money(result.received_amount)} hint={`CRM 已回款 ${money(result.crm_received_amount)}`} />
-      <Stat label="待回款" value={money(result.outstanding_receivable_amount)} tone={Number(result.outstanding_receivable_amount) > 0 ? "warn" : "neutral"} />
+      <Stat label="应收账款" value={money(result.receivable_amount)} hint="已开票、客户尚未支付" tone={Number(result.receivable_amount) > 0 ? "warn" : "neutral"} />
       <Stat label="里程碑" value={`${result.milestone_completed ?? 0} / ${result.milestone_total ?? 0}`} hint={Number(result.overdue_milestones) ? `${result.overdue_milestones} 个逾期` : "无逾期"} tone={Number(result.overdue_milestones) ? "bad" : "neutral"} />
       <Stat label="管理干预" value={`${openInterventions.length} 项未关闭`} hint={Number(result.overdue_interventions) ? `${result.overdue_interventions} 项逾期` : undefined} tone={Number(result.overdue_interventions) ? "bad" : "neutral"} />
       <Stat label="待办" value={`${result.pending_todos ?? 0} 项`} hint={result.next_todo ? `下一项：${(result.next_todo as Json).name}（${(result.next_todo as Json).label}）` : undefined} />

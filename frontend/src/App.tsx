@@ -67,6 +67,7 @@ import {
   setShortfallDueDate
 } from "./api";
 import { CrmReceiptNote, ReceiptForm, ShortfallDateForm } from "./paymentReceipt";
+import { FinanceOwnerSettings, FinanceReceivableSection, FinanceUploadCard, ReceivableBreakdown, agingLabel } from "./finance/FinanceViews";
 import type {
   QuickFilter,
   ProjectSort,
@@ -579,6 +580,7 @@ function SystemSettings(props: {
       <header className="settings-page-head"><div><h2>运营评估与产能基线</h2><p>集中维护工时核算口径、资源调剂判断和员工利用率评价标准；修改后立即用于资源运营监控和员工工时统计。</p></div></header>
       <WorktimeReviewSettings baseline={props.baseline} onSaved={props.onBaselineSaved} />
     </section>
+    <FinanceOwnerSettings />
     <UserSettings />
   </>;
 }
@@ -832,25 +834,6 @@ function ProjectReviewCard({ analysis }: { analysis: Pick<PmAssistantResponse, "
   </article>;
 }
 
-function PaymentCell({ row }: { row: ProjectHealthRow }) {
-  const contractAmount = Number(row.contract_value);
-  const receivedAmount = Number(row.crm_received_amount);
-  const hasContractAmount = Number.isFinite(contractAmount) && contractAmount > 0;
-  const receivedRatio = hasContractAmount && Number.isFinite(receivedAmount) ? Math.min(Math.max(receivedAmount / contractAmount * 100, 0), 100) : null;
-  const progress = paymentProgress(row, money);
-  return <div className="payment-cell" title={progress.map(line => line.text).join("\n")}>
-    {row.contract_value === null ? <small>金额需要财务金额权限</small> : row.revenue_settlement_basis === "workload" ? <>
-      <strong>确认收入 {money(row.recognized_revenue_amount)}</strong>
-      <small>CRM 已回款 {money(row.crm_received_amount)} · 待回款 {money(row.outstanding_receivable_amount)}</small>
-      <small className="payment-workload-note">按工作量结算 · 框架额 {money(row.contract_value)}</small>
-    </> : hasContractAmount ? <>
-      <strong>CRM 已回款 {receivedRatio?.toFixed(1)}%</strong>
-      <small>{money(row.crm_received_amount)} / {money(row.contract_value)}</small>
-    </> : <small>暂无合同金额</small>}
-    {progress.map(line => <small key={line.text} className={`payment-progress ${line.tone}`}>{line.text}</small>)}
-  </div>;
-}
-
 const QUICK_LEDGER: Array<[QuickFilter, string]> = [["critical", "严重"], ["over_budget", "超预算"], ["crm_difference", "与 CRM 不一致"], ["setup_pending", "待建档"]];
 const QUICK_MONITOR: Array<[QuickFilter, string]> = [["active", "本期有投入"], ["over_budget", "超预算"], ["extra_investment", "额外投入"]];
 const CATEGORY_TABS = ["项目", "商机", "软件佣金"] as const;
@@ -955,7 +938,7 @@ function ProjectWorkspace(props: {
 
     {!monitor && summary && <div className="project-summary">
       <div><span>合同额（CRM）</span><strong>{wanYuan(summary.contract_value)}</strong><small>{summary.total_projects} 个{props.masterCategory || "项目"}</small></div>
-      <div><span>CRM 待回款</span><strong>{wanYuan(summary.outstanding_receivable_amount)}</strong><small>合同额 − CRM 已回款</small></div>
+      <div><span>应收账款（CRM）</span><strong>{wanYuan(summary.receivable_amount)}</strong><small>已开票、客户尚未支付；另有未开票 {wanYuan(summary.unbilled_amount)}</small></div>
       <button type="button" className={`critical ${props.quickFilter === "critical" ? "on" : ""}`} onClick={() => props.setQuickFilter(props.quickFilter === "critical" ? "" : "critical")}>
         <span>严重</span><strong>{counts?.critical ?? 0} <em>个</em></strong><small>逾期或已超预算，点击筛选</small></button>
       <button type="button" className={props.quickFilter === "setup_pending" ? "on" : ""} onClick={() => props.setQuickFilter(props.quickFilter === "setup_pending" ? "" : "setup_pending")}>
@@ -1068,7 +1051,8 @@ function LedgerRow({ row, open }: { row: ProjectHealthRow; open?: (code: string)
       {row.revenue_settlement_basis === "workload" ? <small>按工作量结算</small>
         : received != null ? <span className="bar-line"><MiniBar percent={received} /><small>回款 {received.toFixed(1)}%</small></span> : <small>暂无合同金额</small>}
       {row.crm_receipt_check === "crm_behind" && <small className="info">CRM 尚未更新{difference ? ` ${smallMoney(difference)}` : ""}</small>}
-      {row.crm_receipt_check === "system_behind" && <small className="info">系统未确认{difference ? ` ${smallMoney(difference)}` : ""}</small>}</td>
+      {row.crm_receipt_check === "system_behind" && <small className="info">系统未确认{difference ? ` ${smallMoney(difference)}` : ""}</small>}
+      {Number(row.finance_overdue_amount) > 0 && <small className="warning">财务逾期 {smallMoney(row.finance_overdue_amount as string)} · {agingLabel(row.finance_aging_bucket)}</small>}</td>
     <td>{step ? <><strong>{step.name}</strong><small className={step.tone}>{step.label}</small></> : <span className="muted">—</span>}</td>
     <td>{row.budget_utilization != null
       ? <><span className="bar-line"><MiniBar percent={row.budget_utilization} tone={row.budget_utilization > 100 ? "danger" : ""} /><b className={row.budget_utilization > 100 ? "danger" : ""}>{row.budget_utilization.toFixed(1)}%</b></span>
@@ -1657,13 +1641,16 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
                 action={action} owner={project.project_manager ?? ""} act={aiAct} saving={saving} />}
             </> : null; })()}</div></article>)}</div>{aiAnalysis && <ProjectReviewCard analysis={aiAnalysis} />}{analysisError && <p className="ai-analysis-error">{analysisError}</p>}</section>}
     {message && <div className={`inline-message ${message.tone}`} role={message.tone === "error" ? "alert" : "status"}><span>{message.text}</span><button type="button" aria-label="关闭提示" onClick={() => setMessageState(null)}>×</button></div>}
-    <section className="detail-section source-section"><div className="section-title"><div><h3>项目主数据库汇总 <span className="source-tag">系统接口 · 只读</span></h3><small>{project.revenue_settlement_basis === "workload" ? "开口合同按工作量确认收入：合同金额仅作框架额参考，不用于计算回款完成率。" : "合同金额取 CRM 导入模板；工时与人工维护字段分别独立汇总"}</small></div></div><div className="detail-metrics six"><article><span>{project.revenue_settlement_basis === "workload" ? "合同框架额（CRM）" : "合同金额（CRM）"}</span><b>{money(project.contract_value)}</b></article><article><span>{project.revenue_settlement_basis === "workload" ? "确认收入（开票）" : "已开票（CRM）"}</span><b>{money(project.revenue_settlement_basis === "workload" ? project.recognized_revenue_amount : project.invoiced_amount)}</b></article><article><span>{project.revenue_settlement_basis === "workload" ? "实际已回款（CRM）" : "已回款（CRM）"}</span><b>{money(project.crm_received_amount)}</b></article><article><span>预算人天</span><b>{project.planned_person_days ? `${project.planned_person_days} 人天` : "未设置"}</b></article><article><span>累计实际人天</span><b>{project.actual_person_days} 人天</b></article><article className={Number(project.confirmation_gap_person_days) > 0 ? "metric-alert" : ""}><span>待客户确认缺口</span><b>{project.confirmation_gap_person_days} 人天</b></article></div>
+    <section className="detail-section source-section"><div className="section-title"><div><h3>项目主数据库汇总 <span className="source-tag">系统接口 · 只读</span></h3><small>{project.revenue_settlement_basis === "workload" ? "开口合同按工作量结算：合同金额只是框架额，不计算回款完成率和未开票。" : "合同金额取 CRM 导入模板；开票表示事情做完、已给客户开票，不是收入；工时与人工维护字段分别独立汇总"}</small></div></div><div className="detail-metrics six"><article><span>{project.revenue_settlement_basis === "workload" ? "合同框架额（CRM）" : "合同金额（CRM）"}</span><b>{money(project.contract_value)}</b></article><article><span>已开票（CRM）</span><b>{money(project.invoiced_amount)}</b></article><article><span>{project.revenue_settlement_basis === "workload" ? "实际已回款（CRM）" : "已回款（CRM）"}</span><b>{money(project.crm_received_amount)}</b></article><article><span>预算人天</span><b>{project.planned_person_days ? `${project.planned_person_days} 人天` : "未设置"}</b></article><article><span>累计实际人天</span><b>{project.actual_person_days} 人天</b></article><article className={Number(project.confirmation_gap_person_days) > 0 ? "metric-alert" : ""}><span>待客户确认缺口</span><b>{project.confirmation_gap_person_days} 人天</b></article></div>
+      <ReceivableBreakdown project={project} />
       <CrmReceiptNote check={project.crm_receipt_check} difference={project.crm_receipt_difference} crmReceived={project.crm_received_amount} money={money} /></section>
 
     <section className="detail-section"><div className="section-title"><div><h3>月度工时清单 <span className="source-tag">系统接口 · 只读</span></h3><small>点击月份展开员工填报明细</small></div></div>
       <div className="month-list">{project.monthly_time_entries.map(month => <article className="month-card" key={month.month}><button type="button" onClick={() => setExpandedMonth(expandedMonth === month.month ? "" : month.month)}><strong>{month.month}</strong><span>{month.entry_count} 条 · 填报 {month.reported_person_days} 人天{Number(month.overtime_person_days) > 0 && `（含加班 ${month.overtime_person_days} 人天）`} · 确认 {month.approved_person_days} 人天{month.excluded_entry_count > 0 && ` · 不计入 ${month.excluded_entry_count} 条（${month.excluded_person_days} 人天）`}</span><b>{expandedMonth === month.month ? "收起" : "展开"}</b></button>{expandedMonth === month.month && <div className="month-entries">{month.entries.map(item => <div className="detail-row compact" key={item.external_id}><div><strong>{NOT_EFFORT_STATUS[item.approval_status] && <span className="mini-state excluded">{NOT_EFFORT_STATUS[item.approval_status]} · 不计入</span>}{item.employee_name} · 填报 {timeEntryPersonDays(item)} 人天{Number(item.overtime_hours) > 0 && `（加班 ${hoursToDays(item.overtime_hours)} 人天）`} / 确认 {hoursToDays(item.approved_hours)} 人天</strong><small>{item.work_content}</small></div><time>{item.work_date}</time></div>)}</div>}</article>)}</div>
       {project.monthly_time_entries.length === 0 && <p className="detail-empty">暂无月度工时数据</p>}
     </section>
+
+    <FinanceReceivableSection project={project} />
 
     <PmoResourceTable project={project} />
 
@@ -1682,6 +1669,7 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
           <div className="panel-row-main"><strong>{item.name}</strong>{item.partial
             ? <small>缺口 {money(item.amount)} · 预计 {item.due_date} 到账 · 已到账 {money(item.received_amount ?? null)} / 计划 {money(item.planned_amount ?? null)}</small>
             : <small>{item.due_date}{item.amount && ` · ${money(item.amount)}`}{item.deliverable && ` · 输出物：${item.deliverable}`}</small>}
+            {linkedPayment?.finance_invoice && <small className="finance-tag">财务已开票 {linkedPayment.finance_invoice.invoice_date ?? ""} · {linkedPayment.finance_invoice.aging_label}（截至 {linkedPayment.finance_invoice.report_date}）</small>}
             {receiving?.id === item.event_id && receiving.mode === "receipt" && <ReceiptForm outstanding={item.amount} today={new Date().toLocaleDateString("sv-SE")} saving={saving} money={money}
               onCancel={() => setReceiving(null)}
               onSubmit={receipt => { const name = actor(); if (name) void aiAct(() => confirmPayment(project.project_number, item.event_id, name, receipt), receipt.remainingDueDate ? "已确认部分到账，缺口纳入跟踪" : "回款已确认到账").then(ok => { if (ok) setReceiving(null); }); }} />}
@@ -1866,6 +1854,7 @@ function SyncStatusPanel({ sync, logs, logPage, setLogPage, refresh, reportError
       <ImportCard dataType="contract_order" importing={importing} upload={upload} />
       <ImportCard dataType="sales_opportunity" importing={importing} upload={upload} />
     </div>
+    <FinanceUploadCard onError={reportError} onDone={() => void refresh()} />
     <ImportTemplateGuide />
     {result && <div className="import-result"><strong>{result.dataType === "contract_order" ? "合同 / 订单" : "销售机会"}已导入</strong><span>{result.value.filename} · 解析 {result.value.parsed_rows} 行{result.value.project_codes != null ? ` · 识别项目代码 ${result.value.project_codes} 个` : ""}</span><b>新增 {result.value.validation.inserted_records ?? 0}</b><b>更新 {result.value.validation.updated_records ?? 0}</b><b>无变化 {result.value.validation.unchanged_records ?? 0}</b>{result.value.unmatched_project_rows > 0 && <em>待补充项目编号 {result.value.unmatched_project_rows} 条</em>}
       {result.value.receipt_changes && (result.value.receipt_changes.changes > 0 || result.value.receipt_changes.opening_estimates > 0) && <em title="合同 CRM 累计回款相对上次上传的变化，计入经营收入（需求基线 D68）">回款变动 {result.value.receipt_changes.changes} 条（{Number(result.value.receipt_changes.change_amount).toLocaleString("zh-CN")} 元）{result.value.receipt_changes.opening_estimates > 0 ? `，期初估算 ${result.value.receipt_changes.opening_estimates} 条` : ""}</em>}

@@ -260,6 +260,29 @@ export interface PmoResourceRow {
   monthly_average_person_days: string;
 }
 
+export type FinanceAgingBucket = "none" | "normal" | "doubtful" | "1_30" | "31_60" | "61_90" | "91_plus";
+export const FINANCE_AGING_LABELS: Record<FinanceAgingBucket, string> = {
+  none: "已结清", normal: "未到期", doubtful: "疑难（已计提坏账）", "1_30": "逾期 1–30 天", "31_60": "逾期 31–60 天", "61_90": "逾期 61–90 天", "91_plus": "逾期 91 天以上",
+};
+
+/** D75: one invoice line of finance's weekly report, as the project detail carries it. */
+export interface FinanceReceivableLine {
+  line_id: string;
+  sheet: "receivable" | "bad_debt" | "received_not_invoiced";
+  customer: string | null;
+  project_code: string;
+  project_numbers: string[];
+  invoice_date: string | null;
+  invoiced_amount: string | null;
+  received_amount: string | null;
+  outstanding_amount: string | null;
+  overdue_amount: string | null;
+  aging_bucket: FinanceAgingBucket;
+  owner_name: string | null;
+  notes: string | null;
+  report_date: string;
+}
+
 export interface ProjectSummary {
   project_number: string;
   subject: string;
@@ -291,9 +314,19 @@ export interface ProjectSummary {
   overdue_payment_shortfalls?: number;
   /** 开口合同按已确认工作量结算，不以框架合同额计算回款比例。 */
   revenue_settlement_basis: "contract" | "workload";
-  /** CRM 开票金额，作为开口合同的已确认收入。 */
-  recognized_revenue_amount: string;
-  outstanding_receivable_amount: string;
+  /** D81: 应收账款 = 已开票 − 已回款 (finance's 待收款项); 未开票 = 合同额 − 已开票; 合同未回款 = 合同额 − 已回款 (includes
+   * 未开票). 已开票 means the work is done and invoiced — not revenue, not a receipt. A 开口合同 has no 未开票 / 合同未回款. */
+  receivable_amount: string | null;
+  unbilled_amount: string | null;
+  contract_unpaid_amount: string | null;
+  /** D75–D78: finance's latest weekly receivables report (null when the project is not in it). */
+  finance_receivable_amount?: string | null;
+  finance_overdue_amount?: string | null;
+  finance_bad_debt_amount?: string | null;
+  finance_aging_bucket?: FinanceAgingBucket | null;
+  finance_receivable_check?: "matched" | "finance_higher" | "crm_higher" | null;
+  finance_receivable_difference?: string | null;
+  finance_report_date?: string | null;
   received_amount: string;
   invoiced_amount: string;
   planned_person_days: string | null;
@@ -344,6 +377,8 @@ export interface ProjectSummary {
 }
 
 export interface ProjectDetail extends ProjectSummary {
+  /** D75: the project's invoice lines in finance's latest weekly report. */
+  finance_receivables?: FinanceReceivableLine[];
   /** Why it is 软件佣金 (D70): "subject" = every contract subject names 佣金, "manual" = marked by hand. */
   commission_source?: "subject" | "manual" | null;
   commission_mark?: "commission" | "normal" | null;
@@ -381,6 +416,8 @@ export interface ProjectDetail extends ProjectSummary {
     status: string;
     /** D71: when a partly received node's shortfall is expected. */
     remaining_due_date?: string | null;
+    /** D77: finance's invoice of the same amount (shown only; the node is not changed). */
+    finance_invoice?: { invoice_date: string | null; aging_bucket: FinanceAgingBucket; aging_label: string; outstanding_amount: string | null; report_date: string | null } | null;
     notes?: string | null;
   }>;
   payment_terms: Array<{
@@ -446,7 +483,8 @@ export interface PortfolioResponse {
     total_projects: number;
     contract_value: string;
     received_amount: string;
-    outstanding_receivable_amount: string;
+    receivable_amount: string;
+    unbilled_amount: string;
     critical_projects: number;
     warning_projects: number;
   };
@@ -478,8 +516,20 @@ export interface ProjectHealthRow {
   payment_shortfall_amount?: string | null;
   overdue_payment_shortfalls?: number;
   revenue_settlement_basis: ProjectSummary["revenue_settlement_basis"];
-  recognized_revenue_amount: string;
-  outstanding_receivable_amount: string | null;
+  invoiced_amount?: string | null;
+  /** D81: 应收账款 = 已开票 − 已回款 (finance's 待收款项); 未开票 = 合同额 − 已开票; 合同未回款 = 合同额 − 已回款 (includes
+   * 未开票). 已开票 means the work is done and invoiced — not revenue, not a receipt. A 开口合同 has no 未开票 / 合同未回款. */
+  receivable_amount: string | null;
+  unbilled_amount: string | null;
+  contract_unpaid_amount: string | null;
+  /** D75–D78: finance's latest weekly receivables report (null when the project is not in it). */
+  finance_receivable_amount?: string | null;
+  finance_overdue_amount?: string | null;
+  finance_bad_debt_amount?: string | null;
+  finance_aging_bucket?: FinanceAgingBucket | null;
+  finance_receivable_check?: "matched" | "finance_higher" | "crm_higher" | null;
+  finance_receivable_difference?: string | null;
+  finance_report_date?: string | null;
   payment_term_summary: ProjectSummary["payment_term_summary"];
   anomaly_count: number;
   anomaly_alerts: ProjectSummary["anomaly_alerts"];
@@ -531,7 +581,8 @@ export interface ProjectHealthResponse {
     total_projects: number;
     contract_value: string;
     received_amount: string;
-    outstanding_receivable_amount: string;
+    receivable_amount: string;
+    unbilled_amount: string;
     risk_critical_projects: number;
     risk_warning_projects: number;
     /** Projects with unmet maintenance requirements (declared in the ontology metadata). */

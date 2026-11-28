@@ -16,7 +16,7 @@ QYD203 = {
     "risk_level": "warning", "risk_reasons": ["已填报工时与客户确认工时相差 18.00 人天"],
     "planned_person_days": None, "actual_person_days": "145.00", "customer_confirmed_person_days": "127.00",
     "confirmation_gap_person_days": "18.00", "revenue_settlement_basis": "workload", "contract_value": "500000.00",
-    "invoiced_amount": "320000.00", "crm_received_amount": "200000.00", "outstanding_receivable_amount": "120000.00",
+    "invoiced_amount": "320000.00", "crm_received_amount": "200000.00", "receivable_amount": "120000.00", "unbilled_amount": "80000.00",
     "milestone_total": 1, "milestone_completed": 0,
     "milestones": [{"name": "年度框架评审", "planned_start": "2026-04-01", "planned_end": "2026-12-20", "status": "planned",
                     "owner": "钱经理", "deadline": {"label": "还有 44 天"}}],

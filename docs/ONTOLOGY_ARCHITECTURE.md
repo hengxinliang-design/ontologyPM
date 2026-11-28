@@ -676,6 +676,12 @@ when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, not
 
 规模：19 个对象类型、5 个对象类型组、30 种关系、29 个动作、23 个函数、23 个值类型、2 个安全标记。构建包见 [2026-11-27-project-list.yaml](./ontology-builds/2026-11-27-project-list.yaml)。
 
+### 11.48 财务应收周报与金额术语（v10.0.0）
+
+需求基线 D75–D81。`app/finance_receivables.py` 读取财务《应收账款明细表》（按工作表名与列名，账龄块从「正常」列按位置读，当前档 = 前期 + 增加 − 减少），以报表日期保存快照到 `finance_receivables` / `finance_receivable_imports`；上传接口 `/api/v1/finance-receivables` 归数据维护权限。`ProjectRepository.project_sources` 把最新一期按每个项目代码分给项目；`derivations/finance.py` 的 `project_finance` 给出项目的财务应收、逾期、坏账、账龄、与 CRM 应收账款的比对、风险原因（91 天以上、坏账）、待处理事项与同额发票的节点匹配，`department_finance` 给出部门汇总（共用发票计一次、未匹配代码、按销售）。对象类型 FinanceReceivable（每张发票每个代码一个对象，按项目范围过滤）与 FinanceOwner（责任人对照，建议取同一批项目的 CRM 所有者，动作 setFinanceOwnerMapping 确认）。D81 删除一词两义的 `outstandingReceivableAmount`，新增 `receivableAmount`（开票 − 回款）、`unbilledAmount`、`contractUnpaidAmount`，开口合同后两者为空；属破坏性变更，主版本升为 10.0.0。
+
+规模：21 个对象类型、5 个对象类型组、32 种关系、30 个动作、23 个函数、26 个值类型、2 个安全标记。构建包见 [2026-11-28-finance-receivables.yaml](./ontology-builds/2026-11-28-finance-receivables.yaml)。
+
 ## 12. 代码结构
 
 ```text

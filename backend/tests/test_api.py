@@ -235,8 +235,9 @@ def test_project_portfolio(tmp_path):
         assert response.status_code == 200
         body = response.json()
         assert body["summary"]["total_projects"] == 3
-        assert Decimal(body["summary"]["outstanding_receivable_amount"]) == sum(
-            (Decimal(row["outstanding_receivable_amount"] or "0") for row in body["data"]),
+        # D81: 应收账款 (已开票 − 已回款) and 未开票 replace the ambiguous 待回款.
+        assert Decimal(body["summary"]["receivable_amount"]) == sum(
+            (Decimal(row["receivable_amount"] or "0") for row in body["data"]),
             Decimal("0"),
         )
         tpl = next(item for item in body["data"] if item["project_number"] == "TPL149")
@@ -244,7 +245,7 @@ def test_project_portfolio(tmp_path):
         assert tpl["contract_type"] == "construction"
         assert tpl["status"] == "active"
         assert "contract_status" not in tpl
-        assert tpl["outstanding_receivable_amount"] == "149900.00"
+        assert tpl["contract_unpaid_amount"] == "149900.00", "合同额 − 已回款, which includes what is not invoiced yet"
         assert tpl["current_milestone"]["name"] == "接口方案确认"
         assert tpl["payment_summary"]["total_nodes"] == 2
         assert tpl["payment_summary"]["next_node"]["name"] == "首期款"
@@ -333,7 +334,7 @@ def test_source_status_is_preserved_and_outstanding_receivable_uses_imported_amo
         assert completed["sales_owner"] == "Manager Wang"
         assert completed["project_manager"] is None
         assert completed["category"] == "实施服务"
-        assert completed["outstanding_receivable_amount"] == "0.00"
+        assert completed["contract_unpaid_amount"] == "0.00"
         completed_filter = client.get(
             "/api/v1/projects?lifecycle_status=completed&q=DONE101"
         )
@@ -353,7 +354,7 @@ def test_source_status_is_preserved_and_outstanding_receivable_uses_imported_amo
         assert imported_record["status"] == "结束"
 
         ongoing = client.get("/api/v1/projects/TPL149").json()["data"]
-        assert ongoing["outstanding_receivable_amount"] == "149900.00"
+        assert ongoing["contract_unpaid_amount"] == "149900.00"
 
         health_response = client.get(
             "/api/v1/project-health?month=2026-08&project_number=DONE101"
@@ -933,7 +934,7 @@ def test_manual_contract_import_keeps_multiple_rows_for_one_project_without_inte
         assert project["received_amount"] == "0.00"
 
 
-def test_workload_settlement_uses_confirmed_revenue_instead_of_contract_ratio(tmp_path):
+def test_workload_settlement_uses_invoices_instead_of_contract_ratio(tmp_path):
     """Open-ended settlement must not clamp CRM receipts to a 100% contract ratio."""
     with TestClient(create_app(settings(tmp_path))) as client:
         response = client.post(
@@ -953,9 +954,10 @@ def test_workload_settlement_uses_confirmed_revenue_instead_of_contract_ratio(tm
 
         project = client.get("/api/v1/projects/OPEN100").json()["data"]
         assert project["revenue_settlement_basis"] == "workload"
-        assert project["recognized_revenue_amount"] == "370969.00"
+        assert project["invoiced_amount"] == "370969.00", "D81: invoiced is not revenue — no 确认收入 from invoices"
         assert project["crm_received_amount"] == "370969.00"
-        assert project["outstanding_receivable_amount"] == "0.00"
+        assert project["receivable_amount"] == "0.00"
+        assert project["unbilled_amount"] is None and project["contract_unpaid_amount"] is None, "a framework amount has neither"
 
         portfolio = client.get("/api/v1/projects").json()
         portfolio_project = next(

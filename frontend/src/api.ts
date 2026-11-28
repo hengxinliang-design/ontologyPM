@@ -471,6 +471,24 @@ export interface CrmImportResult {
   };
 }
 
+/** D75: the result of uploading finance's weekly 《应收账款明细表》. */
+export interface FinanceImportResult {
+  report_date: string; replaced: boolean; lines: number; receivable_lines: number; bad_debt_lines: number;
+  outstanding_total: string; bad_debt_total: string; filename: string; codes: number; matched_codes: number; unmatched_codes: string[];
+}
+
+export async function importFinanceReceivables(file: File): Promise<FinanceImportResult> {
+  const content_base64 = await fileToBase64(file);
+  return (await request<{ data: FinanceImportResult }>("/api/v1/finance-receivables", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ filename: file.name, content_base64 })
+  })).data;
+}
+
+export async function fetchFinanceImports(): Promise<Array<{ import_id: string; report_date: string; filename: string | null; imported_at: string; imported_by: string | null; line_count: number; outstanding_total: string | null }>> {
+  return (await request<{ data: Array<{ import_id: string; report_date: string; filename: string | null; imported_at: string; imported_by: string | null; line_count: number; outstanding_total: string | null }> }>("/api/v1/finance-receivables")).data;
+}
+
 export async function importCrmFile(dataType: "contract_order" | "sales_opportunity", file: File): Promise<CrmImportResult> {
   const content_base64 = await fileToBase64(file);
   const response = await request<{ data: CrmImportResult }>("/api/v1/crm-imports", {

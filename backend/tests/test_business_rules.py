@@ -80,7 +80,8 @@ def test_workload_settlement_skips_budget_rules_but_keeps_milestone_risk(tmp_pat
 
         project = client.get("/api/v1/projects/TPL149").json()["data"]
         assert project["revenue_settlement_basis"] == "workload"
-        assert project["outstanding_receivable_amount"] == "74950.00", "invoiced − received, not the framework amount"
+        assert project["receivable_amount"] == "74950.00", "应收账款 = invoiced − received (D81)"
+        assert project["contract_unpaid_amount"] is None, "a 开口合同's framework amount has no 合同未回款"
         assert not any("预算" in reason for reason in project["risk_reasons"])
         assert project["risk_level"] == "critical"
         assert any(reason.endswith("个里程碑逾期") for reason in project["risk_reasons"]), "milestone rules still apply"
@@ -123,7 +124,7 @@ def test_ontology_models_payment_terms_operating_policy_and_calendar(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
         schema = client.get("/api/v1/ontology/schema").json()["data"]
         types = {t["apiName"]: t for t in schema["objectTypes"]}
-        assert schema["version"] == "9.4.1" and {"PaymentTerm", "OperatingPolicy"} <= set(types)
+        assert schema["version"] == "10.0.0" and {"PaymentTerm", "OperatingPolicy"} <= set(types)
         project_properties = {p["apiName"] for p in types["Project"]["properties"]}
         assert {"category", "lifecycleSource", "revenueSettlementBasis"} <= project_properties
         assert not {"contractStatus", "recognizedRevenueAmount", "confirmedRevenue"} & project_properties, "retired in 3.0.0 and 4.0.0"

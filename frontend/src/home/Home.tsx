@@ -24,7 +24,7 @@ export interface Workbench {
   setup: { total: number; complete: number; commission_projects: number;
     requirements: Array<{ requirement: string; label: string; applicable: number; maintained: number; missing: number }> };
   payments: { shortfall_amount: string | null; shortfall_projects: number; overdue_shortfall_projects: number;
-    crm_difference_projects: number; outstanding_receivable_amount: string | null };
+    crm_difference_projects: number; receivable_amount: string | null; unbilled_amount: string | null };
   freshness: { contracts_uploaded_at: string | null; opportunities_uploaded_at: string | null; worktime_until: string | null };
   today: string;
 }
@@ -185,7 +185,7 @@ export function Home({ canDepartment, canResource, onOpenProject, onOpenProjects
               <small>提醒，不计入风险</small>
             </button>
           </div>
-          {workbench.payments.outstanding_receivable_amount != null && <p className="home-note">待回款（CRM）合计 ¥{wan(workbench.payments.outstanding_receivable_amount)}</p>}
+          {workbench.payments.receivable_amount != null && <p className="home-note">应收账款（CRM，已开票未回款）¥{wan(workbench.payments.receivable_amount)}；未开票 ¥{wan(workbench.payments.unbilled_amount)}</p>}
         </section>}
 
         {resources && <section className="home-panel" aria-labelledby="home-res">

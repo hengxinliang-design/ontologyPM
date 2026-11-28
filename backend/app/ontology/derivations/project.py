@@ -13,6 +13,7 @@ from decimal import ROUND_CEILING, Decimal
 from typing import Any
 
 from ...maintenance_rules import outstanding_amount
+from .finance import project_finance
 from ...project_repository import (
     CAPPED_TYPES,
     LIFECYCLE_STATUS_ORDER,
@@ -112,6 +113,8 @@ def derive_project(
     as_of: date,
     maintenance_reasons: list[str] | None = None,
     commission_mark: str | None = None,
+    finance_lines: list[dict[str, Any]] | None = None,
+    finance_report_date: str | None = None,
 ) -> dict[str, Any]:
     """``maintenance_reasons`` are the labels of the unmet maintenance requirements declared in the
     metadata (derivation ``maintenanceStatus``); the facts only report them."""
@@ -184,13 +187,12 @@ def derive_project(
         or invoiced_amount > contract_value
         or contract_received_amount > contract_value
     )
-    recognized_revenue_amount = invoiced_amount
-    receivable_base = (
-        recognized_revenue_amount if workload_settlement else contract_value
-    )
-    outstanding_receivable_amount = max(
-        receivable_base - contract_received_amount, Decimal("0")
-    )
+    # D81 (user 2026-11-28): 已开票 means the work is done and invoiced — not revenue, not a receipt. 应收账款 = 已开票 −
+    # 已回款 (finance's 待收款项); 未开票 = 合同额 − 已开票; 合同未回款 = 合同额 − 已回款 = 应收账款 + 未开票. A 开口合同's
+    # 合同额 is only a framework amount, so it has no 未开票 or 合同未回款.
+    receivable_amount = max(invoiced_amount - contract_received_amount, Decimal("0"))
+    unbilled_amount = None if workload_settlement else max(contract_value - invoiced_amount, Decimal("0"))
+    contract_unpaid_amount = None if workload_settlement else max(contract_value - contract_received_amount, Decimal("0"))
     # Project lifecycle is an optional PM-maintained override.  For a
     # newly imported project there is no settings row yet, so using the
     # database default (``planned``) would hide an explicit terminal CRM
@@ -447,6 +449,11 @@ def derive_project(
                 "detail": "、".join(maintenance_reasons),
             }
         )
+    # D75–D78: what finance's latest weekly report says about this project's invoices.
+    finance = project_finance(finance_lines or [], receivable_amount, payments, finance_report_date)
+    risk_reasons.extend(finance["risk_reasons"])
+    if finance["alert"]:
+        anomaly_alerts.append(finance["alert"])
     risk_level = "critical" if critical else "warning" if risk_reasons else "healthy"
 
     project = {
@@ -476,8 +483,9 @@ def derive_project(
         "contract_value": _format_decimal(contract_value),
         "crm_received_amount": _format_decimal(contract_received_amount),
         "revenue_settlement_basis": "workload" if workload_settlement else "contract",
-        "recognized_revenue_amount": _format_decimal(recognized_revenue_amount),
-        "outstanding_receivable_amount": _format_decimal(outstanding_receivable_amount),
+        "receivable_amount": _format_decimal(receivable_amount),
+        "unbilled_amount": _format_decimal(unbilled_amount) if unbilled_amount is not None else None,
+        "contract_unpaid_amount": _format_decimal(contract_unpaid_amount) if contract_unpaid_amount is not None else None,
         "received_amount": _format_decimal(received_amount),
         "crm_sync_pending_amount": _format_decimal(crm_sync_pending_amount),
         "crm_receipt_difference": _format_decimal(crm_receipt_difference) if crm_receipt_difference is not None else None,
@@ -523,13 +531,16 @@ def derive_project(
         "anomaly_alerts": anomaly_alerts,
         "risk_level": risk_level,
         "risk_reasons": risk_reasons,
+        **finance["facts"],
     }
     if include_details:
         project.update(
             {
                 "crm_records": crm_records,
                 "milestones": enriched_milestones,
-                "payment_nodes": payments,
+                # D77: an unpaid node shows finance's invoice of the same amount (nothing is changed on the node).
+                "payment_nodes": [{**row, "finance_invoice": finance["node_matches"].get(row["payment_node_id"])} for row in payments],
+                "finance_receivables": finance_lines or [],
                 "payment_terms": payment_terms,
                 "interventions": [
                     {**row, "overdue": any(row is late for late in overdue_interventions)} for row in interventions
@@ -1074,8 +1085,15 @@ def _project_health_row(
         "payment_shortfall_amount": project.get("payment_shortfall_amount"),
         "overdue_payment_shortfalls": project.get("overdue_payment_shortfalls", 0),
         "revenue_settlement_basis": project.get("revenue_settlement_basis"),
-        "recognized_revenue_amount": project.get("recognized_revenue_amount"),
-        "outstanding_receivable_amount": project.get("outstanding_receivable_amount"),
+        "invoiced_amount": project.get("invoiced_amount"),
+        "receivable_amount": project.get("receivable_amount"),
+        "unbilled_amount": project.get("unbilled_amount"),
+        "contract_unpaid_amount": project.get("contract_unpaid_amount"),
+        "finance_receivable_amount": project.get("finance_receivable_amount"),
+        "finance_overdue_amount": project.get("finance_overdue_amount"),
+        "finance_aging_bucket": project.get("finance_aging_bucket"),
+        "finance_receivable_check": project.get("finance_receivable_check"),
+        "finance_receivable_difference": project.get("finance_receivable_difference"),
         "payment_term_summary": project.get("payment_term_summary", []),
         "anomaly_count": project.get("anomaly_count", 0),
         "anomaly_alerts": project.get("anomaly_alerts", []),
@@ -1331,9 +1349,8 @@ def project_list_view(
             "total_projects": len(projects),
             "contract_value": _decimal_sum(p["contract_value"] for p in projects),
             "received_amount": _decimal_sum(p["received_amount"] for p in projects),
-            "outstanding_receivable_amount": _decimal_sum(
-                p["outstanding_receivable_amount"] or "0" for p in projects
-            ),
+            "receivable_amount": _decimal_sum(p["receivable_amount"] or "0" for p in projects),
+            "unbilled_amount": _decimal_sum(p["unbilled_amount"] or "0" for p in projects),
             "critical_projects": sum(p["risk_level"] == "critical" for p in projects),
             "warning_projects": sum(p["risk_level"] == "warning" for p in projects),
         },
@@ -1467,9 +1484,8 @@ def project_health_view(
             "hidden_commission_projects": hidden_commission,
             "contract_value": _decimal_sum(p["contract_value"] for p in included),
             "received_amount": _decimal_sum(p["received_amount"] for p in included),
-            "outstanding_receivable_amount": _decimal_sum(
-                p["outstanding_receivable_amount"] or "0" for p in included
-            ),
+            "receivable_amount": _decimal_sum(p["receivable_amount"] or "0" for p in included),
+            "unbilled_amount": _decimal_sum(p["unbilled_amount"] or "0" for p in included),
             "risk_critical_projects": sum(p["risk_level"] == "critical" for p in included),
             "risk_warning_projects": sum(p["risk_level"] == "warning" for p in included),
             "critical_projects": sum(row["health_status"] == "已超预算" for row in rows),

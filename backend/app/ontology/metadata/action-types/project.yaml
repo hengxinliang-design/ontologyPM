@@ -124,3 +124,19 @@ definition:
   handler: completeProjectSetup
   submissionCriteria:
     - {description: 补齐后仍满足项目设置规则（系统实施、TSnT365 须有预算人天；预算人天大于 0；计划结束不早于计划开始）, rule: setupFill}
+---
+kind: ActionType
+version: v1
+definition:
+  apiName: setFinanceOwnerMapping
+  displayName: 确认财务责任人对照
+  description: 确认财务应收表中某个责任人（中文名）对应的 CRM 所有者；留空为清除对照（D80）。
+  objectType: FinanceOwner
+  targetParameter: owner
+  parameters:
+    - {apiName: owner, displayName: 财务责任人, type: object_ref, objectType: FinanceOwner, required: true}
+    - {apiName: crmOwner, displayName: CRM 所有者, type: string, maxLength: 100, description: 留空为清除}
+  permissions: [settings]
+  edits: [FinanceOwner.crmOwner]
+  writeback: [finance_owner_map]
+  handler: setFinanceOwnerMapping

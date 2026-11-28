@@ -4,6 +4,7 @@
 
 | 产品版本 | 本体版本 | 日期 | 构建包 |
 | --- | --- | --- | --- |
+| v1.49.0 | 10.0.0 | 2026-11-28 | [2026-11-28-finance-receivables](docs/ontology-builds/2026-11-28-finance-receivables.yaml) |
 | v1.48.0 | 9.4.1 | 2026-11-27 | [2026-11-27-project-list](docs/ontology-builds/2026-11-27-project-list.yaml) |
 | v1.47.0 | 9.3.0 | 2026-11-27 | [2026-11-27-home-workbench](docs/ontology-builds/2026-11-27-home-workbench.yaml) |
 | v1.46.0 | 9.2.0 | 2026-11-23 | [2026-11-23-partial-receipts](docs/ontology-builds/2026-11-23-partial-receipts.yaml) |
@@ -51,6 +52,13 @@
 | v1.22.0 | 7.6.0 | 2026-10-30 | [2026-10-29-logical-delete](docs/ontology-builds/2026-10-29-logical-delete.yaml) |
 | v1.21.0 | 7.5.0 | 2026-10-29 | [2026-10-29-rule-homes-and-linkages](docs/ontology-builds/2026-10-29-rule-homes-and-linkages.yaml) |
 | v1.20.0 | 7.4.0 | 2026-10-29 | [2026-10-29-milestone-span-period](docs/ontology-builds/2026-10-29-milestone-span-period.yaml) |
+
+## v1.49.0 — 财务应收周报与金额术语（本体 10.0.0 版本）
+
+- **财务应收周报**（需求基线 D75–D80，构建包 [2026-11-28-finance-receivables](docs/ontology-builds/2026-11-28-finance-receivables.yaml)）：在「项目/商机数据维护」上传财务每周的《应收账款明细表》，按表头日期保存为一期（同日重复上传替换）；导入结果列出对不上的项目代码（仍计入合计），「A/B」合并代码拆到两个项目。
+- 项目详情新增「财务应收」：待收款项、逾期、坏账、账龄、每张发票与财务备注；与 CRM 应收账款（开票 − 回款）不一致时提醒是哪边多。逾期 91 天以上或列入坏账为「关注」，逾期 1–90 天进待处理事项与首页；回款节点旁显示同额的财务发票（不改节点）；项目列表回款列显示财务逾期。
+- 部门经营新增「财务应收」：待收合计与账龄分布、坏账、本周 / 本月回款、未匹配代码、按销售的逾期应收；系统设置新增「财务责任人对照」（中文名 ↔ CRM 所有者，按同一批项目的 CRM 所有者给出建议，确认后生效）。
+- **金额术语**（D81）：已开票不是收入也不是回款；新增应收账款（已开票 − 已回款）、未开票、合同未回款，删除一词两义的「待回款」；项目管理与首页的汇总改为应收账款与未开票，开口合同不再把开票显示为「确认收入」。删除属性为破坏性变更，本体升 10.0.0。
 
 ## v1.48.0 — 项目管理优化与批量建档（本体 9.4.1 版本）
 

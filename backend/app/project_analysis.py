@@ -110,10 +110,11 @@ def fact_sheet(project: dict[str, Any], enum_labels: dict[str, dict[str, str]]) 
         add("回款金额：当前用户无权查看")
     elif project.get("revenue_settlement_basis") == "workload":
         add(f"回款（CRM，按工作量结算）：框架额 {_money(project.get('contract_value'))}，开票 {_money(project.get('invoiced_amount'))}，"
-            f"已回款 {_money(project.get('crm_received_amount'))}，待回款 {_money(project.get('outstanding_receivable_amount'))}")
+            f"已回款 {_money(project.get('crm_received_amount'))}，应收账款（已开票未回款）{_money(project.get('receivable_amount'))}")
     else:
-        add(f"回款（CRM）：合同额 {_money(project.get('contract_value'))}，已回款 {_money(project.get('crm_received_amount'))}，"
-            f"待回款 {_money(project.get('outstanding_receivable_amount'))}")
+        add(f"回款（CRM）：合同额 {_money(project.get('contract_value'))}，已开票 {_money(project.get('invoiced_amount'))}，"
+            f"已回款 {_money(project.get('crm_received_amount'))}，应收账款（已开票未回款）{_money(project.get('receivable_amount'))}，"
+            f"未开票 {_money(project.get('unbilled_amount'))}")
     summary = project.get("payment_summary") or {}
     if summary.get("total_nodes"):
         line = f"回款节点：{summary.get('paid_nodes', 0)}/{summary['total_nodes']} 个已到账"

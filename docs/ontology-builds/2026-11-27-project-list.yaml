@@ -3,6 +3,7 @@
 # 依据：用户 2026-11-27「项目管理，这个页面看看如何优化，先出设计稿，确认后再动工改造」，确认设计稿后「Build as drawn」（D74）。
 kind: OntologyBuild
 stage: release
+supersededBy: 2026-11-28-finance-receivables.yaml
 topic: 项目管理按主数据类别分标签、快速筛选与计数、需处理优先排序、待建档单列、默认最近有工时的月份，以及待建档项目批量补齐基础配置（只填空白字段）
 ontologyVersion: 9.4.1
 date: 2026-11-27

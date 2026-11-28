@@ -110,7 +110,7 @@ def test_project_manager_sees_and_maintains_only_own_projects(tmp_path):
         assert execute(client, pm, "workingCalendar", {"startDate": "2026-10-01", "endDate": "2026-10-31"}).status_code == 200
         schema = client.get("/api/v1/ontology/schema", headers=pm).json()["data"]
         assert {t["apiName"] for t in schema["objectTypes"]} <= {"Project", "Milestone", "PaymentNode", "PaymentTerm", "Intervention",
-                                                                 "AiProposal", "AiRiskFlag"}
+                                                                 "AiProposal", "AiRiskFlag", "FinanceReceivable"}
 
         # Maintenance: own projects only.
         own = client.post("/api/v1/projects/TPL149/milestones", headers=pm, json={"name": "PM 自建", "planned_end": "2026-12-20"})
@@ -150,7 +150,8 @@ def test_function_data_scope_is_declared():
     assert {name for name, scope in declared.items() if scope == "project"} == project
     assert {name for name, scope in declared.items() if scope == "shared"} == {"workingCalendar"}
     scoped_types = {t.api_name for t in load_ontology().object_types if t.project_scope}
-    assert scoped_types == {"Project", "Milestone", "PaymentNode", "PaymentTerm", "Intervention", "AiProposal", "AiRiskFlag"}
+    assert scoped_types == {"Project", "Milestone", "PaymentNode", "PaymentTerm", "Intervention", "AiProposal", "AiRiskFlag",
+                            "FinanceReceivable"}
 
 
 def test_the_home_page_lists_only_the_managers_projects(tmp_path):

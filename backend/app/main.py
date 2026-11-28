@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import csv
 import json
 import io
@@ -50,6 +51,7 @@ from .pagination import CursorError
 from .source import build_source
 from .sync_service import SyncService
 from .xlsx_timesheet import parse_timesheet_xlsx_base64
+from .finance_receivables import FinanceImportError, parse_finance_receivables, store_snapshot as store_finance_snapshot
 from .china_holiday_calendar import ChinaHolidayCalendarService
 
 
@@ -223,7 +225,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return "department"
         if path.startswith("/api/v1/employee-worktime") or path.startswith("/api/v1/worktime-baseline") or path.startswith("/api/v1/time-entries"):
             return "employeeWorktime"
-        if path.startswith("/api/v1/crm-imports") or path.startswith("/api/v1/sync-") or path == "/api/v1/sync-status":
+        if path.startswith("/api/v1/crm-imports") or path.startswith("/api/v1/sync-") or path == "/api/v1/sync-status" \
+                or path.startswith("/api/v1/finance-receivables"):  # D80: uploaded with the CRM lists
             return "sync"
         if path.startswith("/api/v1/projects"):
             return "projects"
@@ -970,6 +973,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         background.add_task(ontology_service.warm_index)
         return {"data": {**summary, **result}}
+
+    @app.get("/api/v1/finance-receivables", dependencies=[auth], tags=["Finance Receivables"])
+    def list_finance_receivable_imports() -> dict[str, Any]:
+        """D75: the uploaded weekly reports, newest first."""
+        with database.connect() as connection:
+            rows = [dict(row) for row in connection.execute(
+                "SELECT * FROM finance_receivable_imports ORDER BY report_date DESC, imported_at DESC LIMIT 52")]
+        return {"data": rows}
+
+    @app.post("/api/v1/finance-receivables", dependencies=[auth], tags=["Finance Receivables"])
+    def import_finance_receivables(
+        request: Request, background: BackgroundTasks, payload: dict[str, Any] = Body(...)
+    ) -> dict[str, Any]:
+        """D75: finance's weekly 《应收账款明细表》. The report is kept as the snapshot of its date; codes are matched to
+        projects (D79) and the result says which did not match."""
+        filename = str(payload.get("filename") or "")
+        try:
+            parsed = parse_finance_receivables(base64.b64decode(str(payload.get("content_base64") or ""), validate=False))
+        except (FinanceImportError, ValueError, KeyError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        actor = (getattr(request.state, "user", None) or {}).get("username")
+        result = store_finance_snapshot(database, parsed, filename or None, actor)
+        known = {bundle["project_number"] for bundle in project_repository.project_sources()}
+        codes = sorted({code for line in parsed["lines"] for code in line["project_numbers"]})
+        result.update({"filename": filename, "codes": len(codes), "matched_codes": len([c for c in codes if c in known]),
+                       "unmatched_codes": [c for c in codes if c not in known]})
+        background.add_task(ontology_service.warm_index)
+        return {"data": result}
 
     @app.post(
         "/api/v1/sync-jobs",

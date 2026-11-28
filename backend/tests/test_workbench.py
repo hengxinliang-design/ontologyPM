@@ -94,7 +94,7 @@ def test_the_workbench_function_on_the_example_data(tmp_path):
         assert "TPL149 CRM 尚未更新，相差 ¥74,950.00" in crm["detail"]
         assert result["setup"]["total"] > 0 and {r["requirement"] for r in result["setup"]["requirements"]} >= {"setContractType"}
         assert set(result["freshness"]) == {"contracts_uploaded_at", "opportunities_uploaded_at", "worktime_until"}
-        assert result["payments"]["outstanding_receivable_amount"] is not None
+        assert result["payments"]["receivable_amount"] is not None and result["payments"]["unbilled_amount"] is not None
 
 
 def test_a_viewer_without_finance_access_sees_no_amounts(tmp_path):
@@ -106,7 +106,7 @@ def test_a_viewer_without_finance_access_sees_no_amounts(tmp_path):
         viewer = {"Authorization": "Bearer " + client.post(
             "/api/v1/auth/login", json={"username": "viewer", "password": "viewer-pass-1"}).json()["data"]["token"]}
         result = run(client, viewer, limit=50)
-        assert result["payments"]["outstanding_receivable_amount"] is None and result["payments"]["shortfall_amount"] is None
+        assert result["payments"]["receivable_amount"] is None and result["payments"]["shortfall_amount"] is None
         crm = next(i for i in result["items"] if i["kind"] == "crm_difference")
         assert "¥" not in crm["detail"] and "TPL149 CRM 尚未更新" in crm["detail"]
         assert not any(i["kind"] == "operating_cost" for i in result["items"]), "经营成本 belongs to 部门经营"

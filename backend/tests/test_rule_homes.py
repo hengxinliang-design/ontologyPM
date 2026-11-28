@@ -106,6 +106,9 @@ def test_actions_write_only_declared_datasets(tmp_path):
         run("configureProject", {"project": "WDR101", "projectManager": "王经理"})
         run("setCommissionMark", {"project": "WDR101", "mark": "normal", "reason": "测试"})
         run("completeProjectSetup", {"project": "ZMJ113", "contractType": "open_ended", "projectManager": "王经理"})
+        from test_finance_receivables import row, workbook, upload as upload_finance  # D80: a finance 责任人 to map
+        assert upload_finance(client, workbook([row(1, "TPL149", "74950", "0", owner="李强")])).status_code == 200
+        run("setFinanceOwnerMapping", {"owner": "李强", "crmOwner": "Li Qiang"})
         term = run("createPaymentTerm", {"project": "WDR101", "name": "首付款", "plannedAmount": "1000"}, "PaymentTerm")
         milestone = run("createMilestone", {"project": "WDR101", "name": "签约", "plannedEnd": "2026-12-15", "paymentTermId": term}, "Milestone")
         run("editMilestone", {"milestone": milestone, "plannedEnd": "2026-12-20"})
