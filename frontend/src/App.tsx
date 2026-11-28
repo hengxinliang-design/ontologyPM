@@ -491,7 +491,7 @@ export function App() {
         ) : view === "assistant" ? (
           <AssistantPage key={assistantDraft ?? ""} conversationId={assistantConversation} onSelect={setAssistantConversation} revision={assistantRevision} onChanged={assistantChanged} initialDraft={assistantDraft} />
         ) : view === "department" ? (
-          <DepartmentOperationsPage canEditPlan={canAccess("department")} />
+          <DepartmentOperationsPage canEditPlan={canAccess("department")} openView={next => { if (canAccess(next)) switchView(next); }} />
         ) : view === "investment" ? (
           <InvestmentAnalysisPage
             canSeeCost={Boolean(authUser.is_admin || canAccess("projects") || canAccess("crm"))}

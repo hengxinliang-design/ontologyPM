@@ -1,22 +1,18 @@
-import { DepartmentFinance } from "../finance/FinanceViews";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { wanYuan } from "../finance/FinanceViews";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { fetchDepartmentReview, recordOperatingCost, saveAnnualPlan } from "./api";
 import { MonthPicker } from "../components/MonthPicker";
 import { StrategyAiPanel } from "../aiWriteback/AiWriteback";
 import "./department.css";
-import { COST_FIELDS, COST_LABEL, PLAN_FIELDS, PLAN_STATUS_LABEL } from "./types";
+import { COST_FIELDS, COST_LABEL, PLAN_FIELDS } from "./types";
+import { attentionItems, costProgress, expectedByNow, statusText, type StatusText } from "./overview";
 import type { CostField, DepartmentReview, KpiKey, PaymentFollowUp, PlanCompletion, PlanField } from "./types";
 
-// Annual plan metrics (requirements baseline D22–D29): operating metrics first, then the resource metrics that stay.
-const KPI_ORDER: KpiKey[] = ["new_contracts", "revenue_excl_tax", "collections", "operating_cost", "gross_profit", "gross_margin",
-  "capacity_used", "utilization", "headcount"];
 const KPI_UNIT: Record<KpiKey, "money" | "days" | "percent" | "people"> = {
   new_contracts: "money", revenue_excl_tax: "money", collections: "money", operating_cost: "money", gross_profit: "money",
   gross_margin: "percent", capacity_used: "days", utilization: "percent", headcount: "people",
 };
-// Cost, gross profit and margin run up to the latest month with costs entered (D25).
-const COST_BASED = new Set<KpiKey>(["operating_cost", "gross_profit", "gross_margin"]);
 const PLAN_LABEL: Record<PlanField, string> = {
   new_contract_target: "合同额（元）", revenue_target: "经营收入·不含税（元）", operating_cost_target: "经营成本（元）",
   capacity_person_days_target: "项目投入人天", headcount_target: "人员编制（人）", utilization_target_percent: "利用率（%）",
@@ -50,7 +46,8 @@ function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
 }
 
-export function DepartmentOperationsPage({ canEditPlan }: { canEditPlan: boolean }) {
+
+export function DepartmentOperationsPage({ canEditPlan, openView }: { canEditPlan: boolean; openView?: (view: "settings" | "projects") => void }) {
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(thisYear);
   const [month, setMonth] = useState("");
@@ -58,6 +55,9 @@ export function DepartmentOperationsPage({ canEditPlan }: { canEditPlan: boolean
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [planOpen, setPlanOpen] = useState(false);
+  // v1.52: the cost form opens from the 经营成本 card instead of sitting open all the time.
+  const [costOpen, setCostOpen] = useState(false);
+  const costRef = useRef<HTMLElement>(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -71,42 +71,43 @@ export function DepartmentOperationsPage({ canEditPlan }: { canEditPlan: boolean
   }, [year, month]);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (costOpen) costRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [costOpen]);
 
+  const time = review?.kpis.new_contracts.time_progress_percent;
   return <div className="department">
-    <section className="panel department-intro">
-      <div className="panel-head">
-        <div>
-          <h2>部门年度经营</h2>
-          <p>按年度经营计划和时间进度对照经营与资源指标，并给出带依据的策略信号（只作建议）。</p>
-        </div>
-        <div className="department-period">
-          <select value={year} aria-label="选择年度" onChange={e => { setYear(Number(e.target.value)); setMonth(""); }}>
-            {[thisYear - 1, thisYear, thisYear + 1].map(y => <option key={y} value={y}>{y} 年</option>)}
-          </select>
-          <label>截至<MonthPicker value={month || review?.month || ""} onChange={setMonth} label="截至月份" min={`${year}-01`} max={`${year}-12`} /></label>
-          {canEditPlan && <button type="button" className="button secondary" onClick={() => setPlanOpen(!planOpen)}>{planOpen ? "收起年度计划" : review?.plan ? "调整年度计划" : "设定年度计划"}</button>}
-        </div>
+    <section className="department-toolbar" aria-label="统计范围">
+      <p>{review?.plan?.department ?? "部门"} · {year} 年{review?.month ? `截至 ${Number(review.month.slice(5))} 月` : ""}{time != null ? <> · 时间进度 <b>{percentText(time)}</b></> : null}</p>
+      <div className="department-period">
+        <select value={year} aria-label="选择年度" onChange={e => { setYear(Number(e.target.value)); setMonth(""); }}>
+          {[thisYear - 1, thisYear, thisYear + 1].map(y => <option key={y} value={y}>{y} 年</option>)}
+        </select>
+        <label>截至<MonthPicker value={month || review?.month || ""} onChange={setMonth} label="截至月份" min={`${year}-01`} max={`${year}-12`} /></label>
+        {canEditPlan && <button type="button" className="button secondary" onClick={() => setPlanOpen(!planOpen)}>{planOpen ? "收起年度计划" : review?.plan ? "调整年度计划" : "设定年度计划"}</button>}
       </div>
-      {/* The definitions as a scannable list instead of one long sentence (user 2026-11-20: 优化这里的布局展示). */}
-      <dl className="department-defs">
-        <div><dt>合同额</dt><dd>当年签约，含税</dd></div>
-        <div><dt>经营收入·不含税</dt><dd>当年到账回款 ÷ (1 + 增值税率)，另列回款含税作参考</dd></div>
-        <div><dt>经营成本</dt><dd>财务按月录入</dd></div>
-        <div><dt>毛利润与毛利率</dt><dd>按不含税收入，截至最近已录成本的月份</dd></div>
-        <div><dt>资源</dt><dd>项目投入人天、产能利用率和在岗人数</dd></div>
-      </dl>
-      {planOpen && review && <AnnualPlanForm year={year} review={review} onSaved={() => { setPlanOpen(false); void load(); }} reportError={setError} />}
     </section>
+    {planOpen && review && <section className="panel department-plan-panel"><div className="panel-head"><div><h2>{year} 年度计划</h2><p>经营收入目标为不含税；毛利润与毛利率目标由收入和成本目标推算。</p></div></div>
+      <AnnualPlanForm year={year} review={review} onSaved={() => { setPlanOpen(false); void load(); }} reportError={setError} /></section>}
 
     {error && <div className="error-banner">{error}</div>}
     {loading && !review ? <section className="panel"><div className="resource-loading">正在汇总部门经营数据…</div></section> : review && <>
-      <KpiGrid review={review} />
-      <OperatingCostPanel review={review} canEdit={canEditPlan} onSaved={() => void load()} reportError={setError} />
-      <DepartmentFinance summary={review.finance_receivables} />
+      <GoalCards review={review} canEdit={canEditPlan} openCost={() => setCostOpen(true)} />
+      {costOpen && <OperatingCostPanel review={review} canEdit={canEditPlan} sectionRef={costRef} close={() => setCostOpen(false)} onSaved={() => void load()} reportError={setError} />}
+      <AttentionList review={review} openView={openView} />
+      <Receivables review={review} openView={openView} />
       <div className="department-columns">
         <SignalPanel review={review} onChanged={() => void load()} />
         <UtilizationPanel review={review} />
       </div>
+      <details className="panel department-defs-panel">
+        <summary><span><b>口径说明</b><small>合同额、经营收入、经营成本、毛利与资源指标怎么算</small></span><span className="collapsible-toggle" /></summary>
+        <dl className="department-defs">
+          <div><dt>合同额</dt><dd>当年签约，含税</dd></div>
+          <div><dt>经营收入·不含税</dt><dd>当年到账回款 ÷（1 + 增值税率 {Number(review.operating.tax_rate_percent)}%），以 CRM 为准；回款含税另列作参考</dd></div>
+          <div><dt>经营成本</dt><dd>财务按月录入</dd></div>
+          <div><dt>毛利润与毛利率</dt><dd>按不含税收入，截至最近已录成本的月份</dd></div>
+          <div><dt>资源</dt><dd>项目投入人天、产能利用率和在岗人数</dd></div>
+        </dl>
+      </details>
     </>}
   </div>;
 }
@@ -142,36 +143,6 @@ function AnnualPlanForm({ year, review, onSaved, reportError }: { year: number; 
   </form>;
 }
 
-// Annual indicators as one compact table: a row per indicator (actual, target, progress against time, status), grouped
-// into 经营 and 资源; the cost caveat (D25) is said once for the group instead of on every cost-based tile.
-const KPI_GROUPS: { title: string; keys: KpiKey[] }[] = [
-  { title: "经营", keys: ["new_contracts", "revenue_excl_tax", "collections", "operating_cost", "gross_profit", "gross_margin"] },
-  { title: "资源", keys: ["capacity_used", "utilization", "headcount"] },
-];
-
-function percentText(value: number): string {
-  return `${value.toLocaleString("zh-CN", { maximumFractionDigits: 1 })}%`;
-}
-
-function KpiGrid({ review }: { review: DepartmentReview }) {
-  const missing = review.operating.missing_cost_months;
-  const asOf = review.kpis.operating_cost?.as_of;
-  const costNote = asOf
-    ? `经营成本、毛利润、毛利率截至 ${asOf}（最近已录成本的月份）${missing.length ? `；缺 ${missing.length} 个月成本，成本偏低、毛利偏高，仅供参考` : ""}`
-    : "尚未录入经营成本，成本与毛利暂无数据";
-  return <section className="panel kpi-table-panel" aria-label="年度指标">
-    <div className="table-wrap"><table className="kpi-table">
-      <thead><tr><th>指标</th><th>实际</th><th>目标</th><th>完成进度</th><th>状态</th></tr></thead>
-      {KPI_GROUPS.map(group => <tbody key={group.title}>
-        <tr className="kpi-group"><th colSpan={5}><span>{group.title}</span>{group.title === "经营" && <small>{costNote}</small>}</th></tr>
-        {group.keys.map(key => <KpiRow key={key} kpiKey={key} kpi={review.kpis[key]} />)}
-      </tbody>)}
-    </table></div>
-    <PaymentFollowUpNote followUp={review.payment_follow_up} />
-    <p className="kpi-legend"><i className="kpi-legend-bar" />完成比例 <i className="kpi-legend-tick" />时间进度（累计类指标）</p>
-  </section>;
-}
-
 /** Where 经营收入 comes from (D68, D72): CRM 回款 changes between uploads and the 「估算」 opening amount — CRM only. */
 export function RevenueSources({ sources }: { sources?: PlanCompletion["sources"] }) {
   if (!sources) return null;
@@ -203,33 +174,173 @@ function wan(value: string): string {
   return `¥${(Number(value) / 10000).toLocaleString("zh-CN", { maximumFractionDigits: 1 })} 万`;
 }
 
-function KpiRow({ kpiKey, kpi }: { kpiKey: KpiKey; kpi: PlanCompletion }) {
-  // The ratio and the gap come from the ontology (D43); the page only formats them.
-  const cumulative = kpi.measure === "cumulative";
-  const ratio = kpi.completion_percent;
-  const [gapValue, gapUnit] = kpi.measure === "count" ? [kpi.shortfall, " 人"] : [kpi.lag_points, " 个百分点"];
-  const gap = gapValue != null && gapValue > 0 ? `${gapValue.toLocaleString("zh-CN", { maximumFractionDigits: 1 })}${gapUnit}` : null;
-  return <tr className={`kpi-row ${kpi.status}`}>
-    <td className="kpi-name">{kpi.label}{kpiKey === "collections" && <RevenueSources sources={kpi.sources} />}<CommissionShare amount={kpi.commission_amount} /></td>
-    <td className="kpi-actual">{formatKpi(kpiKey, kpi.actual)}</td>
-    <td className="kpi-target">{formatKpi(kpiKey, kpi.target)}</td>
-    <td className="kpi-progress">{ratio == null ? <span className="muted">—</span> : <div title={cumulative ? "条为完成比例，竖线为时间进度" : "条为实际 ÷ 目标"}>
-      <div className="kpi-meter" role="img" aria-label={cumulative ? `完成 ${percentText(ratio)}，时间进度 ${percentText(kpi.time_progress_percent)}` : `达成 ${percentText(ratio)}`}>
-        <i style={{ width: `${Math.min(100, Math.max(0, ratio))}%` }} />
-        {cumulative && <b style={{ left: `${Math.min(100, kpi.time_progress_percent)}%` }} />}
-      </div>
-      <small>{cumulative ? <>{percentText(ratio)}<span> / 时间 {percentText(kpi.time_progress_percent)}</span></> : percentText(ratio)}</small>
-    </div>}</td>
-    <td className="kpi-status">{kpi.reference ? <em className="plan-status reference">参考</em>
-      : <><em className={`plan-status ${kpi.status}`}>{PLAN_STATUS_LABEL[kpi.status]}</em>{gap && <small>{gap}</small>}</>}</td>
-  </tr>;
+function percentText(value: number): string {
+  return `${value.toLocaleString("zh-CN", { maximumFractionDigits: 1 })}%`;
 }
 
-function OperatingCostPanel({ review, canEdit, onSaved, reportError }: { review: DepartmentReview; canEdit: boolean; onSaved: () => void; reportError: (message: string | null) => void }) {
+const num = (value: string | null | undefined) => value == null ? null : Number(value);
+const clamp = (value: number) => Math.min(100, Math.max(0, value));
+
+/** A progress bar: the fill is the completion, the line is where the year (or the costed months) has got to. */
+function GoalBar({ fill, mark, label, empty = false, thin = false }: { fill: number | null; mark?: number | null; label: string; empty?: boolean; thin?: boolean }) {
+  return <div className={`goal-bar ${thin ? "thin" : ""} ${empty ? "blank" : ""}`} role={empty ? undefined : "img"} aria-label={empty ? undefined : label} aria-hidden={empty || undefined}>
+    {!empty && fill != null && <i style={{ width: `${clamp(fill)}%` }} />}
+    {mark != null && <b style={{ left: `${clamp(mark)}%` }} />}
+  </div>;
+}
+
+function Chip({ status }: { status: StatusText }) {
+  return <span className={`goal-chip ${status.tone}`}>{status.text}</span>;
+}
+
+/** 年度目标: 经营收入、经营成本、毛利率 as cards; 合同额、投入人天、利用率、在岗人数 as one small row (user 2026-11-28). */
+function GoalCards({ review, canEdit, openCost }: { review: DepartmentReview; canEdit: boolean; openCost: () => void }) {
+  const { kpis, operating } = review;
+  const revenue = kpis.revenue_excl_tax;
+  const cost = kpis.operating_cost;
+  const margin = kpis.gross_margin;
+  const profit = kpis.gross_profit;
+  const time = revenue.time_progress_percent;
+  const revenueExpected = expectedByNow(revenue);
+  const revenueGap = revenueExpected != null && revenue.actual != null ? revenueExpected - Number(revenue.actual) : null;
+  const costShare = costProgress(review);
+  const costExpected = expectedByNow(cost, costShare);
+  const months = operating.cost_entries.length;
+  const lastMonth = Number(review.month.slice(5));
+  const divisor = (1 + Number(operating.tax_rate_percent) / 100).toFixed(2);
+  const collections = kpis.collections;
+  return <section className="department-goals" aria-labelledby="goals-title">
+    <div className="goals-head"><h2 id="goals-title">年度目标</h2>
+      <span className="goals-legend"><span><i className="fill" />完成比例</span><span><i className="mark" />今天在全年的位置（{percentText(time)}）</span></span></div>
+    <div className="goal-cards">
+      <article className="goal-card" aria-labelledby="goal-revenue">
+        <div className="goal-card-head"><h3 id="goal-revenue">经营收入·不含税</h3><Chip status={statusText(revenue)} /></div>
+        <div className="goal-figure"><strong>{money(revenue.actual)}</strong><span>/ 目标 {money(revenue.target)}</span></div>
+        <GoalBar fill={revenue.completion_percent} mark={time} label={`经营收入完成 ${percentText(revenue.completion_percent ?? 0)}，时间进度 ${percentText(time)}`} />
+        <div className="goal-scale"><span>完成 {revenue.completion_percent != null ? percentText(revenue.completion_percent) : "—"}</span>{revenueExpected != null && <span>按进度应到 {money(String(revenueExpected))}</span>}</div>
+        <div className="goal-foot">
+          {revenueGap != null && revenueGap > 0 && <p>比进度少 <b className="bad">{money(String(revenueGap))}</b>。</p>}
+          <p>回款含税 {money(collections.actual)} ÷ {divisor}，以 CRM 为准{revenue.commission_amount && Number(revenue.commission_amount) ? `；其中软件佣金 ${money(revenue.commission_amount)}` : ""}。</p>
+          <RevenueSources sources={collections.sources} />
+        </div>
+      </article>
+
+      <article className="goal-card" aria-labelledby="goal-cost">
+        <div className="goal-card-head"><h3 id="goal-cost">经营成本</h3><Chip status={statusText(cost)} /></div>
+        <div className="goal-figure"><strong className={cost.actual == null ? "none" : ""}>{money(cost.actual)}</strong><span>/ 预算 {money(cost.target)}</span></div>
+        <GoalBar fill={cost.completion_percent} mark={cost.target ? costShare : null} empty={cost.actual == null} label={`经营成本占预算 ${percentText(cost.completion_percent ?? 0)}`} />
+        <div className="goal-scale"><span>{months ? `已录 ${months} 个月，截至 ${operating.cost_cutoff_month}` : `1–${lastMonth} 月都还没有录入`}</span>{costExpected != null && <span>按进度应控制在 {money(String(costExpected))} 以内</span>}</div>
+        {operating.missing_cost_months.length > 0 && <p className="goal-warn">缺 {operating.missing_cost_months.join("、")} 的成本，成本偏低、毛利偏高，仅供参考</p>}
+        <div className="goal-foot split">
+          <p>财务按月提供人工、绩效、差旅、外包、培训和其他成本。</p>
+          <button type="button" className={`button ${months ? "secondary" : "primary"}`} onClick={openCost}>{canEdit ? (months ? "查看与录入成本" : "录入经营成本") : "查看已录成本"}</button>
+        </div>
+      </article>
+
+      <article className="goal-card" aria-labelledby="goal-margin">
+        <div className="goal-card-head"><h3 id="goal-margin">毛利率</h3><Chip status={margin.status === "no_data" ? { text: "等经营成本", tone: "muted" } : statusText(margin)} /></div>
+        <div className="goal-figure"><strong className={margin.actual == null ? "none" : ""}>{margin.actual == null ? "—" : `${Number(margin.actual)}%`}</strong><span>/ 目标 {margin.target == null ? "—" : `${Number(Number(margin.target).toFixed(1))}%`}</span></div>
+        <GoalBar fill={margin.completion_percent} empty={margin.actual == null} label={`毛利率达成 ${percentText(margin.completion_percent ?? 0)}`} />
+        <div className="goal-scale"><span>毛利润 {money(profit.actual)}</span><span>目标毛利润 {money(profit.target)}</span></div>
+        <div className="goal-foot"><p>毛利率 =（经营收入·不含税 − 经营成本）÷ 经营收入·不含税，截至最近已录成本的月份{margin.as_of ? `（${margin.as_of}）` : ""}。</p></div>
+      </article>
+    </div>
+
+    <div className="goal-minor" aria-label="其他年度指标">
+      {(["new_contracts", "capacity_used", "utilization", "headcount"] as KpiKey[]).map(key => {
+        const kpi = kpis[key];
+        const cumulative = kpi.measure === "cumulative";
+        return <div key={key}>
+          <div className="minor-head"><span>{kpi.label}{key === "utilization" && review.utilization_by_month.length ? ` · ${Number(review.utilization_by_month[review.utilization_by_month.length - 1].month.slice(5))} 月` : ""}</span><Chip status={statusText(kpi)} /></div>
+          <div className="minor-value"><b>{formatKpiValue(key, kpi.actual)}</b><span>/ {key === "utilization" ? "目标 " : ""}{formatKpi(key, kpi.target)}</span></div>
+          <GoalBar thin fill={kpi.completion_percent} mark={cumulative ? kpi.time_progress_percent : null} label={`${kpi.label}完成 ${percentText(kpi.completion_percent ?? 0)}`} />
+          {key === "new_contracts" && <CommissionShare amount={kpi.commission_amount} />}
+        </div>;
+      })}
+    </div>
+  </section>;
+}
+
+function formatKpiValue(key: KpiKey, value: string | null): string {
+  if (value == null) return "—";
+  if (KPI_UNIT[key] === "days") return Number(value).toLocaleString("zh-CN", { maximumFractionDigits: 1 });
+  if (KPI_UNIT[key] === "people") return String(Number(value));
+  return formatKpi(key, value);
+}
+
+function AttentionList({ review, openView }: { review: DepartmentReview; openView?: (view: "settings" | "projects") => void }) {
+  const items = attentionItems(review);
+  if (!items.length) return null;
+  const go = (target: string) => document.getElementById(`dept-${target}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+  return <section className="panel department-attention" aria-labelledby="dept-attention-title">
+    <div className="panel-head"><div><h2 id="dept-attention-title">需要关注 {items.length} 件</h2><p>年度目标之外还需要跟进的事；建议动作见下方策略信号</p></div></div>
+    <div className="attention-grid">{items.map(item => <article key={item.key}>
+      <div className="attention-title"><h3>{item.title}</h3><span className={`attention-badge ${item.tone}`}>{item.badge}</span></div>
+      <p>{item.detail}</p>
+      {item.target === "settings"
+        ? openView && <button type="button" className="button secondary" onClick={() => openView("settings")}>去系统设置对照</button>
+        : <button type="button" className="link-button" onClick={() => go(item.target)}>{item.target === "receivables" ? "看应收账款" : "看每月利用率"}</button>}
+    </article>)}</div>
+  </section>;
+}
+
+/** D75, D79, D80 on this page: the department's receivables by overdue band, by owner, unmatched codes and follow-up. */
+function Receivables({ review, openView }: { review: DepartmentReview; openView?: (view: "settings" | "projects") => void }) {
+  const [allOwners, setAllOwners] = useState(false);
+  const summary = review.finance_receivables;
+  if (!summary) return <section className="panel department-receivables" id="dept-receivables"><div className="panel-head"><div><h2>应收账款</h2>
+    <p>还没有上传财务的《应收账款明细表》。在「项目/商机数据维护」中上传后，这里显示应收账龄、坏账与按销售的逾期应收。</p></div></div></section>;
+  const bands: Array<[string, string | null, string]> = [
+    ["未到期", summary.normal_amount, "normal"], ["逾期 1–30 天", summary.overdue_1_30_amount, "w1"],
+    ["31–60 天", summary.overdue_31_60_amount, "w2"], ["61–90 天", summary.overdue_61_90_amount, "w3"],
+    ["91 天以上", summary.overdue_91_plus_amount, "d"],
+  ];
+  const total = Number(summary.outstanding_amount ?? 0);
+  const owners = allOwners ? summary.by_owner : summary.by_owner.slice(0, 5);
+  const followUp = review.payment_follow_up;
+  return <section className="panel department-receivables" id="dept-receivables" aria-labelledby="dept-ar-title">
+    <div className="panel-head"><div><h2 id="dept-ar-title">应收账款</h2><p>财务周报 · 截至 {summary.report_date} · 已开票、客户尚未支付</p></div>
+      <div className="ar-received"><span>本周回款 <b>{wanYuan(summary.week_received_amount)}</b></span><span>本月回款 <b>{wanYuan(summary.month_received_amount)}</b></span></div></div>
+    <div className="ar-body">
+      <div className="ar-total"><strong>{wanYuan(summary.outstanding_amount)}</strong><span>{summary.invoices} 张发票待收</span>
+        {Number(summary.bad_debt_amount) > 0 && <span className="bad">另有已计提坏账 {wanYuan(summary.bad_debt_amount)}（不在上面合计里）</span>}</div>
+      {total > 0 && <div className="aging-bar" role="img" aria-label={bands.map(([label, value]) => `${label} ${wanYuan(value)}`).join("，")}>
+        {bands.filter(([, value]) => Number(value) > 0).map(([label, value, tone]) => <i key={label} className={tone} style={{ width: `${Number(value) / total * 100}%` }} title={`${label} ${wanYuan(value)}`} />)}
+      </div>}
+      <ul className="aging-legend">{bands.map(([label, value, tone]) => <li key={label}><i className={tone} />{label}<b className={tone === "d" && Number(value) > 0 ? "bad" : ""}>{wanYuan(value)}</b></li>)}</ul>
+      <div className="ar-columns">
+        {summary.by_owner.length > 0 && <div className="table-wrap ar-owners"><table>
+          <thead><tr><th>销售</th><th className="num">待收</th><th className="num">其中逾期</th></tr></thead>
+          <tbody>{owners.map(item => <tr key={item.owner}>
+            <td>{item.crm_owner ?? item.finance_names.join("、")}{item.crm_owner ? <small>{item.finance_names.join("、")}</small> : <small className="warn-text">未对照</small>}</td>
+            <td className="num">{wanYuan(item.outstanding_amount)}</td>
+            <td className={`num ${Number(item.overdue_amount) > 0 ? "bad" : ""}`}>{wanYuan(item.overdue_amount)}</td>
+          </tr>)}
+          {summary.by_owner.length > 5 && <tr><td colSpan={3} className="fold-cell"><button type="button" className="link-button" onClick={() => setAllOwners(!allOwners)}>{allOwners ? "只看前 5 位" : `其余 ${summary.by_owner.length - 5} 位 · 展开`}</button></td></tr>}</tbody>
+        </table></div>}
+        <div className="ar-notes">
+          {summary.unmatched_codes.length > 0 && <details className="ar-note">
+            <summary><b>{summary.unmatched_codes.length} 个项目代码在系统里对不上</b><span>展开</span></summary>
+            <p>这些发票待收 {wanYuan(summary.unmatched_amount)}，已计入上面的合计，但不在任何项目的详情里。CRM 导入这些合同后会自动对上。</p>
+            <p className="codes">{summary.unmatched_codes.join("、")}</p>
+          </details>}
+          {followUp && (followUp.shortfall_projects > 0 || followUp.crm_difference_projects > 0) && <div className="ar-note">
+            <b>回款跟进</b>
+            <p>{[followUp.shortfall_projects ? `部分到账缺口${followUp.shortfall_amount != null ? ` ${wanYuan(followUp.shortfall_amount)}` : ""}（${followUp.shortfall_projects} 个项目${followUp.overdue_shortfall_projects ? `，${followUp.overdue_shortfall_projects} 个已过预计到账日期` : ""}）` : "没有部分到账的缺口",
+              followUp.crm_difference_projects ? `${followUp.crm_difference_projects} 个项目的系统确认与 CRM 回款不一致（提醒）` : ""].filter(Boolean).join("；")}。</p>
+            {openView && <button type="button" className="link-button" onClick={() => openView("projects")}>在项目管理中查看</button>}
+          </div>}
+        </div>
+      </div>
+    </div>
+  </section>;
+}
+
+function OperatingCostPanel({ review, canEdit, sectionRef, close, onSaved, reportError }: { review: DepartmentReview; canEdit: boolean; sectionRef: React.RefObject<HTMLElement | null>; close: () => void; onSaved: () => void; reportError: (message: string | null) => void }) {
   const operating = review.operating;
   const thisMonth = new Date().toISOString().slice(0, 7);
   const latestMonth = review.year === Number(thisMonth.slice(0, 4)) ? thisMonth : `${review.year}-12`;
-  const [month, setMonth] = useState(latestMonth);
+  const [month, setMonth] = useState(review.month || latestMonth);
   const existing = operating.cost_entries.find(entry => entry.month === month);
   const [values, setValues] = useState<Record<CostField, string>>(() => Object.fromEntries(COST_FIELDS.map(f => [f, ""])) as Record<CostField, string>);
   const [notes, setNotes] = useState("");
@@ -252,11 +363,11 @@ function OperatingCostPanel({ review, canEdit, onSaved, reportError }: { review:
     }
   }
 
-  return <section className="panel department-costs">
-    <div className="panel-head"><div><h2>经营成本（财务录入）</h2>
-      <p>财务线下提供，按月录入人工成本、绩效奖金、差旅费、外包成本、培训成本、其他。毛利润 = 经营收入·不含税 − 经营成本，毛利率 = 毛利润 ÷ 经营收入·不含税，与收入同样截至最近已录成本的月份。{operating.cost_cutoff_month ? `当前截至 ${operating.cost_cutoff_month}。` : "本年度还没有录入。"}</p>
+  return <section className="panel department-costs" ref={sectionRef} aria-labelledby="dept-cost-title">
+    <div className="panel-head"><div><h2 id="dept-cost-title">经营成本</h2>
+      <p>财务线下提供，按月录入。毛利润 = 经营收入·不含税 − 经营成本，与收入同样截至最近已录成本的月份。{operating.cost_cutoff_month ? `当前截至 ${operating.cost_cutoff_month}。` : "本年度还没有录入。"}</p>
       {operating.missing_cost_months.length > 0 && <p className="cost-missing">未录入的月份：{operating.missing_cost_months.join("、")}（毛利计算中按缺失处理，不按 0 计）</p>}
-    </div></div>
+    </div><button type="button" className="button secondary" onClick={close}>收起</button></div>
     {operating.cost_entries.length > 0 && <div className="table-wrap"><table>
       <thead><tr><th>月份</th>{COST_FIELDS.map(f => <th key={f}>{COST_LABEL[f]}</th>)}<th>合计</th><th>录入人</th></tr></thead>
       <tbody>{operating.cost_entries.map(entry => <tr key={entry.month}><td>{entry.month}</td>
@@ -275,14 +386,14 @@ function OperatingCostPanel({ review, canEdit, onSaved, reportError }: { review:
 }
 
 function SignalPanel({ review, onChanged }: { review: DepartmentReview; onChanged: () => void }) {
-  return <section className="panel department-signals">
-    <div className="panel-head"><div><h2>策略信号</h2><p>按优先级排列：推动验收回款 → 争取新合同 → 释放资源。每条信号都附触发依据，由部门管理者决定是否采纳。依赖经营口径的「控制成本」「招聘或外部支援」随经营口径暂停。</p></div></div>
-    <ol className="signal-list">
+  return <section className="panel department-signals" aria-labelledby="dept-signal-title">
+    <div className="panel-head"><div><h2 id="dept-signal-title">策略信号</h2><p>规则给出的建议动作，按优先级排列，附触发依据；是否采纳由部门管理者决定</p></div></div>
+    {review.signals.length ? <ol className="signal-list">
       {review.signals.map((signal, index) => <li key={signal.signal} className={`signal ${signal.signal}`}>
-        <div className="signal-head"><span className="signal-rank">{index + 1}</span><strong>{signal.label}</strong></div>
-        <ul>{signal.evidence.map(item => <li key={item}>{item}</li>)}</ul>
+        <span className="signal-rank">{index + 1}</span>
+        <div><strong>{signal.label}</strong><ul>{signal.evidence.map(item => <li key={item}>{item}</li>)}</ul></div>
       </li>)}
-    </ol>
+    </ol> : <p className="department-empty">没有触发的策略信号。</p>}
     <StrategyAiPanel notes={review.aiStrategyNotes ?? []} proposals={review.aiStrategyProposals ?? []}
       canApprove={Boolean(review.canApproveStrategy)} onChanged={onChanged} gaps={review.aiStrategyGaps ?? []} history={review.aiStrategyHistory ?? []} />
   </section>;
@@ -292,22 +403,30 @@ function UtilizationPanel({ review }: { review: DepartmentReview }) {
   const rows = review.utilization_by_month;
   const target = review.plan?.utilization_target_percent != null ? Number(review.plan.utilization_target_percent) : null;
   const top = Math.max(100, target ?? 0, ...rows.map(r => r.utilization_percent));
-  const latest = rows[rows.length - 1];
-  return <section className="panel department-utilization">
-    <div className="panel-head"><div><h2>月度产能利用率</h2><p>当月项目工时 ÷（在岗人数 × 当月中国工作日 × 标准每日小时数），内部代码不计入。{target != null ? `虚线为年度目标 ${target}%。` : ""}</p></div></div>
-    {rows.length === 0 ? <p className="department-empty">本年度还没有工时数据。</p> : <div className="util-chart" role="img" aria-label={`${review.year} 年各月利用率，最近一月 ${latest?.utilization_percent}%`}>
-      {target != null && <i className="util-target" style={{ bottom: `${target / top * 100}%` }} />}
-      {rows.map(row => <div key={row.month} className="util-col" title={`${row.month}：${row.utilization_percent}%（${row.active_employees} 人）`}>
-        <div className="util-bar" style={{ height: `${row.utilization_percent / top * 100}%` }} />
-        {row === latest && <b>{row.utilization_percent}%</b>}
-        <small>{Number(row.month.slice(5))} 月</small>
-      </div>)}
-    </div>}
-    {rows.length > 0 && <details className="department-data"><summary>查看数据</summary>
-      <table><thead><tr><th>月份</th><th>利用率</th><th>在岗人数</th></tr></thead><tbody>
-        {rows.map(row => <tr key={row.month}><td>{row.month}</td><td>{row.utilization_percent}%</td><td>{row.active_employees}</td></tr>)}
-      </tbody></table>
-    </details>}
+  const scale = (value: number) => value / top * 85;
+  const below = target != null ? rows.filter(row => row.utilization_percent < target) : [];
+  const over = rows.filter(row => row.utilization_percent > 100);
+  const monthLabel = (month: string) => `${Number(month.slice(5))} 月`;
+  const notes = [
+    target != null ? (below.length ? `${below.map(row => `${monthLabel(row.month)}（${row.utilization_percent}%）`).join("、")}低于目标` : "每个月都达到目标") : "",
+    over.length ? `${over.map(row => monthLabel(row.month)).join("、")}超过 100%` : "",
+  ].filter(Boolean);
+  return <section className="panel department-utilization" id="dept-utilization" aria-labelledby="dept-util-title">
+    <div className="panel-head"><div><h2 id="dept-util-title">每月产能利用率与在岗人数</h2><p>当月项目工时 ÷（在岗人数 × 工作日 × 每日标准小时），内部代码不计入{target != null ? `；虚线为目标 ${target}%` : ""}</p></div></div>
+    {rows.length === 0 ? <p className="department-empty">本年度还没有工时数据。</p> : <>
+      <div className="util-chart" role="img" aria-label={`${review.year} 年各月利用率：${rows.map(row => `${monthLabel(row.month)} ${row.utilization_percent}%`).join("，")}`}
+        style={{ gridTemplateColumns: `repeat(${rows.length}, minmax(0, 1fr))` }}>
+        {target != null && <i className="util-target" style={{ bottom: `${scale(target)}%` }} />}
+        {rows.map(row => {
+          const low = target != null && row.utilization_percent < target;
+          return <div key={row.month} className={`util-col ${low ? "low" : ""}`} title={`${row.month}：${row.utilization_percent}%（${row.active_employees} 人）`}>
+            <span>{row.utilization_percent}</span><i style={{ height: `${scale(row.utilization_percent)}%` }} />
+          </div>;
+        })}
+      </div>
+      <div className="util-axis" style={{ gridTemplateColumns: `repeat(${rows.length}, minmax(0, 1fr))` }}>{rows.map(row => <span key={row.month}>{monthLabel(row.month)}</span>)}</div>
+      <div className="util-axis people" style={{ gridTemplateColumns: `repeat(${rows.length}, minmax(0, 1fr))` }}>{rows.map((row, index) => <span key={row.month}>{row.active_employees}{index === 0 ? " 人" : ""}</span>)}</div>
+      {notes.length > 0 && <p className="util-note">{notes.join("；")}。</p>}
+    </>}
   </section>;
 }
-

@@ -133,9 +133,8 @@ export function StrategyAiPanel({ notes, proposals, canApprove, onChanged, gaps 
   const [adopting, setAdopting] = useState<string | null>(null);
   if (!notes.length && !proposals.length && !gaps.length && !history.length) {
     // An empty panel says how strategies get here instead of disappearing (user 2026-11-23).
-    return <div className="ai-strategy ai-empty">
-      <h3>部门策略（AI） <span className="ai-tag">经批准</span></h3>
-      <p className="ai-muted">暂无部门策略（AI）。在 PM Assistant 中询问部门经营策略（例如「本月部门应优先做什么？」），点「提交审批」并由管理员或部门负责人批准后，会出现在这里并可分解到项目干预。</p>
+    return <div className="ai-strategy ai-empty compact">
+      <p className="ai-muted">暂无部门策略（AI）：在 PM Assistant 中询问部门经营策略并点「提交审批」，由管理员或部门负责人批准后出现在这里。</p>
     </div>;
   }
   async function act(run: () => Promise<void>, done: string) {
