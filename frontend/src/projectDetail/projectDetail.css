@@ -21,7 +21,7 @@
 .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 18px; margin-top: 18px; }
 .detail-grid > .detail-card { margin-top: 0; }
 .detail-figure span { color: var(--text-secondary); font-size: var(--fs-sm); }
-.detail-figure strong { display: block; font-size: 26px; font-weight: 700; letter-spacing: -.4px; font-variant-numeric: tabular-nums; }
+.detail-figure strong { display: block; font-size: var(--fs-2xl); font-weight: 700; letter-spacing: -.4px; font-variant-numeric: tabular-nums; }
 .detail-figure em { color: var(--text-secondary); font-size: var(--fs-md); font-style: normal; font-weight: 600; }
 .money-bar { display: flex; gap: 2px; height: 14px; overflow: hidden; border-radius: 7px; background: var(--line-subtle); }
 .money-bar i, .money-legend i { display: block; }
@@ -64,7 +64,7 @@
 /* 需要处理: one item per node or alert */
 .attention { margin-top: 0; overflow: hidden; border: 1px solid var(--line-subtle); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); }
 .attention-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; padding: 16px 20px; border-bottom: 1px solid var(--line-subtle); }
-.attention-head h3 { margin: 0; font-size: 17px; }
+.attention-head h3 { margin: 0; font-size: var(--fs-lg); }
 .attention-head small { display: block; margin-top: 2px; color: var(--text-secondary); font-size: var(--fs-sm); }
 .attention-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .confirmer { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: var(--fs-sm); }
@@ -75,7 +75,7 @@
 .attention-item.critical .attention-icon { background: var(--danger-soft); color: var(--danger); }
 .attention-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .attention-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
-.attention-title strong { font-size: 15px; }
+.attention-title strong { font-size: var(--fs-md); }
 .attention-title .state { color: var(--warning); font-size: var(--fs-sm); font-weight: 700; }
 .attention-item.critical .attention-title .state { color: var(--danger); }
 .attention-title small { color: var(--text-tertiary); font-size: var(--fs-sm); }
@@ -90,7 +90,7 @@
 
 /* 计划与回款 */
 .plan-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; padding: 16px 20px; border-bottom: 1px solid var(--line-subtle); }
-.plan-head h3 { margin: 0; font-size: 17px; }
+.plan-head h3 { margin: 0; font-size: var(--fs-lg); }
 .plan-head small { display: block; margin-top: 2px; color: var(--text-secondary); font-size: var(--fs-sm); }
 .plan-forms .inline-form { margin: 16px 20px; }
 .plan-row { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 12px; padding: 16px 20px; border-top: 1px solid var(--line-subtle); }
@@ -101,7 +101,7 @@
 .plan-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .plan-title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; }
 .plan-title div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-.plan-title strong { font-size: 15px; }
+.plan-title strong { font-size: var(--fs-md); }
 .plan-title small { color: var(--text-secondary); font-size: var(--fs-sm); }
 .plan-title b { color: var(--text-secondary); font-size: var(--fs-sm); }
 .plan-row.overdue .plan-title b { color: var(--danger); }
@@ -143,7 +143,7 @@
 .chart-legend .gap, .month-col .gap { background: #e0a23a; }
 .month-chart { display: grid; gap: 8px; align-items: end; height: 190px; border-bottom: 1px solid var(--line); }
 .month-col { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
-.month-col span { margin-bottom: 4px; color: var(--text-secondary); font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
+.month-col span { margin-bottom: 4px; color: var(--text-secondary); font-size: var(--fs-xs); text-align: center; font-variant-numeric: tabular-nums; }
 .month-col span.top { color: var(--text); font-weight: 700; }
 .month-col i { display: block; min-height: 2px; }
 .month-col i:first-of-type { border-radius: 4px 4px 0 0; }
