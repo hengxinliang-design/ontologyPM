@@ -1,449 +1,424 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
-import type { OntologyLinkType, OntologyObjectType, OntologyObjectTypeGroup, OntologySchema } from "./types";
+import { useMemo, useRef, useState } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
+import type { OntologyLinkType, OntologyObjectType, OntologySchema } from "./types";
 
-// Ontology map by object type group (D67, user 2026-11-16, after the Palantir 「在图上探索对象类型组」 view):
-// a group's types and the links between them; types of other groups that link in are grey with dashed links.
-// One badge per linked pair says how many link types join them and lists them on click; a type opens a menu
-// (预览 / 开始探索 / 在图中隐藏). Presentation only: groups, links and types all come from the ontology schema.
+// Ontology map (D67, user 2026-11-16; reworked in v1.55 after the user asked to keep the full-width graph and improve it):
+// every object type group has a fixed area, so the map looks the same every time; a type shows its object count;
+// clicking a type focuses it (its neighbours stay lit, the links are labelled with name and cardinality); a group chip
+// highlights the group in place; 「找路径」 lights the shortest route between two types and opens it as an object set query.
+// Presentation only: groups, links and types all come from the ontology schema.
 
-const NODE_H = 38;
-/** Canvas in CSS pixels, so labels keep their size; the layout spreads to the panel's width. */
-export type Canvas = { w: number; h: number };
-const DEFAULT_CANVAS: Canvas = { w: 1000, h: 560 };
-const CARDINALITY: Record<string, string> = { one_to_one: "一对一", one_to_many: "一对多", many_to_one: "多对一", many_to_many: "多对多" };
+/** The stage in canvas units; boxes and labels are HTML placed in percent of it, links an SVG stretched over it. */
+export const CANVAS = { w: 1200, h: 660 };
 export const GROUP_COLORS = ["#2f6fde", "#16967a", "#8a5cd6", "#c98314", "#cf4a7c", "#5b7290"];
+/** Darker shades of the group colours for text on the group's tinted area (4.5:1 on it). */
+const GROUP_INKS = ["#2459b8", "#0d6e59", "#6a42b3", "#865307", "#a53260", "#46596f"];
+const CARDINALITY: Record<string, string> = { one_to_one: "一对一", one_to_many: "一对多", many_to_one: "多对一", many_to_many: "多对多" };
+const OTHER_GROUP = "__other";
 
-export interface GraphNode { apiName: string; label: string; width: number; external: boolean; x: number; y: number }
-export interface GraphEdge { key: string; a: string; b: string; links: OntologyLinkType[]; external: boolean }
+export interface Zone { apiName: string; label: string; color: string; ink: string; rgb: string; x: number; y: number; w: number; h: number; members: string[] }
+export interface Placement { zones: Zone[]; at: Map<string, { x: number; y: number }>; groupOf: Map<string, string>; fixed: boolean }
+export interface GraphEdge { key: string; a: string; b: string; links: OntologyLinkType[] }
+export interface PathStep { type: string; link: OntologyLinkType | null; forward: boolean }
 
-/** Width of a node box: CJK glyphs are about a font size wide, Latin about half. */
-export function nodeWidth(label: string): number {
-  const units = [...label].reduce((sum, ch) => sum + (/[⺀-鿿＀-￯]/.test(ch) ? 1 : 0.58), 0);
-  return Math.max(92, Math.round(units * 13 + 44));
+// Positions for the registered ontology (10.0.0), checked so that no link runs under a box it does not join.
+// Used only while every group and type is still here; otherwise placeTypes lays the groups out on a grid.
+const FIXED_ZONES: Record<string, [number, number, number, number]> = {
+  projectContract: [400, 118, 420, 334], deliveryPayment: [16, 476, 1168, 168], workResource: [844, 118, 340, 334],
+  operatingBasis: [16, 16, 360, 200], aiWriteback: [16, 240, 360, 212]
+};
+const FIXED_AT: Record<string, [number, number]> = {
+  Project: [610, 335], Customer: [610, 175], Contract: [470, 235], Opportunity: [750, 235], CostObject: [760, 370],
+  Employee: [960, 235], TimeEntry: [1080, 335], LoadForecastModel: [1000, 420],
+  AnnualOperatingPlan: [260, 100], OperatingCost: [95, 100], OperatingPolicy: [110, 180],
+  AiRiskFlag: [110, 300], AiStrategyNote: [110, 420], AiProposal: [240, 355],
+  Intervention: [130, 580], CrmReceiptChange: [360, 600], PaymentTerm: [520, 600], Milestone: [770, 600], PaymentNode: [640, 530],
+  FinanceReceivable: [930, 600], FinanceOwner: [1090, 600]
+};
+
+function rgb(hex: string): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
 }
 
-/** The types a view shows: the group's members, plus types of other groups linked to them (external). */
-export function graphNodes(schema: OntologySchema, group: string, hidden: ReadonlySet<string>): Array<{ type: OntologyObjectType; external: boolean }> {
-  const members = group === "all" ? null : new Set(schema.objectTypeGroups.find(g => g.apiName === group)?.members ?? []);
-  const linked = new Set<string>();
-  if (members) for (const link of schema.linkTypes) {
-    if (members.has(link.sourceObjectType) && !members.has(link.targetObjectType)) linked.add(link.targetObjectType);
-    if (members.has(link.targetObjectType) && !members.has(link.sourceObjectType)) linked.add(link.sourceObjectType);
+/** Each type in its first group's area: the hand-checked layout while the ontology matches it, else a grid of areas. */
+export function placeTypes(schema: OntologySchema): Placement {
+  const groupOf = new Map<string, string>();
+  schema.objectTypeGroups.forEach(g => g.members.forEach(m => { if (!groupOf.has(m)) groupOf.set(m, g.apiName); }));
+  const known = new Set(schema.objectTypes.map(t => t.apiName));
+  const ungrouped = schema.objectTypes.filter(t => !groupOf.has(t.apiName)).map(t => t.apiName);
+  ungrouped.forEach(t => groupOf.set(t, OTHER_GROUP));
+  const groups = [
+    ...schema.objectTypeGroups.map((g, i) => ({ apiName: g.apiName, label: g.displayName, color: GROUP_COLORS[i % GROUP_COLORS.length], ink: GROUP_INKS[i % GROUP_INKS.length] })),
+    ...(ungrouped.length ? [{ apiName: OTHER_GROUP, label: "未分组", color: GROUP_COLORS[5], ink: GROUP_INKS[5] }] : [])
+  ];
+  const membersOf = (group: string) => schema.objectTypes.filter(t => groupOf.get(t.apiName) === group).map(t => t.apiName);
+
+  const fixed = !ungrouped.length && schema.objectTypeGroups.every(g => FIXED_ZONES[g.apiName])
+    && schema.objectTypes.every(t => {
+      const p = FIXED_AT[t.apiName], z = FIXED_ZONES[groupOf.get(t.apiName)!];
+      return p && z && p[0] > z[0] && p[0] < z[0] + z[2] && p[1] > z[1] && p[1] < z[1] + z[3];
+    });
+  const at = new Map<string, { x: number; y: number }>();
+  let zones: Zone[];
+  if (fixed) {
+    zones = groups.map(g => {
+      const [x, y, w, h] = FIXED_ZONES[g.apiName];
+      return { ...g, rgb: rgb(g.color), x, y, w, h, members: membersOf(g.apiName) };
+    });
+    schema.objectTypes.forEach(t => at.set(t.apiName, { x: FIXED_AT[t.apiName][0], y: FIXED_AT[t.apiName][1] }));
+  } else {
+    const cols = Math.max(1, Math.ceil(Math.sqrt(groups.length)));
+    const rows = Math.max(1, Math.ceil(groups.length / cols));
+    const gap = 16, zw = (CANVAS.w - gap * (cols + 1)) / cols, zh = (CANVAS.h - gap * (rows + 1)) / rows;
+    zones = groups.map((g, i) => {
+      const x = gap + (i % cols) * (zw + gap), y = gap + Math.floor(i / cols) * (zh + gap);
+      const members = membersOf(g.apiName);
+      const perRow = Math.max(1, Math.floor((zw - 20) / 180)), lines = Math.max(1, Math.ceil(members.length / perRow));
+      members.forEach((m, j) => {
+        const inRow = Math.min(perRow, members.length - Math.floor(j / perRow) * perRow);
+        at.set(m, { x: x + (zw / (inRow + 1)) * ((j % perRow) + 1), y: y + 40 + ((zh - 50) / (lines + 1)) * (Math.floor(j / perRow) + 1) });
+      });
+      return { ...g, rgb: rgb(g.color), x, y, w: zw, h: zh, members };
+    });
   }
-  return schema.objectTypes
-    .filter(t => !hidden.has(t.apiName) && (!members || members.has(t.apiName) || linked.has(t.apiName)))
-    .map(type => ({ type, external: !!members && !members.has(type.apiName) }));
+  schema.objectTypes.forEach(t => { if (!known.has(t.apiName)) at.delete(t.apiName); });
+  return { zones, at, groupOf, fixed };
 }
 
-/** One edge per unordered pair of shown types, carrying every link type between them; links between two external types are left out. */
-export function graphEdges(links: OntologyLinkType[], shown: Map<string, boolean>): GraphEdge[] {
+/** One edge per linked pair of types, carrying every link type between them. */
+export function graphEdges(links: OntologyLinkType[], shown: ReadonlySet<string>): GraphEdge[] {
   const edges = new Map<string, GraphEdge>();
   for (const link of links) {
     const a = link.sourceObjectType, b = link.targetObjectType;
-    if (a === b || !shown.has(a) || !shown.has(b) || (shown.get(a) && shown.get(b))) continue;
-    const [x, y] = [a, b].sort();
-    const key = `${x}|${y}`;
-    const edge = edges.get(key) ?? { key, a: x, b: y, links: [], external: !!(shown.get(a) || shown.get(b)) };
+    if (a === b || !shown.has(a) || !shown.has(b)) continue;
+    const key = [a, b].sort().join("|");
+    const edge = edges.get(key) ?? { key, a, b, links: [] };
     edge.links.push(link);
     edges.set(key, edge);
   }
   return [...edges.values()];
 }
 
-type Box = { apiName: string; width: number; external: boolean };
-type Point = { x: number; y: number };
-
-/**
- * Hub layout, deterministic: the same view always looks the same.
- * The most linked type of the view sits in the middle (项目 links to 12 of the 27 link types); the view's other types
- * sit on a ring (two staggered rings when many) in group order, so a group reads as one arc; types of other groups sit
- * on an outer ring, each next to the types it links to. 48 rotations, ring sizes and ring orders are tried and scored (boxes that
- * touch, links that run through a box, badges on a box); the best is used, and 「重新布局」 steps to the next best.
- * (A force layout was tried first: the two types without links drifted to the edges and squeezed the rest.)
- */
-export function layout(nodes: Box[], edges: GraphEdge[], turn = 0, canvas: Canvas = DEFAULT_CANVAS): Map<string, Point> {
-  if (!nodes.length) return new Map();
-  const candidates: Array<{ pos: Map<string, Point>; score: number }> = [];
-  for (const chained of [false, true]) for (let step = 0; step < 12; step++) for (const size of [1, 1.12]) {
-    const pos = arrange(nodes, edges, (step / 12) * Math.PI * 2, size, canvas, chained);
-    candidates.push({ pos, score: layoutScore(nodes, edges, pos) });
-  }
-  candidates.sort((a, b) => a.score - b.score);
-  return candidates[turn % candidates.length].pos;
-}
-
-/** Ring order that puts linked types next to each other, so a link between two ring types does not cross the middle. */
-function chain(members: Box[], edges: GraphEdge[]): Box[] {
-  const linked = (a: string, b: string) => edges.some(e => (e.a === a && e.b === b) || (e.a === b && e.b === a));
-  const order: Box[] = [];
-  const left = [...members];
-  while (left.length) {
-    const last = order[order.length - 1];
-    const next = last ? left.findIndex(n => linked(last.apiName, n.apiName)) : 0;
-    order.push(left.splice(next >= 0 ? next : 0, 1)[0]);
-  }
-  return order;
-}
-
-/** Lower is better: touching boxes weigh most, then links through a box, then badges on a box. */
-export function layoutScore(nodes: Box[], edges: GraphEdge[], pos: Map<string, Point>): number {
-  let score = 0;
-  for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
-    const a = pos.get(nodes[i].apiName)!, b = pos.get(nodes[j].apiName)!;
-    if (Math.abs(a.x - b.x) < (nodes[i].width + nodes[j].width) / 2 + 8 && Math.abs(a.y - b.y) < NODE_H + 6) score += 100;
-  }
-  const boxes = nodes.map(n => ({ ...pos.get(n.apiName)!, width: n.width, apiName: n.apiName }));
-  for (const edge of edges) {
-    const a = pos.get(edge.a)!, b = pos.get(edge.b)!;
-    for (const box of boxes) {
-      if (box.apiName === edge.a || box.apiName === edge.b) continue;
-      for (let k = 1; k < 30; k++) {
-        const x = a.x + ((b.x - a.x) * k) / 30, y = a.y + ((b.y - a.y) * k) / 30;
-        if (Math.abs(x - box.x) < box.width / 2 + 4 && Math.abs(y - box.y) < NODE_H / 2 + 4) { score += 10; break; }
+/** The shortest route between two types over links in either direction (first found among equals, in link order). */
+export function findPath(schema: OntologySchema, from: string, to: string): PathStep[] | null {
+  if (from === to) return [{ type: from, link: null, forward: true }];
+  const previous = new Map<string, PathStep & { from: string }>();
+  const seen = new Set([from]);
+  const queue = [from];
+  while (queue.length) {
+    const current = queue.shift()!;
+    for (const link of schema.linkTypes) {
+      const forward = link.sourceObjectType === current;
+      if (!forward && link.targetObjectType !== current) continue;
+      const next = forward ? link.targetObjectType : link.sourceObjectType;
+      if (seen.has(next)) continue;
+      seen.add(next);
+      previous.set(next, { type: next, link, forward, from: current });
+      if (next === to) {
+        const steps: PathStep[] = [];
+        for (let k: string | undefined = to; k && k !== from; k = previous.get(k)?.from) {
+          const step = previous.get(k)!;
+          steps.unshift({ type: step.type, link: step.link, forward: step.forward });
+        }
+        return [{ type: from, link: null, forward: true }, ...steps];
       }
+      queue.push(next);
     }
-    const badge = badgePoint(a, b, boxes);
-    if (boxes.some(box => Math.abs(box.x - badge.x) < box.width / 2 + 20 && Math.abs(box.y - badge.y) < NODE_H / 2 + 10)) score += 6;
   }
-  return score;
+  return null;
 }
 
-function arrange(nodes: Box[], edges: GraphEdge[], rotation: number, size: number, { w: W, h: H }: Canvas, chained = false): Map<string, Point> {
-  const pos = new Map<string, Point>();
-  const degree = new Map<string, number>();
-  for (const edge of edges) for (const end of [edge.a, edge.b]) degree.set(end, (degree.get(end) ?? 0) + 1);
-  const inner = nodes.filter(n => !n.external);
-  const outer = nodes.filter(n => n.external);
-  const hub = inner.length > 2 ? [...inner].sort((a, b) => (degree.get(b.apiName) ?? 0) - (degree.get(a.apiName) ?? 0))[0] : undefined;
-  const members = inner.filter(n => n !== hub);
-  const ring = chained ? chain(members, edges) : members;
-  const cx = W / 2, cy = H / 2;
-  const start = -Math.PI / 2 + rotation;
-  const outerRx = W / 2 - 105, outerRy = H / 2 - 62;
-  const spread = outer.length ? { rx: outerRx * 0.62 * size, ry: outerRy * 0.59 * size, stagger: 0.8 } : { rx: W / 2 - 125, ry: H / 2 - 70, stagger: 0.76 / size };
-  if (hub) pos.set(hub.apiName, { x: cx, y: cy });
-  ring.forEach((node, i) => {
-    const angle = start + (i / ring.length) * Math.PI * 2;
-    const r = ring.length > 6 && i % 2 === 1 ? spread.stagger : 1;
-    pos.set(node.apiName, { x: cx + Math.cos(angle) * spread.rx * r, y: cy + Math.sin(angle) * spread.ry * r });
-  });
-  // Outer types go where the types they link to are, half a ring step off so they sit between ring types.
-  const anchor = (apiName: string) => {
-    const linked = edges.filter(e => e.a === apiName || e.b === apiName).map(e => pos.get(e.a === apiName ? e.b : e.a)).filter(Boolean) as Point[];
-    if (!linked.length) return Math.PI;
-    const x = linked.reduce((sum, p) => sum + p.x - cx, 0), y = linked.reduce((sum, p) => sum + p.y - cy, 0);
-    return Math.abs(x) + Math.abs(y) < 1 ? start : Math.atan2(y / spread.ry, x / spread.rx);
-  };
-  const offset = ring.length ? Math.PI / ring.length : 0;
-  const ordered = outer.map(node => ({ node, angle: anchor(node.apiName) + offset })).sort((a, b) => a.angle - b.angle);
-  const slot = (Math.PI * 2) / Math.max(1, ordered.length);
-  let previous = -Infinity;
-  ordered.forEach(({ node, angle }, i) => {
-    const a = Math.max(angle, previous + slot * 0.85, ordered[0].angle + i * slot * 0.85);
-    previous = a;
-    const r = ordered.length > 8 && i % 2 === 1 ? 0.9 : 1;
-    pos.set(node.apiName, { x: cx + Math.cos(a) * outerRx * r, y: cy + Math.sin(a) * outerRy * r });
-  });
-  separate(nodes, pos, { w: W, h: H }, hub?.apiName);
-  return pos;
+/** Cardinality as read from one end: 「项目 → 客户」 is 多对一, 「客户 → 项目」 一对多. */
+export function cardinalityFrom(link: OntologyLinkType, forward: boolean): string {
+  const flipped: Record<string, string> = { one_to_many: "many_to_one", many_to_one: "one_to_many" };
+  return CARDINALITY[forward ? link.cardinality : flipped[link.cardinality] ?? link.cardinality] ?? link.cardinality;
 }
 
-/** Where a pair's 「↔ N」 badge goes: the middle of the line, or the nearest point along it that is clear of every box. */
-export function badgePoint(a: { x: number; y: number }, b: { x: number; y: number },
-  boxes: Array<{ x: number; y: number; width: number }>): { x: number; y: number } {
-  const at = (t: number) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
-  const clear = (p: { x: number; y: number }) => boxes.every(box => Math.abs(box.x - p.x) >= box.width / 2 + 22 || Math.abs(box.y - p.y) >= NODE_H / 2 + 12);
-  for (const t of [0.5, 0.42, 0.58, 0.35, 0.65, 0.3, 0.7, 0.25, 0.75]) if (clear(at(t))) return at(t);
-  return at(0.5);
+function curve(a: { x: number; y: number }, b: { x: number; y: number }) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const c = { x: (a.x + b.x) / 2 - dy * 0.07, y: (a.y + b.y) / 2 + dx * 0.07 };
+  const point = (u: number) => ({ x: (1 - u) ** 2 * a.x + 2 * (1 - u) * u * c.x + u * u * b.x, y: (1 - u) ** 2 * a.y + 2 * (1 - u) * u * c.y + u * u * b.y });
+  return { d: `M${a.x} ${a.y} Q${Math.round(c.x)} ${Math.round(c.y)} ${b.x} ${b.y}`, point, length: Math.hypot(dx, dy) };
 }
 
-/** Pushes apart boxes closer than a gap (along the axis that needs less movement) and keeps every box inside the canvas. */
-function separate(nodes: Array<{ apiName: string; width: number }>, pos: Map<string, { x: number; y: number }>, { w: W, h: H }: Canvas, fixed?: string) {
-  const pad = 14, gapX = 18, gapY = 16;
-  const clamp = (node: { apiName: string; width: number }) => {
-    const p = pos.get(node.apiName)!;
-    p.x = Math.min(W - pad - node.width / 2, Math.max(pad + node.width / 2, p.x));
-    p.y = Math.min(H - pad - NODE_H / 2, Math.max(pad + NODE_H / 2, p.y));
-  };
-  for (let round = 0; round < 80; round++) {
-    let moved = false;
-    for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
-      const a = pos.get(nodes[i].apiName)!, b = pos.get(nodes[j].apiName)!;
-      const ox = (nodes[i].width + nodes[j].width) / 2 + gapX - Math.abs(a.x - b.x);
-      const oy = NODE_H + gapY - Math.abs(a.y - b.y);
-      if (ox <= 0 || oy <= 0) continue;
-      moved = true;
-      const shares = nodes[i].apiName === fixed ? [0, 1] : nodes[j].apiName === fixed ? [1, 0] : [0.5, 0.5];
-      if (oy < ox) {
-        const dir = a.y <= b.y ? -1 : 1;
-        a.y += dir * oy * shares[0]; b.y -= dir * oy * shares[1];
-      } else {
-        const dir = a.x <= b.x ? -1 : 1;
-        a.x += dir * ox * shares[0]; b.x -= dir * ox * shares[1];
-      }
-    }
-    nodes.forEach(clamp);
-    if (!moved) break;
-  }
+/** Approximate box size on the stage: CJK glyphs about a font size wide, Latin about half, plus padding, dot and count. */
+export function boxSize(label: string, hub = false): { w: number; h: number } {
+  const units = [...label].reduce((sum, ch) => sum + (/[⺀-鿿＀-￯]/.test(ch) ? 1 : 0.58), 0);
+  return { w: units * 13 + 66 + (hub ? 14 : 0), h: hub ? 46 : 38 };
 }
 
-type Overlay = { kind: "node"; apiName: string } | { kind: "edge"; key: string } | null;
+/** Where along a link (0–1) each end's box stops covering it, so a label can sit on the part that shows. */
+function clearOfBoxes(a: { x: number; y: number }, b: { x: number; y: number }, sa: { w: number; h: number }, sb: { w: number; h: number }) {
+  const dx = Math.abs(b.x - a.x) || 1e-6, dy = Math.abs(b.y - a.y) || 1e-6;
+  const out = (size: { w: number; h: number }) => Math.min((size.w / 2 + 6) / dx, (size.h / 2 + 6) / dy);
+  const start = out(sa), end = 1 - out(sb);
+  return start < end ? { start, end } : { start: 0.5, end: 0.5 };
+}
 
-export function GroupGraph({ schema, selected, onSelect, onExplore }: {
-  schema: OntologySchema; selected?: string; onSelect: (type: string) => void; onExplore: (type: string) => void;
+const pct = (value: number, total: number) => `${(value / total) * 100}%`;
+const formatCount = (value: number | undefined) => value === undefined ? "" : value.toLocaleString("en-US");
+
+export function GroupGraph({ schema, counts = {}, onSelect, onExplore, onShowDetail, onOpenPath }: {
+  schema: OntologySchema; counts?: Record<string, number>;
+  onSelect: (type: string) => void; onExplore: (type: string) => void; onShowDetail?: () => void;
+  onOpenPath?: (start: string, links: string[]) => void;
 }) {
-  const groups = schema.objectTypeGroups;
-  const [group, setGroup] = useState<string>("all");
   const [view, setView] = useState<"graph" | "list">("graph");
-  const [hidden, setHidden] = useState<Set<string>>(() => new Set());
-  const [turn, setTurn] = useState(0);
-  const [overlay, setOverlay] = useState<Overlay>(null);
-  const [preview, setPreview] = useState<string | null>(null);
+  const [group, setGroup] = useState<string | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [pathOn, setPathOn] = useState(false);
+  const [from, setFrom] = useState(() => schema.objectTypes.some(t => t.apiName === "Customer") ? "Customer" : schema.objectTypes[0]?.apiName ?? "");
+  const [to, setTo] = useState(() => schema.objectTypes.some(t => t.apiName === "PaymentNode") ? "PaymentNode" : schema.objectTypes[1]?.apiName ?? "");
+  const [query, setQuery] = useState("");
   const [view2d, setView2d] = useState({ x: 0, y: 0, k: 1 });
-  const drag = useRef<{ x: number; y: number; ox: number; oy: number; moved: boolean } | null>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const [canvas, setCanvas] = useState<Canvas>(DEFAULT_CANVAS);
-  const { w: W, h: H } = canvas;
-  useEffect(() => {
-    const element = box.current;
-    if (!element || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => {
-      const w = Math.min(1600, Math.max(640, Math.round(entry.contentRect.width)));
-      const h = Math.max(380, Math.round(entry.contentRect.height));
-      setCanvas(c => (Math.abs(c.w - w) > 24 || Math.abs(c.h - h) > 24 ? { w, h } : c));
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [view]);
+  const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
 
+  const placement = useMemo(() => placeTypes(schema), [schema]);
   const types = useMemo(() => new Map(schema.objectTypes.map(t => [t.apiName, t])), [schema]);
-  const groupOf = useMemo(() => {
-    const map = new Map<string, OntologyObjectTypeGroup[]>();
-    groups.forEach(g => g.members.forEach(m => map.set(m, [...(map.get(m) ?? []), g])));
-    return map;
-  }, [groups]);
-  const colorOf = (apiName: string) => {
-    const first = groupOf.get(apiName)?.[0];
-    return first ? GROUP_COLORS[groups.indexOf(first) % GROUP_COLORS.length] : GROUP_COLORS[5];
+  const edges = useMemo(() => graphEdges(schema.linkTypes, new Set(types.keys())), [schema, types]);
+  const zoneOf = (apiName: string) => placement.zones.find(z => z.apiName === placement.groupOf.get(apiName));
+  const neighbours = (apiName: string) => new Set(edges.flatMap(e => e.a === apiName ? [e.b] : e.b === apiName ? [e.a] : []));
+  const linked = useMemo(() => new Set(edges.flatMap(e => [e.a, e.b])), [edges]);
+
+  const path = useMemo(() => pathOn ? findPath(schema, from, to) : null, [pathOn, schema, from, to]);
+  const pathTypes = new Set(path?.map(s => s.type) ?? []);
+  const shownFocus = pathOn ? null : focus;
+  const shownGroup = pathOn || focus ? null : group;
+  const near = shownFocus ? neighbours(shownFocus) : new Set<string>();
+  const mode = pathOn ? "path" : shownFocus ? "focus" : shownGroup ? "group" : "overview";
+  const needle = query.trim().toLowerCase();
+
+  const pick = (apiName: string) => {
+    if (pathOn) { if (apiName !== from) setTo(apiName); return; }
+    const next = focus === apiName ? null : apiName;
+    setFocus(next); setGroup(null);
+    if (next) onSelect(next);
   };
-
-  const shown = useMemo(() => graphNodes(schema, group, hidden), [schema, group, hidden]);
-  const shownMap = useMemo(() => new Map(shown.map(s => [s.type.apiName, s.external])), [shown]);
-  const edges = useMemo(() => graphEdges(schema.linkTypes, shownMap), [schema, shownMap]);
-  const nodes: GraphNode[] = useMemo(() => {
-    const base = shown.map(s => ({ apiName: s.type.apiName, label: s.type.displayName, width: nodeWidth(s.type.displayName), external: s.external }));
-    const placed = layout(base, edges, turn, canvas);
-    return base.map(node => ({ ...node, ...placed.get(node.apiName)! }));
-  }, [shown, edges, turn, canvas]);
-  const at = useMemo(() => new Map(nodes.map(n => [n.apiName, n])), [nodes]);
-  const badges = useMemo(() => new Map(edges.map(edge => [edge.key, badgePoint(at.get(edge.a)!, at.get(edge.b)!, nodes)])), [edges, at, nodes]);
-
-  useEffect(() => { setOverlay(null); setView2d({ x: 0, y: 0, k: 1 }); }, [group, turn]);
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => { if (event.key === "Escape") { setOverlay(null); setPreview(null); } };
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, []);
-
-  // Overlays sit over the SVG in percent of the canvas, which keeps its aspect ratio.
-  const place = (x: number, y: number) => ({ left: `${((x * view2d.k + view2d.x) / W) * 100}%`, top: `${((y * view2d.k + view2d.y) / H) * 100}%` });
+  const clear = () => { setFocus(null); setGroup(null); };
   const zoom = (factor: number) => setView2d(v => {
-    const k = Math.min(2.5, Math.max(0.5, v.k * factor));
-    return { k, x: W / 2 - ((W / 2 - v.x) / v.k) * k, y: H / 2 - ((H / 2 - v.y) / v.k) * k };
+    const k = Math.min(2.5, Math.max(0.6, v.k * factor));
+    return { k, x: v.x * (k / v.k), y: v.y * (k / v.k) };
   });
-  const toCanvas = (event: ReactPointerEvent) => {
-    const rect = box.current?.getBoundingClientRect();
-    return rect ? { x: ((event.clientX - rect.left) / rect.width) * W, y: ((event.clientY - rect.top) / rect.height) * H } : { x: 0, y: 0 };
-  };
-  const startPan = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (event.target !== event.currentTarget) return;
-    const p = toCanvas(event);
-    drag.current = { x: p.x, y: p.y, ox: view2d.x, oy: view2d.y, moved: false };
+  const startPan = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if ((event.target as HTMLElement).closest("button")) return;
+    drag.current = { x: event.clientX, y: event.clientY, ox: view2d.x, oy: view2d.y };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
-  const pan = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (!drag.current) return;
-    const p = toCanvas(event);
-    const dx = p.x - drag.current.x, dy = p.y - drag.current.y;
-    if (Math.abs(dx) + Math.abs(dy) > 3) drag.current.moved = true;
-    setView2d(v => ({ ...v, x: drag.current!.ox + dx, y: drag.current!.oy + dy }));
+  const pan = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const start = drag.current;
+    if (start) setView2d(v => ({ ...v, x: start.ox + event.clientX - start.x, y: start.oy + event.clientY - start.y }));
   };
-  const endPan = () => {
-    if (drag.current && !drag.current.moved) setOverlay(null);
-    drag.current = null;
-  };
+  const onKey = (event: ReactKeyboardEvent) => { if (event.key === "Escape") { clear(); setPathOn(false); } };
 
-  const hide = (apiName: string) => { setHidden(h => new Set(h).add(apiName)); setOverlay(null); if (preview === apiName) setPreview(null); };
-  const currentGroup = groups.find(g => g.apiName === group);
-  const memberCount = shown.filter(s => !s.external).length;
-  const externalCount = shown.length - memberCount;
-  const previewType = preview ? types.get(preview) : undefined;
-  const openEdge = overlay?.kind === "edge" ? edges.find(e => e.key === overlay.key) : undefined;
-  const openNode = overlay?.kind === "node" ? at.get(overlay.apiName) : undefined;
+  const typeName = (apiName: string) => types.get(apiName)?.displayName ?? apiName;
+  const groupCount = (apiName: string) => placement.zones.find(z => z.apiName === apiName)?.members.length ?? 0;
 
-  return <div className="group-graph">
+  let caption = `${schema.objectTypes.length} 个对象类型、${schema.linkTypes.length} 种关系，按 ${schema.objectTypeGroups.length} 个组分区${placement.fixed ? "，位置固定" : ""}。点对象类型看它连着谁；「找路径」看两个类型之间怎么走。`;
+  if (mode === "group" && shownGroup) {
+    const zone = placement.zones.find(z => z.apiName === shownGroup)!;
+    const inside = schema.linkTypes.filter(l => placement.groupOf.get(l.sourceObjectType) === shownGroup && placement.groupOf.get(l.targetObjectType) === shownGroup).length;
+    const cross = schema.linkTypes.filter(l => (placement.groupOf.get(l.sourceObjectType) === shownGroup) !== (placement.groupOf.get(l.targetObjectType) === shownGroup)).length;
+    caption = `${zone.label}：${zone.members.length} 个对象类型，组内 ${inside} 种关系，与其他组 ${cross} 种（灰线）。`;
+  }
+  if (mode === "focus" && shownFocus) caption = `${typeName(shownFocus)} 连着 ${near.size} 个对象类型，其余已淡化。线上标着关系名和基数（从${typeName(shownFocus)}看）。`;
+
+  const sizeOf = (apiName: string) => boxSize(typeName(apiName), apiName === "Project");
+  const labels: Array<{ key: string; x: number; y: number; text: string }> = [];
+  const lines = edges.map(edge => {
+    const a = placement.at.get(edge.a)!, b = placement.at.get(edge.b)!;
+    const { d, point, length } = curve(a, b);
+    const ga = placement.groupOf.get(edge.a), gb = placement.groupOf.get(edge.b);
+    const zone = ga === gb ? zoneOf(edge.a) : undefined;
+    let cls = zone ? "same" : "cross";
+    let stroke = zone ? `rgba(${zone.rgb}, .55)` : undefined;
+    if (mode === "group") {
+      const ina = ga === shownGroup, inb = gb === shownGroup;
+      if (ina && inb) { cls = "in-group"; stroke = zoneOf(edge.a)!.color; } else if (ina || inb) { cls = "to-group"; stroke = undefined; } else cls = "faded";
+    }
+    if (mode === "focus" && shownFocus) {
+      if (edge.a === shownFocus || edge.b === shownFocus) {
+        cls = "lit"; stroke = undefined;
+        const fromFocus = edge.a === shownFocus;
+        const other = fromFocus ? edge.b : edge.a;
+        const clear = clearOfBoxes(a, b, sizeOf(edge.a), sizeOf(edge.b));
+        const share = length < 230 ? 0.5 : fromFocus ? 0.6 : 0.4;
+        let p = point(clear.start + (clear.end - clear.start) * share);
+        // Too little line shows between the two boxes for a label: set it just below the line instead.
+        if ((clear.end - clear.start) * length < 70) p = { x: p.x - ((b.y - a.y) / length) * 20 * Math.sign(b.x - a.x || 1), y: p.y + Math.abs((b.x - a.x) / length) * 20 };
+        let text = `${edge.links.length} 种关系`;
+        if (edge.links.length === 1) {
+          const link = edge.links[0];
+          const forward = link.sourceObjectType === shownFocus;
+          const name = forward ? link.displayName : link.reverseDisplayName;
+          text = `${name !== typeName(other) ? `${name} · ` : ""}${cardinalityFrom(link, forward)}`;
+        }
+        labels.push({ key: edge.key, x: p.x, y: p.y, text });
+      } else cls = "faded";
+    }
+    if (mode === "path") {
+      const step = path?.find(s => s.link && edge.links.includes(s.link));
+      if (step?.link) {
+        cls = "route"; stroke = undefined;
+        const clear = clearOfBoxes(a, b, sizeOf(edge.a), sizeOf(edge.b));
+        const p = point((clear.start + clear.end) / 2);
+        labels.push({ key: edge.key, x: p.x, y: p.y, text: `${step.forward ? step.link.displayName : step.link.reverseDisplayName} · ${cardinalityFrom(step.link, step.forward)}` });
+      } else cls = "faded";
+    }
+    return { key: edge.key, d, cls, stroke };
+  });
+
+  const nodes = schema.objectTypes.map(type => {
+    const p = placement.at.get(type.apiName)!;
+    const count = counts[type.apiName];
+    const cls = ["gg-node"];
+    if (type.apiName === "Project") cls.push("gg-hub");
+    if (count === 0) cls.push("gg-empty");
+    if (!linked.has(type.apiName)) cls.push("gg-lone");
+    if (mode === "focus") cls.push(type.apiName === shownFocus ? "gg-on" : near.has(type.apiName) ? "gg-near" : "gg-dim");
+    if (mode === "group" && placement.groupOf.get(type.apiName) !== shownGroup) cls.push("gg-dim");
+    if (mode === "path") cls.push(type.apiName === from || type.apiName === to ? "gg-on" : pathTypes.has(type.apiName) ? "gg-near" : "gg-dim");
+    if (needle && `${type.displayName} ${type.apiName}`.toLowerCase().includes(needle)) cls.push("gg-match");
+    const step = path ? path.findIndex(s => s.type === type.apiName) + 1 : 0;
+    return { type, p, count, cls: cls.join(" "), step, color: zoneOf(type.apiName)?.color ?? GROUP_COLORS[5] };
+  });
+
+  const focusType = shownFocus ? types.get(shownFocus) : undefined;
+  const options = placement.zones.flatMap(z => z.members.map(m => ({ value: m, label: typeName(m), group: z.label })));
+  const sameRoute = path && path.length === 3 && from === "Customer" && to === "PaymentNode";
+
+  return <div className="group-graph" onKeyDown={onKey}>
     <div className="gg-bar">
-      <div className="ontology-chips gg-groups" role="tablist" aria-label="对象类型组">
-        <button role="tab" aria-selected={group === "all"} className={group === "all" ? "active" : ""} onClick={() => setGroup("all")}>
+      <div className="gg-chips" role="group" aria-label="按组突出">
+        <button type="button" className={mode === "overview" ? "active" : ""} aria-pressed={mode === "overview"} onClick={() => { clear(); setPathOn(false); }}>
           全部<b>{schema.objectTypes.length}</b></button>
-        {groups.map((g, i) => <button key={g.apiName} role="tab" aria-selected={group === g.apiName} className={group === g.apiName ? "active" : ""}
-          title={g.description} onClick={() => setGroup(g.apiName)}>
-          <i style={{ background: GROUP_COLORS[i % GROUP_COLORS.length] }} />{g.displayName}<b>{g.members.length}</b></button>)}
+        {placement.zones.map(z => <button key={z.apiName} type="button" className={shownGroup === z.apiName ? "active" : ""} aria-pressed={shownGroup === z.apiName}
+          title={schema.objectTypeGroups.find(g => g.apiName === z.apiName)?.description}
+          onClick={() => { setGroup(shownGroup === z.apiName ? null : z.apiName); setFocus(null); setPathOn(false); }}>
+          <i style={{ background: z.color }} />{z.label}<b>{groupCount(z.apiName)}</b></button>)}
       </div>
-      <div className="ontology-chips small gg-view" role="group" aria-label="显示方式">
-        <button className={view === "graph" ? "active" : ""} aria-pressed={view === "graph"} onClick={() => setView("graph")}>图</button>
-        <button className={view === "list" ? "active" : ""} aria-pressed={view === "list"} onClick={() => setView("list")}>列表</button>
+      <div className="gg-tools">
+        <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="定位对象类型" aria-label="定位对象类型" />
+        <button type="button" className={`gg-tool ${pathOn ? "active" : ""}`} aria-pressed={pathOn} onClick={() => { setPathOn(value => !value); setFocus(null); setGroup(null); }}>
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="3.5" cy="12.5" r="2" /><circle cx="12.5" cy="3.5" r="2" /><path d="M5.5 12.5h3a2 2 0 0 0 2-2v-5" /></svg>找路径</button>
+        <div className="gg-seg" role="group" aria-label="显示方式">
+          <button type="button" className={view === "graph" ? "active" : ""} aria-pressed={view === "graph"} onClick={() => setView("graph")}>图</button>
+          <button type="button" className={view === "list" ? "active" : ""} aria-pressed={view === "list"} onClick={() => setView("list")}>列表</button>
+        </div>
+        {view === "graph" && <div className="gg-seg" role="group" aria-label="缩放">
+          <button type="button" onClick={() => zoom(1 / 1.2)} aria-label="缩小">−</button>
+          <button type="button" onClick={() => zoom(1.2)} aria-label="放大">+</button>
+          <button type="button" onClick={() => setView2d({ x: 0, y: 0, k: 1 })}>适应</button>
+        </div>}
       </div>
     </div>
-    <p className="gg-caption">{currentGroup ? `${currentGroup.description}本组 ${memberCount} 个对象类型${externalCount ? `，灰色为与本组有关系的其他组对象类型（${externalCount} 个）` : ""}。` : `全部 ${memberCount} 个对象类型，按组着色。`}
-      点击对象类型打开菜单，点击「↔ 数字」查看两者之间的关系类型。</p>
 
-    {view === "list" ? <GroupList schema={schema} nodes={shown} groupOf={groupOf} selected={selected} onSelect={onSelect} onExplore={onExplore} /> :
-      <div className="gg-canvas" ref={box}>
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${currentGroup?.displayName ?? "全部"}对象类型关系图`}
-          onPointerDown={startPan} onPointerMove={pan} onPointerUp={endPan} onPointerCancel={endPan}>
-          <g transform={`translate(${view2d.x} ${view2d.y}) scale(${view2d.k})`}>
-            {edges.map(edge => {
-              const a = at.get(edge.a)!, b = at.get(edge.b)!;
-              const active = selected === edge.a || selected === edge.b || openEdge?.key === edge.key;
-              return <line key={edge.key} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={`gg-edge ${edge.external ? "external" : ""} ${active ? "active" : ""}`} />;
-            })}
-            {nodes.map(node => {
-              const active = selected === node.apiName || preview === node.apiName;
-              return <g key={node.apiName} className={`gg-node ${node.external ? "external" : ""} ${active ? "active" : ""}`}
-                transform={`translate(${node.x - node.width / 2} ${node.y - NODE_H / 2})`} role="button" tabIndex={0}
-                aria-label={`${node.label}${node.external ? "（其他组）" : ""}，打开菜单`}
-                onClick={() => setOverlay({ kind: "node", apiName: node.apiName })}
-                onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setOverlay({ kind: "node", apiName: node.apiName }); } }}>
-                <rect width={node.width} height={NODE_H} rx={8} />
-                <circle cx={15} cy={NODE_H / 2} r={4} className="gg-swatch" style={{ fill: node.external ? "#a9b6c6" : colorOf(node.apiName) }} />
-                <text x={26} y={NODE_H / 2 + 4.5}>{node.label}</text>
-              </g>;
-            })}
-            {edges.map(edge => {
-              const point = badges.get(edge.key)!;
-              const label = `↔ ${edge.links.length}`;
-              const open = openEdge?.key === edge.key;
-              return <g key={`badge-${edge.key}`} className={`gg-badge ${open ? "active" : ""} ${edge.external ? "external" : ""}`}
-                transform={`translate(${point.x} ${point.y})`} role="button" tabIndex={0}
-                aria-label={`${types.get(edge.a)?.displayName} 与 ${types.get(edge.b)?.displayName}：${edge.links.length} 种关系`}
-                onClick={() => setOverlay({ kind: "edge", key: edge.key })}
-                onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setOverlay({ kind: "edge", key: edge.key }); } }}>
-                <rect x={-20} y={-10} width={40} height={20} rx={10} />
-                <text y={4}>{label}</text>
-              </g>;
-            })}
-          </g>
-        </svg>
+    {pathOn ? <div className="gg-path-bar">
+      <label htmlFor="gg-from">从</label>
+      <select id="gg-from" value={from} onChange={e => setFrom(e.target.value)}>{options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+      <label htmlFor="gg-to">到</label>
+      <select id="gg-to" value={to} onChange={e => setTo(e.target.value)}>{options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+      <b>{path ? `${path.map(s => typeName(s.type)).join(" → ")} · ${path.length - 1} 步` : `${typeName(from)} 和 ${typeName(to)} 之间没有关系可走`}</b>
+      <span>点图中的对象类型可直接换终点</span>
+    </div> : <div className="gg-caption">
+      <span>{caption}</span>
+      {(mode === "focus" || mode === "group") && <button type="button" className="button secondary" onClick={clear}>回到总览</button>}
+    </div>}
 
-        <div className="gg-tools">
-          <button onClick={() => setTurn(t => t + 1)} title="换一种排布">重新布局</button>
-          {hidden.size > 0 && <button onClick={() => setHidden(new Set())} title={[...hidden].map(h => types.get(h)?.displayName).join("、")}>显示已隐藏（{hidden.size}）</button>}
+    {view === "list" ? <GroupList schema={schema} placement={placement} counts={counts} onSelect={onSelect} onExplore={onExplore} /> : <>
+      <div className="gg-scroll">
+        <div className="gg-canvas" role="group" aria-label="对象类型关系图" onPointerDown={startPan} onPointerMove={pan}
+          onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
+          <div className="gg-stage" style={{ transform: `translate(${view2d.x}px, ${view2d.y}px) scale(${view2d.k})` }}>
+            {placement.zones.map(z => {
+              const on = mode === "group" && shownGroup === z.apiName;
+              return <div key={z.apiName} className={`gg-zone ${mode === "group" && !on ? "faded" : ""}`}
+                style={{ left: pct(z.x, CANVAS.w), top: pct(z.y, CANVAS.h), width: pct(z.w, CANVAS.w), height: pct(z.h, CANVAS.h),
+                  background: `rgba(${z.rgb}, ${on ? 0.11 : 0.055})`, borderColor: `rgba(${z.rgb}, ${on ? 0.5 : 0.16})` }}>
+                <span style={{ color: z.ink }}>{z.label}<b>{z.members.length} 个</b></span>
+              </div>;
+            })}
+            <svg className="gg-links" viewBox={`0 0 ${CANVAS.w} ${CANVAS.h}`} preserveAspectRatio="none" aria-hidden="true">
+              {lines.map(line => <path key={line.key} d={line.d} className={line.cls} style={line.stroke ? { stroke: line.stroke } : undefined} />)}
+            </svg>
+            {labels.map(label => <span key={label.key} className="gg-label" style={{ left: pct(label.x, CANVAS.w), top: pct(label.y, CANVAS.h) }}>{label.text}</span>)}
+            {nodes.map(node => <button key={node.type.apiName} type="button" className={node.cls} style={{ left: pct(node.p.x, CANVAS.w), top: pct(node.p.y, CANVAS.h) }}
+              aria-pressed={node.type.apiName === shownFocus}
+              aria-label={`${node.type.displayName}${node.count !== undefined ? `，${formatCount(node.count)} 个对象` : ""}${linked.has(node.type.apiName) ? "" : "，没有关系"}`}
+              onClick={() => pick(node.type.apiName)}>
+              {node.step > 0 && <span className="gg-step" aria-hidden="true">{node.step}</span>}
+              <i style={{ background: node.color }} />{node.type.displayName}{node.count !== undefined && <small>{formatCount(node.count)}</small>}
+            </button>)}
+          </div>
+          {focusType && <FocusCard type={focusType} schema={schema} zone={zoneOf(focusType.apiName)} count={counts[focusType.apiName]}
+            neighbours={near.size} close={clear} explore={() => onExplore(focusType.apiName)} detail={onShowDetail} />}
         </div>
-        <div className="gg-zoom" role="group" aria-label="缩放">
-          <button onClick={() => zoom(1.2)} aria-label="放大" title="放大"><ZoomIcon d="M8 3.5v9M3.5 8h9" /></button>
-          <button onClick={() => zoom(1 / 1.2)} aria-label="缩小" title="缩小"><ZoomIcon d="M3.5 8h9" /></button>
-          <button onClick={() => setView2d({ x: 0, y: 0, k: 1 })} aria-label="适应画布" title="适应画布"><ZoomIcon d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3" /></button>
+      </div>
+      <div className="gg-legend">
+        <span><i className="dot" />颜色 = 对象类型组</span>
+        <span><b>832</b>当前对象数</span>
+        <span><i className="box no-data" />暂无数据</span>
+        <span><i className="box lone" />没有关系：全局对象，由函数直接读取</span>
+        <span><i className="line" />组内关系同色，跨组为灰</span>
+      </div>
+    </>}
+
+    {pathOn && <section className="gg-route" aria-labelledby="gg-route-title">
+      <div className="gg-route-head">
+        <div>
+          <h3 id="gg-route-title">{path ? `从${typeName(from)}到${typeName(to)}：${path.length - 1} 步` : "没有路径"}</h3>
+          <p>{!path ? "其中一个对象类型没有关系，不与其他对象类型关联。" : sameRoute ? "和对象集查询的预设「客户的回款节点」是同一条路。打开后可以再加筛选。" : "最短的一条路。打开后可以再加筛选。"}</p>
         </div>
-        {group !== "all" && <div className="gg-legend">
-          <span><i className="member" />本组对象类型</span>
-          <span><i className="external" />其他组的对象类型</span>
-        </div>}
-
-        {/* Near the bottom the menu opens upwards so it is not cut off by the canvas. */}
-        {openNode && <div className={`gg-pop gg-menu ${openNode.y * view2d.k + view2d.y > H * 0.62 ? "up" : ""}`}
-          style={place(openNode.x - openNode.width / 2, openNode.y * view2d.k + view2d.y > H * 0.62 ? openNode.y - NODE_H / 2 - 6 : openNode.y + NODE_H / 2 + 6)} role="menu">
-          <strong>{openNode.label}</strong>
-          <button role="menuitem" onClick={() => { setPreview(openNode.apiName); setOverlay(null); }}>预览</button>
-          <button role="menuitem" onClick={() => onExplore(openNode.apiName)}>开始探索<small>浏览对象</small></button>
-          {openNode.external && groupOf.get(openNode.apiName)?.map(g => <button key={g.apiName} role="menuitem" onClick={() => setGroup(g.apiName)}>打开「{g.displayName}」</button>)}
-          <button role="menuitem" onClick={() => hide(openNode.apiName)}>在图中隐藏</button>
-        </div>}
-
-        {openEdge && <LinkList edge={openEdge} types={types} style={place(badges.get(openEdge.key)!.x, badges.get(openEdge.key)!.y + 14)} />}
-
-        {previewType && <TypePreview type={previewType} schema={schema} groups={groupOf.get(previewType.apiName) ?? []}
-          close={() => setPreview(null)} preview={setPreview}
-          detail={() => { onSelect(previewType.apiName); setPreview(null); document.querySelector(".ontology-type-detail")?.scrollIntoView({ behavior: "smooth" }); }}
-          explore={() => onExplore(previewType.apiName)} />}
-      </div>}
+        {path && path.length > 1 && onOpenPath && <button type="button" className="button primary"
+          onClick={() => onOpenPath(from, path.flatMap(s => s.link ? [s.forward ? s.link.apiName : s.link.reverseApiName] : []))}>在对象集查询中打开</button>}
+      </div>
+      {path && <ol>{path.map((step, i) => <li key={step.type}>
+        <span className="gg-step static">{i + 1}</span>
+        <b><i style={{ background: zoneOf(step.type)?.color }} />{typeName(step.type)}</b>
+        <span>{step.link ? `沿「${step.forward ? step.link.displayName : step.link.reverseDisplayName}」，${cardinalityFrom(step.link, step.forward)}` : `起点：全部${typeName(step.type)}`}</span>
+        {counts[step.type] !== undefined && <small>{formatCount(counts[step.type])} 个</small>}
+      </li>)}</ol>}
+    </section>}
   </div>;
 }
 
-function ZoomIcon({ d }: { d: string }) {
-  return <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
-}
-
-function LinkList({ edge, types, style }: { edge: GraphEdge; types: Map<string, OntologyObjectType>; style: { left: string; top: string } }) {
-  const name = (apiName: string) => types.get(apiName)?.displayName ?? apiName;
-  return <div className="gg-pop gg-links" style={style} role="dialog" aria-label="关系类型">
-    <strong>{name(edge.a)} ↔ {name(edge.b)} · {edge.links.length} 种关系</strong>
-    <ul>{edge.links.map(link => <li key={`${link.sourceObjectType}.${link.apiName}`}>
-      <span>{name(link.sourceObjectType)} → {name(link.targetObjectType)}</span>
-      <b>{link.displayName}</b><em>{CARDINALITY[link.cardinality] ?? link.cardinality}</em>
-      <small>反向：{link.reverseDisplayName}{link.via ? ` · 经由 ${link.via}` : ""}</small>
-      <code>{link.apiName} / {link.reverseApiName}</code>
-    </li>)}</ul>
-  </div>;
-}
-
-function TypePreview({ type, schema, groups, close, preview, detail, explore }: {
-  type: OntologyObjectType; schema: OntologySchema; groups: OntologyObjectTypeGroup[];
-  close: () => void; preview: (apiName: string) => void; detail: () => void; explore: () => void;
+function FocusCard({ type, schema, zone, count, neighbours, close, explore, detail }: {
+  type: OntologyObjectType; schema: OntologySchema; zone?: Zone; count?: number; neighbours: number;
+  close: () => void; explore: () => void; detail?: () => void;
 }) {
-  const links = schema.linkTypes.filter(l => l.sourceObjectType === type.apiName || l.targetObjectType === type.apiName);
-  const actions = schema.actionTypes.filter(a => a.objectType === type.apiName);
-  const name = (apiName: string) => schema.objectTypes.find(t => t.apiName === apiName)?.displayName ?? apiName;
-  const counts = { system: 0, manual: 0, derived: 0 } as Record<string, number>;
-  type.properties.forEach(p => { counts[p.sourceKind] = (counts[p.sourceKind] ?? 0) + 1; });
-  return <aside className="gg-preview" aria-label={`${type.displayName}预览`}>
-    <header>
-      <div><small>{groups.map(g => g.displayName).join(" · ") || "未分组"}</small><h3>{type.displayName}</h3><code>{type.apiName}</code></div>
-      <button onClick={close} aria-label="关闭预览">×</button>
-    </header>
+  const actions = schema.actionTypes.filter(a => a.objectType === type.apiName).length;
+  return <div className="gg-card" role="region" aria-label={`${type.displayName}概要`}>
+    <div className="gg-card-head">
+      <i style={{ background: zone?.color }} /><strong>{type.displayName}</strong><span>{zone?.label}</span>
+      <button type="button" onClick={close} aria-label="取消聚焦">×</button>
+    </div>
     <p>{type.description}</p>
-    <dl>
-      <div><dt>属性</dt><dd>{type.properties.length}<small>系统 {counts.system} · 人工 {counts.manual} · 派生 {counts.derived}</small></dd></div>
-      <div><dt>关系</dt><dd>{links.length}</dd></div>
-      <div><dt>动作</dt><dd>{actions.length}</dd></div>
-    </dl>
-    {links.length > 0 && <section><h4>关系</h4><ul>{links.map(link => {
-      const forward = link.sourceObjectType === type.apiName;
-      const other = forward ? link.targetObjectType : link.sourceObjectType;
-      return <li key={`${link.sourceObjectType}.${link.apiName}`}>
-        {/* A link named after its target (项目 → 项目) shows the type once. */}
-        {(forward ? link.displayName : link.reverseDisplayName) !== name(other) && <span>{forward ? link.displayName : link.reverseDisplayName}</span>}
-        <button className="link-button" onClick={() => preview(other)}>{name(other)}</button>
-        <em>{CARDINALITY[forward ? link.cardinality : reverse(link.cardinality)]}</em>
-      </li>;
-    })}</ul></section>}
-    {actions.length > 0 && <section><h4>动作</h4><p className="gg-actions">{actions.map(a => a.displayName).join("、")}</p></section>}
-    <footer>
-      <button className="button secondary" onClick={detail}>查看完整定义</button>
-      <button className="button primary" onClick={explore}>开始探索</button>
-    </footer>
-  </aside>;
+    <p className="gg-card-facts">
+      {count !== undefined && <><b>{formatCount(count)}</b> 个对象 · </>}{type.properties.length} 个属性 · {actions} 个动作 · {neighbours ? <>连着 <b>{neighbours}</b> 个对象类型</> : "没有关系"}
+    </p>
+    <div className="gg-card-actions">
+      <button type="button" className="button primary" onClick={explore}>浏览对象</button>
+      {detail && <button type="button" className="button secondary" onClick={detail}>完整定义</button>}
+    </div>
+  </div>;
 }
 
-function reverse(cardinality: string): string {
-  return cardinality === "one_to_many" ? "many_to_one" : cardinality === "many_to_one" ? "one_to_many" : cardinality;
-}
-
-function GroupList({ schema, nodes, groupOf, selected, onSelect, onExplore }: {
-  schema: OntologySchema; nodes: Array<{ type: OntologyObjectType; external: boolean }>; groupOf: Map<string, OntologyObjectTypeGroup[]>;
-  selected?: string; onSelect: (type: string) => void; onExplore: (type: string) => void;
+function GroupList({ schema, placement, counts, onSelect, onExplore }: {
+  schema: OntologySchema; placement: Placement; counts: Record<string, number>; onSelect: (type: string) => void; onExplore: (type: string) => void;
 }) {
+  const zoneLabel = (apiName: string) => placement.zones.find(z => z.apiName === placement.groupOf.get(apiName))?.label ?? "";
+  const ordered = placement.zones.flatMap(z => z.members.map(m => schema.objectTypes.find(t => t.apiName === m)!)).filter(Boolean);
   return <div className="table-wrap"><table className="gg-list">
-    <thead><tr><th>对象类型</th><th>所属组</th><th>属性</th><th>关系</th><th>动作</th><th>说明</th><th /></tr></thead>
-    <tbody>{nodes.map(({ type, external }) => <tr key={type.apiName} className={`${selected === type.apiName ? "selected" : ""} ${external ? "external" : ""}`}>
-      <td><button className="link-button" onClick={() => onSelect(type.apiName)}>{type.displayName}</button><small><code>{type.apiName}</code></small></td>
-      <td>{(groupOf.get(type.apiName) ?? []).map(g => g.displayName).join("、")}{external && <small>其他组</small>}</td>
+    <thead><tr><th>对象类型</th><th>所属组</th><th>对象</th><th>属性</th><th>关系</th><th>动作</th><th>说明</th><th /></tr></thead>
+    <tbody>{ordered.map(type => <tr key={type.apiName}>
+      <td><button type="button" className="link-button" onClick={() => onSelect(type.apiName)}>{type.displayName}</button><small><code>{type.apiName}</code></small></td>
+      <td>{zoneLabel(type.apiName)}</td>
+      <td>{formatCount(counts[type.apiName])}</td>
       <td>{type.properties.length}</td>
       <td>{schema.linkTypes.filter(l => l.sourceObjectType === type.apiName || l.targetObjectType === type.apiName).length}</td>
       <td>{schema.actionTypes.filter(a => a.objectType === type.apiName).length}</td>
       <td className="gg-desc" title={type.description}>{type.description}</td>
-      <td><button className="button secondary" onClick={() => onExplore(type.apiName)}>开始探索</button></td>
+      <td><button type="button" className="button secondary" onClick={() => onExplore(type.apiName)}>浏览对象</button></td>
     </tr>)}</tbody>
   </table></div>;
 }

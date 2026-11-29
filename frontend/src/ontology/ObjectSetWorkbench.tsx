@@ -15,9 +15,12 @@ const METRICS = [
 ];
 const NUMERIC = ["integer", "decimal", "money", "percent"];
 
-export function ObjectSetWorkbench({ schema, openObject }: { schema: OntologySchema; openObject: (type: string, pk: string) => void }) {
-  const [start, setStart] = useState("Project");
-  const [steps, setSteps] = useState<Step[]>([]);
+/** initialStart / initialSteps: a route opened from the relationship graph (「在对象集查询中打开」). */
+export function ObjectSetWorkbench({ schema, openObject, initialStart, initialSteps }: {
+  schema: OntologySchema; openObject: (type: string, pk: string) => void; initialStart?: string; initialSteps?: Step[];
+}) {
+  const [start, setStart] = useState(initialStart ?? "Project");
+  const [steps, setSteps] = useState<Step[]>(initialSteps ?? []);
   const [manual, setManual] = useState(false);
   const [jsonText, setJsonText] = useState("");
   const [result, setResult] = useState<ObjectSetPage | null>(null);
@@ -26,6 +29,7 @@ export function ObjectSetWorkbench({ schema, openObject }: { schema: OntologySch
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState<number | null>(null);
   const [ranSpec, setRanSpec] = useState<ObjectSetSpec | null>(null);
+  const [preset, setPreset] = useState<string | null>(null);
 
   const built = useMemo(() => buildObjectSet(schema, start, steps), [schema, start, steps]);
   useEffect(() => { if (!manual) setJsonText(JSON.stringify(built.objectSet, null, 2)); }, [built, manual]);
@@ -54,22 +58,18 @@ export function ObjectSetWorkbench({ schema, openObject }: { schema: OntologySch
   const [pageIndex, setPageIndex] = useState(0);
 
   return <div className="workbench">
+    <section className="preset-section" aria-labelledby="preset-title">
+      <div className="preset-head"><h2 id="preset-title">从一个常用查询开始</h2><span>选一个会填进下面的 JSON，可以再改后运行</span></div>
+      <div className="preset-grid">{presets().map(p => <button key={p.label} type="button" className={`preset-card ${preset === p.label ? "active" : ""}`}
+        aria-pressed={preset === p.label} onClick={() => {
+          setPreset(p.label); setManual(true); setJsonText(JSON.stringify(p.objectSet, null, 2)); setResult(null);
+        }}><b>{p.label}</b><span>{p.description}</span></button>)}</div>
+    </section>
     <IndexPanel />
     <div className="workbench-grid">
       <section className="panel workbench-builder">
-        <div className="panel-head"><div><h2>对象集构建器</h2><p>按 Palantir OSDK 的 ObjectSet 结构组合：起点 → 过滤 → 沿关系检索；复杂的集合运算可直接编辑 JSON 或选用示例。</p></div></div>
+        <div className="panel-head"><div><h2>查询步骤</h2><p>起点 → 过滤 → 沿关系检索；并集、交集、差集这类集合运算在 JSON 里直接编辑，或从上面的常用查询开始。</p></div></div>
         <div className="builder-body">
-          <label className="builder-row">
-            <span>示例</span>
-            <select value="" onChange={e => {
-              const preset = presets()[Number(e.target.value)];
-              if (!preset) return;
-              setManual(true); setJsonText(JSON.stringify(preset.objectSet, null, 2)); setResult(null);
-            }}>
-              <option value="">选择一个示例查询…</option>
-              {presets().map((p, i) => <option key={p.label} value={i}>{p.label} — {p.description}</option>)}
-            </select>
-          </label>
           <fieldset disabled={manual} className="builder-steps">
             <label className="builder-row">
               <span>起点</span>
@@ -103,7 +103,7 @@ export function ObjectSetWorkbench({ schema, openObject }: { schema: OntologySch
           <div className="builder-json">
             <div className="builder-step-head">
               <strong>ObjectSet JSON</strong>
-              <label className="toggle"><input type="checkbox" checked={manual} onChange={e => setManual(e.target.checked)} /> 手动编辑</label>
+              <label className="toggle"><input type="checkbox" checked={manual} onChange={e => { setManual(e.target.checked); if (!e.target.checked) setPreset(null); }} /> 手动编辑</label>
             </div>
             <textarea value={jsonText} readOnly={!manual} spellCheck={false} onChange={e => setJsonText(e.target.value)} rows={12} />
           </div>

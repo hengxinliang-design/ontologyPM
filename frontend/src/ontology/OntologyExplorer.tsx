@@ -1,31 +1,62 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
 import { ApiError } from "../api";
-import { aggregateObjectSet, applyAction, executeFunction, fetchActionLog, fetchLinkedObjects, fetchObject, fetchObjectActions, fetchObjects, fetchOntologyDiff, fetchOntologySchema, fetchOntologyVersions } from "./api";
+import { aggregateObjectSet, applyAction, fetchActionLog, fetchLinkedObjects, fetchObject, fetchObjectActions, fetchObjects, fetchOntologySchema, fetchOntologyVersions } from "./api";
 import "./ontology.css";
 import { ObjectSetWorkbench } from "./ObjectSetWorkbench";
+import { ActionsView } from "./ActionsView";
+import { FunctionsView } from "./FunctionsView";
+import { VersionsView } from "./VersionsView";
+import { FunctionRunner, parameterHint } from "./FunctionRunner";
+import { DATA_TYPE_LABEL, functionsForType, permissionText, sourceMix, SOURCE_KIND_SHORT, typeGroups, typeMatches } from "./browserModel";
 import { displayColumns, errorMessage, formatTime, periodParams, PropertyValue } from "./shared";
-import { FunctionResultView, money, RawJson } from "./functionResults";
+import { money } from "./functionResults";
 import { GroupGraph } from "./GroupGraph";
 import { isEmptyValue, isWideProperty, propertySections } from "./objectSections";
-import type { ActionLogEntry, ActionLogPage, ActionResult, CriterionResult, ObjectActionAvailability, ObjectPage, ObjectReference, OntologyActionType, OntologyFunction, OntologyLinkType, OntologyObject, OntologyObjectDetail, OntologyObjectType, OntologyParameter, OntologyProperty, OntologySchema, OntologyValueType, OntologyVersion, VersionChange, VersionDiff } from "./types";
+import type { ActionLogEntry, ActionResult, CriterionResult, ObjectActionAvailability, ObjectPage, ObjectReference, OntologyObjectDetail, OntologyObjectType, OntologyParameter, OntologySchema } from "./types";
 
-type Tab = "model" | "objects" | "objectSets" | "metadata" | "audit";
+type Tab = "model" | "objects" | "objectSets" | "functions" | "actions" | "versions";
 type Focus = { objectType: string; primaryKey: string };
 
+const TABS: Array<[Tab, string]> = [["model", "模型"], ["objects", "对象"], ["objectSets", "对象集查询"], ["functions", "函数"], ["actions", "动作与审计"], ["versions", "版本"]];
 const SOURCE_KIND_LABEL: Record<string, string> = { system: "系统接口", manual: "人工维护", derived: "派生计算" };
 const CARDINALITY_LABEL: Record<string, string> = { one_to_one: "1:1", one_to_many: "1:N", many_to_one: "N:1", many_to_many: "M:N" };
 const STATUS_LABEL: Record<string, string> = { succeeded: "成功", rejected: "被拒绝", failed: "失败" };
 const PAGE_SIZE = 15;
 const LINK_PAGE_SIZE = 10;
+const PROPERTY_PREVIEW = 12;
+
+/** Object counts per type for the navigators (one page-size-1 request each, refreshed after an action). */
+function useTypeCounts(schema: OntologySchema | null, revision: number): Record<string, number> {
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!schema) return;
+    let live = true;
+    for (const type of schema.objectTypes) {
+      fetchObjects(type.apiName, { page: 1, pageSize: 1 })
+        .then(page => { if (live) setCounts(all => ({ ...all, [type.apiName]: page.meta.totalObjects })); })
+        .catch(() => undefined);
+    }
+    return () => { live = false; };
+  }, [schema, revision]);
+  return counts;
+}
+
+function count(value: number | undefined): string {
+  return value === undefined ? "…" : value.toLocaleString("zh-CN");
+}
 
 export function OntologyExplorer() {
   const [schema, setSchema] = useState<OntologySchema | null>(null);
+  const [registeredAt, setRegisteredAt] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("model");
   const [error, setError] = useState<string | null>(null);
   const [selectedType, setSelectedType] = useState("Project");
   const [focus, setFocus] = useState<Focus | null>(null);
+  const [selectedFunction, setSelectedFunction] = useState<string | null>(null);
+  const [selectedAction, setSelectedAction] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
+  const counts = useTypeCounts(schema, revision);
 
   useEffect(() => {
     fetchOntologySchema()
@@ -34,6 +65,7 @@ export function OntologyExplorer() {
         if (data.objectTypes.length && !data.objectTypes.some(t => t.apiName === "Project")) setSelectedType(data.objectTypes[0].apiName);
       })
       .catch(err => setError(errorMessage(err, "本体模型加载失败")));
+    fetchOntologyVersions().then(list => setRegisteredAt(list.find(v => v.active)?.registeredAt ?? null)).catch(() => undefined);
   }, []);
 
   const openObject = useCallback((objectType: string, primaryKey: string) => {
@@ -41,176 +73,194 @@ export function OntologyExplorer() {
     setFocus({ objectType, primaryKey });
     setTab("objects");
   }, []);
+  const openFunction = useCallback((apiName: string) => { setSelectedFunction(apiName); setTab("functions"); }, []);
+  const openAction = useCallback((apiName: string) => { setSelectedAction(apiName); setTab("actions"); }, []);
+  const [routeQuery, setRouteQuery] = useState<{ start: string; links: string[]; key: number } | null>(null);
+  const openRoute = useCallback((start: string, links: string[]) => { setRouteQuery(previous => ({ start, links, key: (previous?.key ?? 0) + 1 })); setTab("objectSets"); }, []);
 
   if (error) return <div className="error-banner">{error}</div>;
   if (!schema) return <section className="panel"><p className="empty">正在加载本体模型…</p></section>;
 
   return <div className="ontology">
-    <section className="panel ontology-hero">
-      <div>
-        <h2>{schema.displayName}</h2>
-        <p>{schema.description}</p>
-        <p className="ontology-meta">本体版本 v{schema.version} · 内容指纹 <code>{schema.checksum.slice(0, 8)}</code></p>
-      </div>
-      <dl className="ontology-stats">
-        <div><dt>对象类型</dt><dd>{schema.objectTypes.length}</dd></div>
-        <div><dt>对象类型组</dt><dd>{schema.objectTypeGroups.length}</dd></div>
-        <div><dt>关系类型</dt><dd>{schema.linkTypes.length}</dd></div>
-        <div><dt>动作类型</dt><dd>{schema.actionTypes.length}</dd></div>
-        <div><dt>函数</dt><dd>{schema.functions.length}</dd></div>
-        <div><dt>安全标记</dt><dd>{schema.markings.length}</dd></div>
-      </dl>
-    </section>
+    <header className="onto-header">
+      <p className="onto-identity"><b>{schema.displayName}</b> · v{schema.version}{registeredAt && ` · ${registeredAt.slice(0, 10)} 登记`}</p>
+      <p className="onto-counts">{schema.objectTypes.length} 个对象类型 · {schema.linkTypes.length} 种关系 · {schema.actionTypes.length} 个动作 · {schema.functions.length} 个函数 · {schema.valueTypes.length} 个值类型 · {schema.markings.length} 个安全标记</p>
+    </header>
 
-    <div className="ontology-tabs" role="tablist">
-      {([["model", "本体模型"], ["objects", "对象浏览"], ["objectSets", "对象集查询"], ["metadata", "元数据与版本"], ["audit", "动作审计"]] as Array<[Tab, string]>).map(([value, label]) =>
-        <button key={value} role="tab" aria-selected={tab === value} className={tab === value ? "active" : ""} onClick={() => setTab(value)}>{label}</button>)}
+    <div className="onto-tabs" role="tablist" aria-label="本体浏览器">
+      {TABS.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={tab === value} className={tab === value ? "active" : ""} onClick={() => setTab(value)}>{label}</button>)}
     </div>
 
-    {tab === "model" && <ModelView schema={schema} selectedType={selectedType} setSelectedType={setSelectedType}
-      browse={type => { setSelectedType(type); setFocus(null); setTab("objects"); }} />}
-    {tab === "objects" && <ObjectsView schema={schema} objectType={selectedType}
+    {tab === "model" && <ModelView schema={schema} counts={counts} selectedType={selectedType} setSelectedType={setSelectedType}
+      browse={type => { setSelectedType(type); setFocus(null); setTab("objects"); }} openFunction={openFunction} openAction={openAction} openRoute={openRoute} />}
+    {tab === "objects" && <ObjectsView schema={schema} counts={counts} objectType={selectedType}
       setObjectType={type => { setSelectedType(type); setFocus(null); }}
-      focus={focus} openObject={openObject} revision={revision} bump={() => setRevision(value => value + 1)} />}
-    {tab === "objectSets" && <ObjectSetWorkbench schema={schema} openObject={openObject} />}
-    {tab === "metadata" && <MetadataView schema={schema} />}
-    {tab === "audit" && <AuditView openObject={openObject} revision={revision} schema={schema} />}
+      focus={focus} openObject={openObject} close={() => setFocus(null)} revision={revision} bump={() => setRevision(value => value + 1)} />}
+    {tab === "objectSets" && <ObjectSetWorkbench key={routeQuery?.key ?? 0} schema={schema} openObject={openObject}
+      initialStart={routeQuery?.start} initialSteps={routeQuery?.links.map(link => ({ kind: "searchAround" as const, link }))} />}
+    {tab === "functions" && <FunctionsView schema={schema} selected={selectedFunction} select={setSelectedFunction} />}
+    {tab === "actions" && <ActionsView schema={schema} selected={selectedAction} select={setSelectedAction} openObject={openObject} revision={revision} />}
+    {tab === "versions" && <VersionsView schema={schema} />}
   </div>;
 }
 
 // ------------------------------------------------------------------ model view
-function ModelView({ schema, selectedType, setSelectedType, browse }: {
-  schema: OntologySchema; selectedType: string; setSelectedType: (type: string) => void; browse: (type: string) => void;
+function ModelView({ schema, counts, selectedType, setSelectedType, browse, openFunction, openAction, openRoute }: {
+  schema: OntologySchema; counts: Record<string, number>; selectedType: string; setSelectedType: (type: string) => void;
+  browse: (type: string) => void; openFunction: (apiName: string) => void; openAction: (apiName: string) => void;
+  openRoute: (start: string, links: string[]) => void;
 }) {
+  const [query, setQuery] = useState("");
+  // A type picked on the graph opens its 关系 tab, since that is what the graph was showing.
+  const [fromGraph, setFromGraph] = useState(false);
+  const pickType = (apiName: string) => { setSelectedType(apiName); setFromGraph(false); };
   const type = schema.objectTypes.find(t => t.apiName === selectedType) ?? schema.objectTypes[0];
-  const links = schema.linkTypes.filter(l => l.sourceObjectType === type?.apiName || l.targetObjectType === type?.apiName);
-  const actions = schema.actionTypes.filter(a => a.objectType === type?.apiName);
-  const globalFunctions = schema.functions.filter(fn => fn.permitted && !fn.parameters.some(p => p.dataType === "object_ref"));
+  const groups = typeGroups(schema);
+  const group = groups.find(g => g.items.includes(type));
+  // A search that matched a property (not the type's name) carries on as the property filter.
+  const needle = query.trim().toLowerCase();
+  const nameMatch = !needle || `${type?.displayName} ${type?.apiName}`.toLowerCase().includes(needle);
+
   return <>
-    <section className="panel">
-      <div className="panel-head"><div><h2>本体关系图</h2><p>按对象类型组浏览本体：组内对象类型及其关系，以及与其他组的连接。</p></div></div>
-      <GroupGraph schema={schema} selected={type?.apiName} onSelect={setSelectedType} onExplore={browse} />
+    <section className="panel graph-panel" aria-label="对象类型关系图">
+      <GroupGraph schema={schema} counts={counts} onExplore={browse} onOpenPath={openRoute}
+        onSelect={apiName => { setSelectedType(apiName); setFromGraph(true); }}
+        onShowDetail={() => document.getElementById("type-title")?.scrollIntoView({ behavior: "smooth", block: "start" })} />
     </section>
+  <div className="onto-split">
+    <aside className="panel onto-nav" aria-label="对象类型">
+      <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索对象类型或属性" aria-label="搜索对象类型或属性" />
+      {groups.map(g => {
+        const visible = g.items.filter(t => typeMatches(t, query));
+        if (!visible.length) return null;
+        return <div key={g.label} className="onto-nav-group">
+          <div className="onto-nav-label">{g.label}</div>
+          {visible.map(t => <button key={t.apiName} type="button" className={`onto-nav-item ${t.apiName === type?.apiName ? "active" : ""}`}
+            aria-current={t.apiName === type?.apiName || undefined} onClick={() => pickType(t.apiName)}>
+            {t.displayName}<small>{t.properties.length} 属性</small>
+          </button>)}
+        </div>;
+      })}
+      {!groups.some(g => g.items.some(t => typeMatches(t, query))) && <p className="onto-nav-empty">没有匹配的对象类型或属性。</p>}
+    </aside>
 
-    {type && <TypeDetail key={type.apiName} type={type} links={links} actions={actions} browse={browse} />}
-
-    <ReferencePanel title="动作类型" count={schema.actionTypes.length} unit="个"
-      description="动作是修改人工维护数据的唯一入口：权限 → 参数校验 → 提交条件 → 写回 → 审计。">
-      <div className="table-wrap"><table>
-        <thead><tr><th>动作</th><th>目标对象</th><th>提交条件</th><th>写回数据集</th><th>所需权限</th></tr></thead>
-        <tbody>{schema.actionTypes.map(action => <tr key={action.apiName}>
-          <td><strong>{action.displayName}</strong><small><code>{action.apiName}</code></small></td>
-          <td>{action.objectType}</td>
-          <td>{action.submissionCriteria.length ? <ul className="plain-list">{action.submissionCriteria.map(c => <li key={c}>{c}</li>)}</ul> : "—"}</td>
-          <td className="wrap-cell">{action.writebackDatasets.join("、")}</td>
-          <td>{action.requiredPermissions.join(" / ")}{!action.permitted && <small className="locked-text">无权执行</small>}</td>
-        </tr>)}</tbody>
-      </table></div>
-    </ReferencePanel>
-
-    {globalFunctions.length > 0 && <ReferencePanel title="运行全局函数" count={globalFunctions.length} unit="个"
-      description="不针对单个对象的函数（如资源健康、资源测算），按你的权限计算；针对对象的函数在对象详情中运行。">
-      <div className="detail-block">{globalFunctions.map(fn => <FunctionRunner key={fn.apiName} fn={fn} valueTypes={schema.valueTypes} />)}</div>
-    </ReferencePanel>}
-
-    <div className="ontology-split two-panels">
-      <ReferencePanel title="函数" count={schema.functions.length} unit="个" description="可复用的业务规则，派生属性均由函数定义。">
-        <ul className="ontology-list padded">{schema.functions.map(fn => <li key={fn.apiName}>
-          <strong>{fn.displayName}</strong><code>{fn.apiName}({fn.parameters.map(p => p.apiName).join(", ")}) → {fn.outputType}</code>
-          <span>{fn.description}{!fn.permitted && " · 当前用户无权调用"}</span>
-        </li>)}</ul>
-      </ReferencePanel>
-      <ReferencePanel title="安全标记（Safe）" count={schema.markings.length} unit="个" description="带标记的属性仅对具备相应权限的用户可见，其余用户看到脱敏值。">
-        <ul className="ontology-list padded">{schema.markings.map(marking => <li key={marking.apiName}>
-          <strong><span className={`marking ${marking.granted ? "" : "locked"}`}>{marking.apiName}</span> {marking.displayName}</strong>
-          <span>{marking.description}</span>
-          <span>需要权限：{marking.permissions.join(" / ")} · {marking.granted ? "你可以查看" : "你无权查看"}</span>
-        </li>)}</ul>
-      </ReferencePanel>
+    <div className="onto-main">
+      {type && <TypeDetail key={`${type.apiName}:${nameMatch ? "" : needle}:${fromGraph}`} schema={schema} type={type} group={group?.label} objectCount={counts[type.apiName]}
+        initialQuery={nameMatch ? "" : query.trim()} initialTab={fromGraph ? "links" : "properties"} browse={browse} openFunction={openFunction} openAction={openAction}
+        selectType={pickType} />}
+      <section className="panel onto-markings" aria-label="安全标记">
+        <b>安全标记</b>
+        {schema.markings.map(marking => <span key={marking.apiName} title={marking.description}>
+          <span className={`marking ${marking.granted ? "" : "locked"}`}>{marking.apiName}</span> {marking.displayName} · {marking.granted ? "你可以查看" : "你无权查看"}
+        </span>)}
+        <span className="muted">没有权限的人看到脱敏值</span>
+      </section>
     </div>
+  </div>
   </>;
 }
 
-/** A reference section that folds to its title and count (shared .collapsible pattern); closed until asked for. */
-function ReferencePanel({ title, description, count, unit, children }: { title: string; description: string; count: number; unit: string; children: ReactNode }) {
-  return <details className="panel collapsible ontology-ref">
-    <summary className="panel-head">
-      <div><h2>{title}<em>{count} {unit}</em></h2><p>{description}</p></div>
-      <span className="collapsible-toggle" />
-    </summary>
-    {children}
-  </details>;
-}
+type DetailTab = "properties" | "links" | "actions" | "functions";
+const SOURCE_FILTERS: Array<["all" | "system" | "manual" | "derived", string]> = [["all", "全部"], ["system", "系统"], ["manual", "人工"], ["derived", "派生"]];
 
-type DetailTab = "properties" | "links" | "actions";
-const SOURCE_FILTERS: Array<["all" | "system" | "manual" | "derived", string]> = [["all", "全部"], ["system", "系统接口"], ["manual", "人工维护"], ["derived", "派生计算"]];
-
-/** The selected object type: its facts, then 属性 / 关系 / 动作 one at a time (项目 alone has about 60 properties). */
-function TypeDetail({ type, links, actions, browse }: {
-  type: OntologyObjectType; links: OntologyLinkType[]; actions: OntologyActionType[]; browse: (type: string) => void;
+/** The selected object type: what it is, where its data comes from, then 属性 / 关系 / 动作 / 用到它的函数 one at a time. */
+function TypeDetail({ schema, type, group, objectCount, initialQuery, initialTab = "properties", browse, openFunction, openAction, selectType }: {
+  schema: OntologySchema; type: OntologyObjectType; group?: string; objectCount?: number; initialQuery: string; initialTab?: DetailTab;
+  browse: (type: string) => void; openFunction: (apiName: string) => void; openAction: (apiName: string) => void;
+  selectType: (type: string) => void;
 }) {
-  const [tab, setTab] = useState<DetailTab>("properties");
+  const [tab, setTab] = useState<DetailTab>(initialTab);
   const [source, setSource] = useState<(typeof SOURCE_FILTERS)[number][0]>("all");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
+  const [showAll, setShowAll] = useState(false);
+  const links = schema.linkTypes.filter(l => l.sourceObjectType === type.apiName || l.targetObjectType === type.apiName);
+  const actions = schema.actionTypes.filter(a => a.objectType === type.apiName);
+  const functions = functionsForType(schema, type);
+  const mix = sourceMix(type);
+  const typeName = (api: string) => schema.objectTypes.find(t => t.apiName === api)?.displayName ?? api;
+  const actionName = (api: string) => schema.actionTypes.find(a => a.apiName === api)?.displayName ?? api;
   const needle = query.trim().toLowerCase();
   const properties = type.properties.filter(prop => (source === "all" || prop.sourceKind === source)
     && (!needle || `${prop.displayName} ${prop.apiName} ${prop.source}`.toLowerCase().includes(needle)));
-  const counts = (kind: string) => kind === "all" ? type.properties.length : type.properties.filter(p => p.sourceKind === kind).length;
-  return <section className="panel ontology-type-detail">
-    <div className="panel-head">
+  const limited = !showAll && !needle && source === "all" && properties.length > PROPERTY_PREVIEW;
+  const shown = limited ? properties.slice(0, PROPERTY_PREVIEW) : properties;
+  const kindCount = (kind: string) => kind === "all" ? type.properties.length : type.properties.filter(p => p.sourceKind === kind).length;
+  const total = type.properties.length || 1;
+
+  return <section className="panel type-detail" aria-labelledby="type-title">
+    <div className="onto-detail-head with-actions">
       <div>
-        <h2>{type.displayName} <code className="type-api">{type.apiName}</code></h2>
+        <div className="onto-title-line"><h2 id="type-title">{type.displayName}</h2><code>{type.apiName}</code>
+          <span>{[group, objectCount !== undefined && `${count(objectCount)} 个对象`].filter(Boolean).join(" · ")}</span></div>
         <p>{type.description}</p>
       </div>
-      <button className="button primary" onClick={() => browse(type.apiName)}>浏览对象</button>
+      <div className="onto-head-actions">
+        <button type="button" className="button primary" onClick={() => browse(type.apiName)}>浏览{objectCount !== undefined ? ` ${count(objectCount)} 个` : ""}对象</button>
+      </div>
     </div>
-    <div className="ontology-facts">
-      <span><b>主键</b>{type.primaryKey}</span>
-      <span><b>标题属性</b>{type.titleProperty}</span>
-      <span><b>后端数据集</b>{type.backingDatasets.join("、")}</span>
-      <span><b>可见权限</b>{type.readPermissions.join(" / ")}</span>
-      <span><b>元数据文件</b><code>{type.metadataSource}</code></span>
-      <span><b>数据源规则</b><code>{type.datasource}</code></span>
+    <dl className="onto-facts">
+      <div><dt>主键 / 标题</dt><dd><code>{type.primaryKey}</code> / <code>{type.titleProperty}</code></dd></div>
+      <div><dt>谁能看</dt><dd>{permissionText(type.readPermissions)}</dd></div>
+      <div><dt>定义文件</dt><dd><code>{type.metadataSource}</code></dd></div>
+      <div><dt>数据来自</dt><dd><details className="inline-details"><summary>{type.backingDatasets.length} 个数据集</summary>
+        <p>{type.backingDatasets.map(d => <code key={d}>{d}</code>)}</p><p className="muted">数据源规则 <code>{type.datasource}</code></p></details></dd></div>
+    </dl>
+    <div className="source-mix">
+      <div className="source-bar" role="img" aria-label={`${type.properties.length} 个属性：系统接口 ${mix.system}，人工维护 ${mix.manual}，派生计算 ${mix.derived}`}>
+        {(["system", "manual", "derived"] as const).map(kind => mix[kind] > 0 && <span key={kind} className={kind} style={{ width: `${(mix[kind] / total) * 100}%` }} />)}
+      </div>
+      <div className="source-legend">
+        <span><i className="source-dot system" />系统接口 <b>{mix.system}</b></span>
+        <span><i className="source-dot manual" />人工维护 <b>{mix.manual}</b>{mix.editors > 0 && ` · 由 ${mix.editors} 个动作修改`}</span>
+        <span><i className="source-dot derived" />派生计算 <b>{mix.derived}</b></span>
+      </div>
     </div>
     <div className="type-detail-bar">
-      <div className="ontology-chips" role="tablist" aria-label="对象类型定义">
-        {([["properties", "属性", type.properties.length], ["links", "关系", links.length], ["actions", "动作", actions.length]] as Array<[DetailTab, string, number]>).map(([value, label, count]) =>
-          <button key={value} role="tab" aria-selected={tab === value} className={tab === value ? "active" : ""} onClick={() => setTab(value)}>{label}<b>{count}</b></button>)}
+      <div className="ontology-chips" role="tablist" aria-label="定义">
+        {([["properties", "属性", type.properties.length], ["links", "关系", links.length], ["actions", "动作", actions.length], ["functions", "用到它的函数", functions.length]] as Array<[DetailTab, string, number]>).map(([value, label, n]) =>
+          <button key={value} type="button" role="tab" aria-selected={tab === value} className={tab === value ? "active" : ""} onClick={() => setTab(value)}>{label}<b>{n}</b></button>)}
       </div>
       {tab === "properties" && <div className="type-detail-filters">
         <div className="ontology-chips small" role="group" aria-label="按来源筛选">
-          {SOURCE_FILTERS.map(([value, label]) => <button key={value} aria-pressed={source === value} className={source === value ? "active" : ""}
-            onClick={() => setSource(value)}>{label}<b>{counts(value)}</b></button>)}
+          {SOURCE_FILTERS.map(([value, label]) => <button key={value} type="button" aria-pressed={source === value} className={source === value ? "active" : ""}
+            onClick={() => setSource(value)}>{label}<b>{kindCount(value)}</b></button>)}
         </div>
-        <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索属性名、API 名或口径" aria-label="搜索属性" />
+        <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索属性或口径" aria-label="搜索属性或口径" />
       </div>}
     </div>
-    {tab === "properties" && (properties.length ? <div className="table-wrap ontology-props">
-      <table>
-        <thead><tr><th>属性</th><th>API 名</th><th>类型</th><th>来源</th><th>物理映射 / 规则</th><th>安全标记</th><th>由谁修改</th></tr></thead>
-        <tbody>{properties.map(prop => <tr key={prop.apiName}>
-          <td><strong>{prop.displayName}</strong>{prop.apiName === type.primaryKey && <small>主键</small>}</td>
-          <td><code>{prop.apiName}</code></td>
-          <td>{prop.dataType}{prop.unitLabel ? ` · ${prop.unitLabel}` : ""}{prop.enumValues.length > 0 && <small className="wrap-text">{prop.enumValues.map(v => v.label).join(" / ")}</small>}</td>
-          <td><span className={`source-kind ${prop.sourceKind}`}>{SOURCE_KIND_LABEL[prop.sourceKind]}</span></td>
-          <td className="ontology-source">{prop.source}{prop.derivedFrom && <small>函数：{prop.derivedFrom}</small>}</td>
-          <td>{prop.marking ? <span className={`marking ${prop.readable ? "" : "locked"}`}>{prop.marking}</span> : "—"}</td>
-          <td>{prop.editedBy.length ? prop.editedBy.join("、") : <span className="muted">只读</span>}</td>
+    {tab === "properties" && (shown.length ? <>
+      <div className="table-wrap ontology-props"><table>
+        <thead><tr><th>属性</th><th>类型</th><th>口径</th><th>由谁修改</th></tr></thead>
+        <tbody>{shown.map(prop => <tr key={prop.apiName}>
+          <td><strong>{prop.displayName}</strong>{prop.apiName === type.primaryKey && <span className="prop-tag">主键</span>}
+            {prop.marking && <span className={`marking ${prop.readable ? "" : "locked"}`}>{prop.marking}</span>}<small><code>{prop.apiName}</code></small></td>
+          <td className="nowrap">{DATA_TYPE_LABEL[prop.dataType] ?? prop.dataType}{prop.unitLabel ? ` · ${prop.unitLabel}` : ""}
+            <small><span className={`source-kind ${prop.sourceKind}`}>{SOURCE_KIND_LABEL[prop.sourceKind]}</span></small></td>
+          <td className="ontology-source">{prop.source || "—"}
+            {prop.enumValues.length > 0 && <small>取值：{prop.enumValues.map(v => v.label).join(" / ")}</small>}
+            {prop.derivedFrom && <small>计算函数：{prop.derivedFrom}</small>}</td>
+          <td>{prop.editedBy.length ? prop.editedBy.map(actionName).join("、") : <span className="muted">只读</span>}</td>
         </tr>)}</tbody>
-      </table>
-    </div> : <p className="empty type-detail-empty">没有符合条件的属性。<button className="link-button" onClick={() => { setSource("all"); setQuery(""); }}>清除筛选</button></p>)}
+      </table></div>
+      {limited && <p className="type-detail-more">显示 {shown.length} / {properties.length} 个 · <button type="button" className="link-button" onClick={() => setShowAll(true)}>显示全部</button></p>}
+    </> : <p className="empty type-detail-empty">没有符合条件的属性。<button type="button" className="link-button" onClick={() => { setSource("all"); setQuery(""); }}>清除筛选</button></p>)}
     {tab === "links" && (links.length ? <ul className="ontology-list padded two-columns">{links.map(link => {
       const forward = link.sourceObjectType === type.apiName;
+      const target = forward ? link.targetObjectType : link.sourceObjectType;
       return <li key={`${link.sourceObjectType}-${link.apiName}`}>
         <strong>{forward ? link.displayName : link.reverseDisplayName}</strong>
         <code>{forward ? link.apiName : link.reverseApiName}</code>
-        <span>→ {forward ? link.targetObjectType : link.sourceObjectType} · {CARDINALITY_LABEL[forward ? link.cardinality : reverseCardinality(link.cardinality)]}{link.via ? ` · 经由 ${link.via}` : ""}</span>
+        <span>→ <button type="button" className="link-button" onClick={() => selectType(target)}>{typeName(target)}</button> · {CARDINALITY_LABEL[forward ? link.cardinality : reverseCardinality(link.cardinality)]}{link.via ? ` · 经由 ${link.via}` : ""}</span>
       </li>;
     })}</ul> : <p className="empty type-detail-empty">该对象类型没有关系。</p>)}
     {tab === "actions" && (actions.length ? <ul className="ontology-list padded two-columns">{actions.map(action => <li key={action.apiName}>
-      <strong>{action.displayName}</strong><code>{action.apiName}</code>
-      <span>写回 {action.writebackDatasets.join("、")}{action.permitted ? "" : " · 当前用户无权执行"}</span>
+      <strong><button type="button" className="link-button" onClick={() => openAction(action.apiName)}>{action.displayName}</button></strong><code>{action.apiName}</code>
+      <span>{action.submissionCriteria.length} 个提交条件 · 写回 {action.writebackDatasets.join("、")}{action.permitted ? "" : " · 当前用户无权执行"}</span>
     </li>)}</ul> : <p className="empty type-detail-empty">该对象类型只读，没有动作。</p>)}
+    {tab === "functions" && (functions.length ? <ul className="ontology-list padded two-columns">{functions.map(fn => <li key={fn.apiName}>
+      <strong><button type="button" className="link-button" onClick={() => openFunction(fn.apiName)}>{fn.displayName}</button></strong><code>{fn.apiName} → {fn.outputType}</code>
+      <span>{fn.description}</span>
+    </li>)}</ul> : <p className="empty type-detail-empty">没有以它为对象的函数。</p>)}
   </section>;
 }
 
@@ -219,28 +269,13 @@ function reverseCardinality(value: string): string {
 }
 
 // ---------------------------------------------------------------- object view
-/** Object type chips by object type group (D67); types in no group follow under 其他. */
-function TypeChips({ schema, selected, select }: { schema: OntologySchema; selected: string; select: (type: string) => void }) {
-  const byName = new Map(schema.objectTypes.map(t => [t.apiName, t]));
-  const grouped = new Set(schema.objectTypeGroups.flatMap(g => g.members));
-  const rows = [...schema.objectTypeGroups.map(g => [g.displayName, g.members] as [string, string[]]),
-    ["其他", schema.objectTypes.map(t => t.apiName).filter(name => !grouped.has(name))] as [string, string[]]].filter(([, members]) => members.length);
-  return <div className="ontology-chip-groups">{rows.map(([label, members]) =>
-    <div key={label} className="chip-group" role="group" aria-label={label}>
-      <span>{label}</span>
-      <div className="ontology-chips small">{members.map(name => byName.get(name)).filter(Boolean).map(t =>
-        <button key={t!.apiName} className={t!.apiName === selected ? "active" : ""} aria-pressed={t!.apiName === selected} onClick={() => select(t!.apiName)}>{t!.displayName}</button>)}
-      </div>
-    </div>)}
-  </div>;
-}
-
 // Types that carry a signing year (contracts, projects) get a year filter; the options are the years in the data.
 const YEAR_FIELD = "signedYear";
+const STATUS_COLUMNS = ["riskLevel", "status", "lifecycleStatus"];
 
-function ObjectsView({ schema, objectType, setObjectType, focus, openObject, revision, bump }: {
-  schema: OntologySchema; objectType: string; setObjectType: (type: string) => void;
-  focus: Focus | null; openObject: (type: string, pk: string) => void; revision: number; bump: () => void;
+function ObjectsView({ schema, counts, objectType, setObjectType, focus, openObject, close, revision, bump }: {
+  schema: OntologySchema; counts: Record<string, number>; objectType: string; setObjectType: (type: string) => void;
+  focus: Focus | null; openObject: (type: string, pk: string) => void; close: () => void; revision: number; bump: () => void;
 }) {
   const type = schema.objectTypes.find(t => t.apiName === objectType) ?? schema.objectTypes[0];
   const [queryInput, setQueryInput] = useState("");
@@ -284,15 +319,34 @@ function ObjectsView({ schema, objectType, setObjectType, focus, openObject, rev
   }, [type, query, year, month, monthTo, monthReady, page, revision]);
 
   if (!type) return null;
-  const columns = displayColumns(type, Boolean(month) && type.properties.some(p => p.periodic));
+  // Beside an open object the list is narrow: the title plus the status or risk column (if the type has one) only.
+  const allColumns = displayColumns(type, Boolean(month) && type.properties.some(p => p.periodic));
+  const statusColumn = STATUS_COLUMNS.flatMap(name => type.properties.filter(p => p.apiName === name)).slice(0, 1);
+  const columns = focus ? statusColumn : allColumns;
   const totalPages = Math.max(1, Math.ceil((result?.meta.totalObjects ?? 0) / PAGE_SIZE));
+  const total = counts[type.apiName];
+  const filtered = Boolean(query || year);
 
-  return <div className="ontology-objects">
-    <TypeChips schema={schema} selected={type.apiName} select={setObjectType} />
-    <div className={`ontology-browser ${focus ? "with-detail" : ""}`}>
-      <section className="panel">
-        <div className="panel-head">
-          <div><h2>{type.pluralDisplayName}</h2><p>{result ? `共 ${result.meta.totalObjects} 个对象` : "加载中"} · 主键 {type.primaryKey}</p></div>
+  return <div className={`onto-objects ${focus ? "with-detail" : ""}`}>
+    <aside className="panel onto-nav objects-nav" aria-label="对象类型">
+      {typeGroups(schema).map(g => <div key={g.label} className="onto-nav-group">
+        <div className="onto-nav-label">{g.label}</div>
+        {g.items.map(t => <button key={t.apiName} type="button" className={`onto-nav-item ${t.apiName === type.apiName ? "active" : ""} ${counts[t.apiName] === 0 ? "zero" : ""}`}
+          aria-current={t.apiName === type.apiName || undefined} onClick={() => setObjectType(t.apiName)}>
+          {t.displayName}<small>{count(counts[t.apiName])}</small>
+        </button>)}
+      </div>)}
+    </aside>
+
+    <section className="panel objects-list" aria-labelledby="list-title">
+      <div className="panel-head">
+        <div><h2 id="list-title">{type.pluralDisplayName}</h2>
+          <p>{result ? filtered && total !== undefined ? `搜索到 ${count(result.meta.totalObjects)} / ${count(total)} 个` : `共 ${count(result.meta.totalObjects)} 个对象` : "加载中"}</p></div>
+        <div className="objects-tools">
+          <form className="search" onSubmit={(event: FormEvent) => { event.preventDefault(); setPage(1); setQuery(queryInput.trim()); }}>
+            <input value={queryInput} onChange={e => setQueryInput(e.target.value)} placeholder={`搜索${type.displayName}`} aria-label={`搜索${type.displayName}`} />
+            <button type="submit">搜索</button>
+          </form>
           {type.period && <label className="year-filter" title={type.period.description}>{type.period.range ? "起始月份" : type.period.displayName}<select value={month} onChange={e => { setPage(1); setMonth(e.target.value); if (!e.target.value || e.target.value > monthTo) setMonthTo(""); }}>
             <option value="">全部月份</option>{(type.period.range ? [...months].reverse() : months).map(m => <option key={m} value={m}>{m}</option>)}
           </select></label>}
@@ -302,53 +356,55 @@ function ObjectsView({ schema, objectType, setObjectType, focus, openObject, rev
           {hasYear && <label className="year-filter">签约年度<select value={year} onChange={e => { setPage(1); setYear(e.target.value); }}>
             <option value="">全部年度</option>{years.map(y => <option key={y} value={y}>{y} 年</option>)}
           </select></label>}
-          <form className="search" onSubmit={(event: FormEvent) => { event.preventDefault(); setPage(1); setQuery(queryInput.trim()); }}>
-            <input value={queryInput} onChange={e => setQueryInput(e.target.value)} placeholder={`搜索${type.displayName}`} />
-            <button type="submit">搜索</button>
-          </form>
         </div>
-        {error && <div className="error-banner inset">{error}</div>}
-        <div className="table-wrap"><table>
-          <thead><tr><th>{type.properties.find(p => p.apiName === type.titleProperty)?.displayName ?? "标题"}</th>{columns.map(c => <th key={c.apiName}>{c.displayName}</th>)}</tr></thead>
-          <tbody>
-            {loading && !result ? <tr><td colSpan={columns.length + 1} className="empty-cell">加载中…</td></tr>
-              : result?.data.length ? result.data.map(obj => <tr key={obj.primaryKey}
-                className={`clickable ${focus?.primaryKey === obj.primaryKey && focus.objectType === obj.objectType ? "selected-row" : ""}`}
-                onClick={() => openObject(obj.objectType, obj.primaryKey)} tabIndex={0}
-                onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openObject(obj.objectType, obj.primaryKey); } }}>
-                <td><strong className="ontology-title">{obj.title}</strong><small>{obj.primaryKey}</small></td>
-                {columns.map(c => <td key={c.apiName}>{obj.references?.[c.apiName] && !obj.redactedProperties.includes(c.apiName)
-                  ? <span className="reference-cell"><strong>{obj.references[c.apiName].title || obj.references[c.apiName].primaryKey}</strong><small>{obj.references[c.apiName].primaryKey}</small></span>
-                  : <PropertyValue property={c} value={obj.properties[c.apiName]} redacted={obj.redactedProperties.includes(c.apiName)} />}</td>)}
-              </tr>)
-              : <tr><td colSpan={columns.length + 1} className="empty-cell">没有匹配的对象</td></tr>}
-          </tbody>
-        </table></div>
-        {totalPages > 1 && <div className="pagination">
-          <button disabled={page <= 1} onClick={() => setPage(p => p - 1)}>上一页</button>
-          <span>第 {page} / {totalPages} 页</span>
-          <button disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>下一页</button>
-        </div>}
-      </section>
-      {focus && <ObjectDetail key={`${focus.objectType}:${focus.primaryKey}:${revision}:${month}`} schema={schema} focus={focus} openObject={openObject} changed={bump}
-        month={focus.objectType === type.apiName && type.period ? month || undefined : undefined} />}
-    </div>
+      </div>
+      {error && <div className="error-banner inset">{error}</div>}
+      <div className="table-wrap"><table>
+        <thead><tr><th>{type.displayName}</th>{columns.map(c => <th key={c.apiName}>{c.displayName}</th>)}</tr></thead>
+        <tbody>
+          {loading && !result ? <tr><td colSpan={columns.length + 1} className="empty-cell">加载中…</td></tr>
+            : result?.data.length ? result.data.map(obj => <tr key={obj.primaryKey}
+              className={`clickable ${focus?.primaryKey === obj.primaryKey && focus.objectType === obj.objectType ? "selected-row" : ""}`}
+              onClick={() => openObject(obj.objectType, obj.primaryKey)} tabIndex={0}
+              aria-selected={focus?.primaryKey === obj.primaryKey && focus.objectType === obj.objectType}
+              onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openObject(obj.objectType, obj.primaryKey); } }}>
+              <td><strong className="ontology-title">{obj.title}</strong><small>{obj.primaryKey}</small></td>
+              {columns.map(c => <td key={c.apiName}>{obj.references?.[c.apiName] && !obj.redactedProperties.includes(c.apiName)
+                ? <span className="reference-cell"><strong>{obj.references[c.apiName].title || obj.references[c.apiName].primaryKey}</strong><small>{obj.references[c.apiName].primaryKey}</small></span>
+                : <PropertyValue property={c} value={obj.properties[c.apiName]} redacted={obj.redactedProperties.includes(c.apiName)} />}</td>)}
+            </tr>)
+            : <tr><td colSpan={columns.length + 1} className="empty-cell">{filtered ? "没有匹配的对象" : `还没有${type.displayName}`}</td></tr>}
+        </tbody>
+      </table></div>
+      {totalPages > 1 && <div className="pagination">
+        <button disabled={page <= 1} onClick={() => setPage(p => p - 1)}>上一页</button>
+        <span>第 {page} / {totalPages} 页</span>
+        <button disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>下一页</button>
+      </div>}
+    </section>
+    {focus && <ObjectDetail key={`${focus.objectType}:${focus.primaryKey}:${revision}:${month}`} schema={schema} focus={focus} openObject={openObject} changed={bump} close={close}
+      month={focus.objectType === type.apiName && type.period ? month || undefined : undefined} />}
   </div>;
 }
 
-function ObjectDetail({ schema, focus, openObject, changed, month }: {
-  schema: OntologySchema; focus: Focus; openObject: (type: string, pk: string) => void; changed: () => void; month?: string;
+type ObjectTab = "properties" | "links" | "functions" | "actions" | "history";
+
+function ObjectDetail({ schema, focus, openObject, changed, close, month }: {
+  schema: OntologySchema; focus: Focus; openObject: (type: string, pk: string) => void; changed: () => void; close: () => void; month?: string;
 }) {
   const type = schema.objectTypes.find(t => t.apiName === focus.objectType);
   const [object, setObject] = useState<OntologyObjectDetail | null>(null);
   const [actions, setActions] = useState<ObjectActionAvailability[]>([]);
   const [history, setHistory] = useState<ActionLogEntry[]>([]);
+  const [historyTotal, setHistoryTotal] = useState(0);
+  const [tab, setTab] = useState<ObjectTab>("properties");
   const [activeLink, setActiveLink] = useState<string | null>(null);
   const [linked, setLinked] = useState<ObjectPage | null>(null);
   const [linkPage, setLinkPage] = useState(1);
   const [activeAction, setActiveAction] = useState<ObjectActionAvailability | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [hideEmpty, setHideEmpty] = useState(false);
+  const [hideEmpty, setHideEmpty] = useState(true);
+  const [expandAll, setExpandAll] = useState(false);
 
   useEffect(() => {
     setError(null);
@@ -356,7 +412,7 @@ function ObjectDetail({ schema, focus, openObject, changed, month }: {
       fetchObject(focus.objectType, focus.primaryKey, month),
       fetchObjectActions(focus.objectType, focus.primaryKey),
       fetchActionLog({ objectType: focus.objectType, primaryKey: focus.primaryKey, page: 1, pageSize: 10 })
-    ]).then(([obj, available, log]) => { setObject(obj); setActions(available); setHistory(log.data); })
+    ]).then(([obj, available, log]) => { setObject(obj); setActions(available); setHistory(log.data); setHistoryTotal(log.meta.totalEntries); })
       .catch(err => setError(errorMessage(err, "对象加载失败")));
   }, [focus]);
 
@@ -370,49 +426,72 @@ function ObjectDetail({ schema, focus, openObject, changed, month }: {
   const linkPages = Math.max(1, Math.ceil((linked?.meta.totalObjects ?? 0) / LINK_PAGE_SIZE));
 
   const functions = schema.functions.filter(fn => fn.parameters.some(p => p.dataType === "object_ref" && p.objectType === focus.objectType));
+  const permitted = actions.filter(action => action.permitted);
 
   if (error) return <section className="panel ontology-detail"><div className="error-banner inset">{error}</div></section>;
   if (!object || !type) return <section className="panel ontology-detail"><p className="empty">加载中…</p></section>;
   const statMonth = type.period ? (month ?? object.period?.defaultMonth ?? null) : null;
+  const withObjects = object.links.filter(link => link.count > 0);
+  const withoutObjects = object.links.filter(link => link.count === 0);
+  const summary = displayColumns(type, false).slice(0, 4);
+  const sections = propertySections(type);
+  const tabs: Array<[ObjectTab, string, string | number | null]> = [
+    ["properties", "属性", type.properties.length],
+    ["links", "关系", withObjects.length ? `${withObjects.length} 类` : 0],
+    ...(functions.length ? [["functions", "函数", functions.length] as [ObjectTab, string, number]] : []),
+    ...(permitted.length ? [["actions", "动作", permitted.length] as [ObjectTab, string, number]] : []),
+    ["history", "动作历史", historyTotal || null]
+  ];
 
-  return <section className="panel ontology-detail">
-    <div className="panel-head">
-      <div><h2>{object.title}</h2><p className="object-meta">{type.displayName} · <code>{object.primaryKey}</code></p></div>
+  return <section className="panel ontology-detail" aria-labelledby="object-title">
+    <div className="onto-detail-head with-actions">
+      <div>
+        <div className="onto-title-line"><h2 id="object-title">{object.title || object.primaryKey}</h2><span>{type.displayName} · <code>{object.primaryKey}</code></span></div>
+        {summary.length > 0 && <div className="object-summary">{summary.map(prop => <span key={prop.apiName}>{prop.displayName}{" "}
+          <b>{object.references?.[prop.apiName] && !object.redactedProperties.includes(prop.apiName)
+            ? <ReferenceValue reference={object.references[prop.apiName]} openObject={openObject} compact />
+            : <PropertyValue property={prop} value={object.properties[prop.apiName]} redacted={object.redactedProperties.includes(prop.apiName)} />}</b></span>)}</div>}
+      </div>
+      <button type="button" className="link-button" onClick={close} aria-label="关闭对象详情">关闭</button>
+    </div>
+    <div className="ontology-chips object-tabs" role="tablist" aria-label="对象内容">
+      {tabs.map(([value, label, n]) => <button key={value} type="button" role="tab" aria-selected={tab === value} className={tab === value ? "active" : ""}
+        onClick={() => setTab(value)}>{label}{n ? <b>{n}</b> : null}</button>)}
     </div>
 
-    <div className="detail-block">
+    {tab === "properties" && <div className="detail-block">
       <div className="property-head">
-        <h3>属性</h3>
-        <p className="legend"><span className="source-dot system" />系统接口 <span className="source-dot manual" />人工维护 <span className="source-dot derived" />派生计算</p>
+        <p className="legend"><span className="source-dot system" />系统 <span className="source-dot manual" />人工 <span className="source-dot derived" />派生</p>
         <label className="hide-empty"><input type="checkbox" checked={hideEmpty} onChange={e => setHideEmpty(e.target.checked)} />隐藏空值</label>
+        {sections.length > 1 && <button type="button" className="link-button" onClick={() => setExpandAll(value => !value)}>{expandAll ? "只展开第一组" : "全部展开"}</button>}
       </div>
-      {propertySections(type).map(section => {
+      {sections.map((section, index) => {
         const rows = section.properties.filter(prop => !hideEmpty || object.redactedProperties.includes(prop.apiName) || !isEmptyValue(object.properties[prop.apiName]));
         if (!rows.length) return null;
         const periodic = section.properties.every(prop => prop.periodic);
-        return <details key={section.title} className="property-section" open>
+        return <details key={`${section.title}:${expandAll}`} className="property-section" open={expandAll || index === 0}>
           <summary>{section.title}{periodic && statMonth && <em className="period-tag">{month ? statMonth : `${statMonth}（最近有工时的月份）`}</em>}<small>{rows.length}</small></summary>
           <dl className="property-rows">{rows.map(prop => <div key={prop.apiName} className={isWideProperty(prop, object.properties[prop.apiName]) ? "wide" : undefined}>
-            <dt title={`${SOURCE_KIND_LABEL[prop.sourceKind]} · ${prop.apiName}${prop.source ? `\n${prop.source}` : ""}`}><span className={`source-dot ${prop.sourceKind}`} />{prop.displayName}</dt>
+            <dt title={`${SOURCE_KIND_LABEL[prop.sourceKind]} · ${prop.apiName}${prop.source ? `\n${prop.source}` : ""}`}><span className={`source-dot ${prop.sourceKind}`} aria-label={SOURCE_KIND_SHORT[prop.sourceKind]} />{prop.displayName}</dt>
             <dd>{object.references?.[prop.apiName] && !object.redactedProperties.includes(prop.apiName)
               ? <ReferenceValue reference={object.references[prop.apiName]} openObject={openObject} />
               : <PropertyValue property={prop} value={object.properties[prop.apiName]} redacted={object.redactedProperties.includes(prop.apiName)} />}</dd>
           </div>)}</dl>
         </details>;
       })}
-    </div>
+    </div>}
 
-    <div className="detail-block">
-      <h3>关系</h3>
-      {object.links.length ? <div className="ontology-chips small">{object.links.map(link =>
-        <button key={link.apiName} className={activeLink === link.apiName ? "active" : ""} disabled={link.count === 0}
+    {tab === "links" && <div className="detail-block">
+      {withObjects.length ? <div className="ontology-chips small">{withObjects.map(link =>
+        <button key={link.apiName} type="button" className={activeLink === link.apiName ? "active" : ""} aria-pressed={activeLink === link.apiName}
           onClick={() => setActiveLink(activeLink === link.apiName ? null : link.apiName)}>
-          {link.displayName} <b>{link.count}</b>
-        </button>)}</div> : <p className="muted">没有可见的关系。</p>}
+          {link.displayName} <b>{link.count.toLocaleString("zh-CN")}</b>
+        </button>)}</div> : <p className="muted">没有关联的对象。</p>}
+      {withoutObjects.length > 0 && <p className="link-note">没有对象的关系（{withoutObjects.map(link => link.displayName).join("、")}）不显示</p>}
       {linked && <div className="linked-panel">
         <ul className="linked-list">{linked.data.map(item =>
-          <li key={item.primaryKey}><button onClick={() => openObject(item.objectType, item.primaryKey)}>
-            <strong>{item.title}</strong><small>{item.objectType} · {item.primaryKey}</small>
+          <li key={item.primaryKey}><button type="button" onClick={() => openObject(item.objectType, item.primaryKey)}>
+            <strong>{item.title}</strong><small>{schema.objectTypes.find(t => t.apiName === item.objectType)?.displayName ?? item.objectType} · {item.primaryKey}</small>
           </button></li>)}</ul>
         {linkPages > 1 && <div className="pagination compact">
           <button disabled={linkPage <= 1} onClick={() => setLinkPage(p => p - 1)}>上一页</button>
@@ -420,17 +499,15 @@ function ObjectDetail({ schema, focus, openObject, changed, month }: {
           <button disabled={linkPage >= linkPages} onClick={() => setLinkPage(p => p + 1)}>下一页</button>
         </div>}
       </div>}
-    </div>
-
-    {actions.length > 0 && !actions.some(action => action.permitted) && <div className="detail-block">
-      <h3>动作</h3>
-      <p className="detail-empty">本体浏览器只读：动作仅管理员可在这里执行，日常维护请在业务页面进行。</p>
     </div>}
-    {actions.some(action => action.permitted) && <div className="detail-block">
-      <h3>动作</h3>
-      <div className="action-buttons">{actions.filter(action => action.permitted).map(action =>
-        <button key={action.apiName} className={`action-button ${action.tone} ${activeAction?.apiName === action.apiName ? "active" : ""}`}
-          disabled={!action.permitted}
+
+    {tab === "functions" && <div className="detail-block">
+      {functions.map(fn => <FunctionRunner key={fn.apiName} fn={fn} objectType={focus.objectType} primaryKey={focus.primaryKey} valueTypes={schema.valueTypes} month={month} />)}
+    </div>}
+
+    {tab === "actions" && <div className="detail-block">
+      <div className="action-buttons">{permitted.map(action =>
+        <button key={action.apiName} type="button" className={`action-button ${action.tone} ${activeAction?.apiName === action.apiName ? "active" : ""}`}
           title={action.available ? action.description : action.criteria.filter(c => !c.passed).map(c => c.reason).join("；") || "当前用户无权执行"}
           onClick={() => setActiveAction(activeAction?.apiName === action.apiName ? null : action)}>
           {action.displayName}{!action.available && <span className="blocked">受限</span>}
@@ -447,19 +524,15 @@ function ObjectDetail({ schema, focus, openObject, changed, month }: {
         }} />}
     </div>}
 
-    {functions.length > 0 && <div className="detail-block">
-      <h3>函数</h3>
-      {functions.map(fn => <FunctionRunner key={fn.apiName} fn={fn} objectType={focus.objectType} primaryKey={focus.primaryKey} valueTypes={schema.valueTypes} month={month} />)}
-    </div>}
-
-    <div className="detail-block">
-      <h3>动作历史</h3>
+    {tab === "history" && <div className="detail-block">
+      {actions.length > 0 && !permitted.length && <p className="detail-empty">本体浏览器只读：动作仅管理员可在这里执行，日常维护请在业务页面进行。</p>}
       {history.length ? <ul className="history-list">{history.map(entry => <li key={entry.logId}>
         <span className={`log-status ${entry.status}`}>{STATUS_LABEL[entry.status]}</span>
         <div><strong>{entry.actionDisplayName}</strong><small>{entry.actor} · {formatTime(entry.executedAt)}{entry.channel === "legacy_api" ? " · 原有接口" : ""}</small>
           {entry.message && <small>{entry.message}</small>}</div>
       </li>)}</ul> : <p className="muted">暂无动作记录。</p>}
-    </div>
+      {historyTotal > history.length && <p className="muted">只显示最近 {history.length} 条，共 {historyTotal} 条。</p>}
+    </div>}
   </section>;
 }
 
@@ -554,7 +627,9 @@ function ActionForm({ action, type, object, close, done }: {
 }
 
 /** A key pointing at another object: its title, with the key underneath, opening that object. */
-function ReferenceValue({ reference, openObject }: { reference: ObjectReference; openObject: (type: string, pk: string) => void }) {
+function ReferenceValue({ reference, openObject, compact = false }: { reference: ObjectReference; openObject: (type: string, pk: string) => void; compact?: boolean }) {
+  if (compact) return <button type="button" className="link-button" title={reference.title || undefined}
+    onClick={() => openObject(reference.objectType, reference.primaryKey)}>{reference.primaryKey}</button>;
   return <button type="button" className="reference-value" onClick={() => openObject(reference.objectType, reference.primaryKey)}>
     <strong>{reference.title || reference.primaryKey}</strong>{reference.title && <small>{reference.primaryKey}</small>}
   </button>;
@@ -596,232 +671,4 @@ function ParameterInput({ param, value, error, onChange }: { param: OntologyPara
     control = <input type={inputType} inputMode={mode} value={value} maxLength={param.maxLength ?? undefined} placeholder={parameterHint(param) || undefined} onChange={e => onChange(e.target.value)} />;
   }
   return <label className={`action-field ${error ? "invalid" : ""}`}>{label}{control}{error && <small>{error}</small>}</label>;
-}
-
-// Placeholder text: the description plus the declared range or format (D41), unless the description already states it.
-function parameterHint(param: OntologyParameter): string {
-  const parts = [param.description];
-  const range = param.minimum != null && param.maximum != null ? `${param.minimum}–${param.maximum}`
-    : param.minimum != null ? `≥ ${param.minimum}` : param.maximum != null ? `≤ ${param.maximum}` : "";
-  if (range && !param.description.includes(range)) parts.push(`范围 ${range}`);
-  if (param.format === "month" && !param.description.includes("YYYY-MM")) parts.push("YYYY-MM");
-  if (param.format === "year" && !param.description.includes("YYYY")) parts.push("YYYY");
-  return parts.filter(Boolean).join("，");
-}
-
-// ------------------------------------------------------------ function runner
-// Runs a function on the focused object, or a global function (no object parameter) when objectType is omitted.
-function FunctionRunner({ fn, objectType, primaryKey, valueTypes, month }: { fn: OntologyFunction; objectType?: string; primaryKey?: string; valueTypes: OntologyValueType[]; month?: string }) {
-  const objectParam = objectType ? fn.parameters.find(p => p.dataType === "object_ref" && p.objectType === objectType) : undefined;
-  const extra = fn.parameters.filter(p => p !== objectParam);
-  const thisMonth = month ?? new Date().toISOString().slice(0, 7);
-  const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(extra.filter(p => p.required).map(p => [p.apiName, p.apiName.toLowerCase().includes("month") ? thisMonth : ""])));
-  const [result, setResult] = useState<unknown>(undefined);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [folded, setFolded] = useState(false);
-
-  async function run() {
-    setBusy(true); setError(null); setFolded(false);
-    try {
-      const params: Record<string, unknown> = objectParam ? { [objectParam.apiName]: primaryKey } : {};
-      for (const [key, value] of Object.entries(values)) if (value) params[key] = value;
-      setResult(await executeFunction(fn.apiName, params));
-    } catch (err) {
-      setError(errorMessage(err, "函数执行失败"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return <div className="function-runner">
-    <div className="function-head">
-      <div><strong>{fn.displayName}</strong><code>{fn.apiName} → {fn.outputType}</code></div>
-      <div className="function-controls">
-        {extra.map(p => <input key={p.apiName} value={values[p.apiName] ?? ""} maxLength={p.maxLength ?? undefined} placeholder={`${p.displayName}${parameterHint(p) ? `（${parameterHint(p)}）` : ""}`}
-          aria-label={p.displayName} title={`${p.displayName}${parameterHint(p) ? `（${parameterHint(p)}）` : ""}`}
-          onChange={e => setValues(v => ({ ...v, [p.apiName]: e.target.value }))} />)}
-        {result !== undefined && <button className="button ghost" aria-expanded={!folded} onClick={() => setFolded(value => !value)}>{folded ? "展开结果" : "收起结果"}</button>}
-        <button className="button secondary" disabled={busy || !fn.permitted} title={fn.permitted ? fn.description : "当前用户无权调用"} onClick={() => void run()}>{busy ? "计算中…" : result === undefined ? "运行" : "重新运行"}</button>
-      </div>
-    </div>
-    {error && <p className="action-message error">{error}</p>}
-    {result !== undefined && !folded && <div className="function-output">
-      <FunctionResultView outputType={fn.outputType} result={result} valueTypes={valueTypes} />
-      <RawJson value={result} />
-    </div>}
-  </div>;
-}
-
-// ----------------------------------------------------------------- audit view
-function AuditView({ schema, openObject, revision }: { schema: OntologySchema; openObject: (type: string, pk: string) => void; revision: number }) {
-  const [objectType, setObjectType] = useState("");
-  const [page, setPage] = useState(1);
-  const [log, setLog] = useState<ActionLogPage | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    fetchActionLog({ objectType: objectType || undefined, page, pageSize: 20 })
-      .then(setLog)
-      .catch(err => setError(errorMessage(err, "审计日志加载失败")));
-  }, [objectType, page, revision]);
-
-  const visibleActionTypes = useMemo(() => new Set(schema.objectTypes.map(t => t.apiName)), [schema]);
-
-  return <section className="panel">
-    <div className="panel-head">
-      <div><h2>动作审计日志</h2><p>本体动作与原有 REST 写接口的每一次写入（以及被拒绝的尝试）都会记录在此。</p></div>
-    </div>
-    <div className="filters">
-      <select value={objectType} onChange={e => { setObjectType(e.target.value); setPage(1); }}>
-        <option value="">全部对象类型</option>
-        {schema.objectTypes.map(t => <option key={t.apiName} value={t.apiName}>{t.displayName}</option>)}
-      </select>
-    </div>
-    {error && <div className="error-banner inset">{error}</div>}
-    <div className="table-wrap"><table>
-      <thead><tr><th>时间</th><th>动作</th><th>对象</th><th>执行人</th><th>渠道</th><th>结果</th><th>说明</th></tr></thead>
-      <tbody>{log?.data.length ? log.data.map(entry => <tr key={entry.logId}>
-        <td>{formatTime(entry.executedAt)}</td>
-        <td><strong>{entry.actionDisplayName}</strong><small><code>{entry.actionType}</code></small></td>
-        <td>{visibleActionTypes.has(entry.objectType)
-          ? <button className="link-button" onClick={() => openObject(entry.objectType, entry.primaryKey)}>{entry.objectType} · {entry.primaryKey}</button>
-          : `${entry.objectType} · ${entry.primaryKey}`}
-          {entry.edits.length > 0 && <small>{entry.edits.map(e => `${e.operation} ${e.objectType}`).join("、")}</small>}</td>
-        <td>{entry.actor}</td>
-        <td>{entry.channel === "legacy_api" ? "原有接口" : "本体动作"}</td>
-        <td><span className={`log-status ${entry.status}`}>{STATUS_LABEL[entry.status]}</span></td>
-        <td className="ontology-source">{entry.message ?? "—"}</td>
-      </tr>) : <tr><td colSpan={7} className="empty-cell">暂无动作记录</td></tr>}</tbody>
-    </table></div>
-    {(log?.meta.totalPages ?? 1) > 1 && <div className="pagination">
-      <button disabled={page <= 1} onClick={() => setPage(p => p - 1)}>上一页</button>
-      <span>第 {page} / {log?.meta.totalPages} 页 · 共 {log?.meta.totalEntries} 条</span>
-      <button disabled={!log || page >= log.meta.totalPages} onClick={() => setPage(p => p + 1)}>下一页</button>
-    </div>}
-  </section>;
-}
-
-// -------------------------------------------------------------- metadata view
-const CHANGE_LABEL: Record<string, string> = { added: "新增", removed: "删除", changed: "修改" };
-const KIND_LABEL: Record<string, string> = {
-  Ontology: "本体", ValueType: "值类型", Marking: "安全标记", ObjectType: "对象类型",
-  LinkType: "关系类型", ActionType: "动作类型", Function: "函数"
-};
-
-function compact(value: unknown): string {
-  if (value === null || value === undefined) return "—";
-  const text = typeof value === "string" ? value : JSON.stringify(value);
-  return text.length > 160 ? `${text.slice(0, 157)}…` : text;
-}
-
-function MetadataView({ schema }: { schema: OntologySchema }) {
-  const [versions, setVersions] = useState<OntologyVersion[] | null>(null);
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [diff, setDiff] = useState<VersionDiff | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    fetchOntologyVersions()
-      .then(list => {
-        setVersions(list);
-        if (list.length > 1) { setTo(list[0].version); setFrom(list[1].version); }
-      })
-      .catch(err => setError(errorMessage(err, "版本历史加载失败")));
-  }, []);
-
-  useEffect(() => {
-    if (!from || !to || from === to) { setDiff(null); return; }
-    fetchOntologyDiff(from, to).then(setDiff).catch(err => setError(errorMessage(err, "版本差异加载失败")));
-  }, [from, to]);
-
-  const files = useMemo(() => {
-    const grouped = new Map<string, string[]>();
-    for (const type of schema.objectTypes) grouped.set(type.metadataSource, [...(grouped.get(type.metadataSource) ?? []), type.displayName]);
-    return [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b));
-  }, [schema]);
-
-  return <>
-    <section className="panel">
-      <div className="panel-head"><div>
-        <h2>元数据驱动</h2>
-        <p>本体结构写在 <code>backend/app/ontology/metadata/*.yaml</code>（kind / version / definition 文档），业务规则写在 <code>rules.py</code> 并按名称引用。启动时编译校验，内容变更必须升级版本号。</p>
-      </div></div>
-      <div className="ontology-facts">
-        <span><b>当前版本</b>v{schema.version}</span>
-        <span><b>内容指纹</b><code>{schema.checksum.slice(0, 16)}</code></span>
-        <span><b>值类型</b>{schema.valueTypes.length}</span>
-      </div>
-      <div className="ontology-split">
-        <div>
-          <h3>对象类型定义文件</h3>
-          <ul className="ontology-list">{files.map(([file, types]) => <li key={file}><code>{file}</code><span>{types.join("、")}</span></li>)}</ul>
-        </div>
-        <div>
-          <h3>值类型（枚举）</h3>
-          <ul className="ontology-list">{schema.valueTypes.map(v => <li key={v.apiName}>
-            <strong>{v.displayName} <code>{v.apiName}</code></strong>
-            <span>{v.values.map(x => `${x.label}（${x.value}）`).join(" · ")}</span>
-          </li>)}</ul>
-        </div>
-      </div>
-    </section>
-
-    <section className="panel">
-      <div className="panel-head"><div><h2>版本历史</h2><p>每个版本登记后不可修改：同一版本号内容不同会拒绝启动，新版本号必须递增。</p></div></div>
-      {error && <div className="error-banner inset">{error}</div>}
-      <div className="table-wrap"><table>
-        <thead><tr><th>版本</th><th>状态</th><th>内容指纹</th><th>文档数</th><th>登记时间</th><th>最近启用</th></tr></thead>
-        <tbody>{versions?.length ? versions.map(v => <tr key={v.version}>
-          <td><strong>v{v.version}</strong></td>
-          <td>{v.active ? <span className="state success">当前</span> : <span className="muted">历史</span>}</td>
-          <td><code>{v.checksum.slice(0, 12)}</code></td>
-          <td>{v.documentCount}</td>
-          <td>{formatTime(v.registeredAt)}</td>
-          <td>{formatTime(v.lastActivatedAt)}</td>
-        </tr>) : <tr><td colSpan={6} className="empty-cell">{versions ? "暂无版本记录" : "加载中…"}</td></tr>}</tbody>
-      </table></div>
-    </section>
-
-    <section className="panel">
-      <div className="panel-head">
-        <div><h2>版本差异</h2><p>按对象、属性、参数逐项比较；删除属性、修改类型、新增必填参数会标记为破坏性变更。</p></div>
-        {(versions?.length ?? 0) > 1 && <div className="version-picker">
-          <select value={from} onChange={e => setFrom(e.target.value)}>{versions!.map(v => <option key={v.version} value={v.version}>v{v.version}</option>)}</select>
-          <span>→</span>
-          <select value={to} onChange={e => setTo(e.target.value)}>{versions!.map(v => <option key={v.version} value={v.version}>v{v.version}</option>)}</select>
-        </div>}
-      </div>
-      {(versions?.length ?? 0) <= 1 ? <p className="empty">目前只有一个版本。修改 YAML 元数据并升级 ontology.yaml 中的 version，重启服务后即可在这里比较差异。</p>
-        : from === to ? <p className="empty">请选择两个不同的版本。</p>
-        : diff && <>
-          <div className="ontology-facts">
-            <span><b>新增</b>{diff.summary.added}</span><span><b>删除</b>{diff.summary.removed}</span>
-            <span><b>修改</b>{diff.summary.changed}</span><span><b>破坏性</b>{diff.summary.breaking}</span>
-          </div>
-          {diff.changes.length ? <ul className="change-list">{diff.changes.map(change => <ChangeItem key={`${change.kind}:${change.apiName}`} change={change} />)}</ul>
-            : <p className="empty">两个版本的结构完全相同。</p>}
-        </>}
-    </section>
-  </>;
-}
-
-function ChangeItem({ change }: { change: VersionChange }) {
-  return <li>
-    <div className="change-head">
-      <span className={`change-tag ${change.change}`}>{CHANGE_LABEL[change.change]}</span>
-      <span className="kind-tag">{KIND_LABEL[change.kind] ?? change.kind}</span>
-      <strong>{change.apiName}</strong>
-      {change.breaking && <span className="breaking-tag">破坏性</span>}
-      {change.source && <code>{change.source}</code>}
-    </div>
-    {change.details.length > 0 && <table className="change-details"><tbody>{change.details.map(detail => <tr key={detail.path}>
-      <td><code>{detail.path}</code>{detail.breaking && <span className="breaking-tag small">破坏性</span>}</td>
-      <td>{CHANGE_LABEL[detail.change]}</td>
-      <td className="ontology-source">{detail.change === "added" ? "—" : <><small className="diff-label">{Array.isArray(detail.before) ? "移除" : "原值"}</small>{compact(detail.before)}</>}</td>
-      <td className="ontology-source">{detail.change === "removed" ? "—" : <><small className="diff-label">{Array.isArray(detail.after) ? "新增" : "新值"}</small>{compact(detail.after)}</>}</td>
-    </tr>)}</tbody></table>}
-  </li>;
 }

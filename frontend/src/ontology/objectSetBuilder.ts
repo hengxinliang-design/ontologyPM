@@ -25,10 +25,10 @@ export function presets(): Array<{ label: string; description: string; objectSet
   const projects = { type: "base", objectType: "Project" };
   const critical = { type: "filter", objectSet: projects, where: { type: "eq", field: "riskLevel", value: "critical" } };
   return [
-    { label: "严重风险项目", description: "filter：riskLevel = critical", objectSet: critical },
+    { label: "严重风险项目", description: "项目 · 风险等级 = 严重", objectSet: critical },
     {
-      label: "逾期里程碑 → 所属项目 → 项目团队",
-      description: "过滤里程碑后两次 searchAround，回答“哪些人在逾期项目上投入”",
+      label: "逾期里程碑的项目团队",
+      description: "里程碑 → 所属项目 → 项目团队",
       objectSet: {
         type: "searchAround", link: "team",
         objectSet: {
@@ -44,24 +44,24 @@ export function presets(): Array<{ label: string; description: string; objectSet
       }
     },
     {
-      label: "系统实施/TSnT365 且未设预算",
-      description: "and + in + isNull：需要补人工维护的项目",
+      label: "没设预算的实施项目",
+      description: "系统实施 / TSnT365 且预算为空",
       objectSet: { type: "filter", objectSet: projects, where: { type: "and", value: [
         { type: "in", field: "contractType", value: ["construction", "maintenance"] },
         { type: "isNull", field: "plannedPersonDays", value: true }
       ] } }
     },
     {
-      label: "（严重风险 ∪ 开口合同）− 售前阶段",
-      description: "集合运算：union + subtract",
+      label: "要盯的非售前项目",
+      description: "（严重风险 ∪ 开口合同）− 售前阶段",
       objectSet: { type: "subtract", objectSets: [
         { type: "union", objectSets: [critical, { type: "filter", objectSet: projects, where: { type: "eq", field: "contractType", value: "open_ended" } }] },
         { type: "filter", objectSet: projects, where: { type: "eq", field: "contractType", value: "sales" } }
       ] }
     },
     {
-      label: "客户 → 项目 → 回款节点",
-      description: "从客户沿关系检索到全部回款计划",
+      label: "客户的回款节点",
+      description: "客户 → 项目 → 回款节点",
       objectSet: { type: "searchAround", link: "paymentNodes", objectSet: { type: "searchAround", link: "projects", objectSet: { type: "base", objectType: "Customer" } } }
     }
   ];
