@@ -326,11 +326,6 @@ function InvestmentAnalysisView({ result }: { result: Json }) {
 
 const pct = (value: unknown) => value === null || value === undefined ? "—" : `${value}%`;
 
-function Notes({ items }: { items: unknown }) {
-  const list = (items as string[] | undefined) ?? [];
-  return list.length ? <ul className="fr-list">{list.map(item => <li key={item}>{item}</li>)}</ul> : null;
-}
-
 function ResourceHealthView({ result }: { result: Json }) {
   const summary = (result.summary as Record<string, number> | undefined) ?? {};
   // A first month is not a finding (D14): counted in the summary, not listed among the people needing attention.

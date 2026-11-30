@@ -86,7 +86,6 @@
 .attention-hint { margin: 0; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--primary-soft); color: #314762; font-size: var(--fs-sm); }
 .attention-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .attention-actions .button { min-height: 34px; }
-.attention-empty { margin: 0; padding: 16px 20px; color: var(--text-secondary); font-size: var(--fs-sm); }
 
 /* 计划与回款 */
 .plan-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; padding: 16px 20px; border-bottom: 1px solid var(--line-subtle); }

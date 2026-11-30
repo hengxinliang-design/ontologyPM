@@ -112,7 +112,6 @@
 .aging em { display: block; height: 100%; border-radius: inherit; background: var(--phase-at_risk); }
 .reason-bars em { display: block; height: 100%; border-radius: inherit; background: var(--phase-sunk); }
 .aging b, .reason-bars b { color: var(--text); font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
-.sunk-layout { display: grid; gap: 4px; }
 
 .flag { display: inline-flex; margin-left: 6px; padding: 2px 7px; border-radius: 999px; font-size: var(--fs-xs); font-weight: 750; white-space: nowrap; }
 .flag.warn { background: var(--warning-soft); color: var(--warning); }

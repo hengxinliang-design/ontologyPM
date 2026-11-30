@@ -16,16 +16,19 @@ const SHOWN = 20;
  * 项目/商机数据维护 (v1.59): every data source in one row (what it feeds, how old its last upload is, the last result,
  * its own upload button and file format), then one upload history for CRM files and the finance weekly report.
  */
-export function DataMaintenancePage({ sync, refresh, reportError, openWorktime }: {
+export function DataMaintenancePage({ sync, refresh, reportError, openWorktime, canSeeWorktime = true }: {
   sync: SyncStatus | null;
   refresh: () => Promise<void>;
   reportError: (message: string | null) => void;
   openWorktime?: () => void;
+  /** The worktime row reads 员工工时数据, which needs that menu (employeeWorktime). */
+  canSeeWorktime?: boolean;
 }) {
   const [crmLogs, setCrmLogs] = useState<CrmImportLog[]>([]);
   const [crmPages, setCrmPages] = useState({ loaded: 0, total: 0 });
   const [finance, setFinance] = useState<FinanceImport[]>([]);
-  const [worktime, setWorktime] = useState<{ month: string | null; people: number; entries: number } | null>(null);
+  // undefined while loading, null when it cannot be read.
+  const [worktime, setWorktime] = useState<{ month: string | null; people: number; entries: number } | null | undefined>(canSeeWorktime ? undefined : null);
   const [busy, setBusy] = useState<SourceId | null>(null);
   const [crmResult, setCrmResult] = useState<{ source: SourceId; value: CrmResult } | null>(null);
   const [financeResult, setFinanceResult] = useState<FinanceImportResult | null>(null);
@@ -43,6 +46,7 @@ export function DataMaintenancePage({ sync, refresh, reportError, openWorktime }
   }, []);
   useEffect(() => { void loadLogs(); }, [loadLogs]);
   useEffect(() => {
+    if (!canSeeWorktime) { setWorktime(null); return; }
     let live = true;
     fetchEmployeeWorktime({ period: "month" }).then(async first => {
       const latest = first.meta.latest_work_month;
@@ -50,7 +54,7 @@ export function DataMaintenancePage({ sync, refresh, reportError, openWorktime }
       if (live) setWorktime({ month: latest, people: data.data.length, entries: data.data.reduce((sum, row) => sum + row.entry_count, 0) });
     }).catch(() => { if (live) setWorktime(null); });
     return () => { live = false; };
-  }, []);
+  }, [canSeeWorktime]);
 
   async function loadOlder() {
     const next = crmPages.loaded + 1;
@@ -194,7 +198,7 @@ export function DataMaintenancePage({ sync, refresh, reportError, openWorktime }
           <div className="dm-feeds"><span>员工工时数据</span><span>资源运营监控</span><span>项目管理 · 预算使用率</span></div>
         </div>
         <div className="dm-source-state">
-          <span className="dm-age plain"><i />{worktime?.month ? `最新到 ${worktime.month}` : worktime ? "还没有工时数据" : "正在读取…"}</span>
+          <span className="dm-age plain"><i />{worktime === undefined ? "正在读取…" : worktime === null ? (canSeeWorktime ? "暂时读不到工时数据" : "需要员工工时数据权限才能查看") : worktime.month ? `最新到 ${worktime.month}` : "还没有工时数据"}</span>
           <span>{worktime?.month ? `${worktime.month} · ${worktime.people} 人 · ${worktime.entries.toLocaleString("zh-CN")} 条记录` : ""}</span>
           <small>在员工工时数据页导入，结果也在那里显示</small>
         </div>

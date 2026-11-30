@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchRecords } from "../api";
 import type { CrmRecord } from "../types";
 import {
-  STALE_DAYS, STATUS_LABEL, STATUS_ORDER, STATUS_TONE, contractTotals, countBy, daysBetween, filterRecords, isPastDue, isStale, owners, pipeline,
+  STALE_DAYS, STATUS_LABEL, STATUS_TONE, contractTotals, countBy, daysBetween, filterRecords, isPastDue, isStale, owners, pipeline,
   receivedShare, stageLabel, stages, wan, years, yuan, type CrmFilters, type CrmTab,
 } from "./crmModel";
 import "./crm.css";

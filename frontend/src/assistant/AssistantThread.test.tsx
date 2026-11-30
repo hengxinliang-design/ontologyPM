@@ -97,3 +97,31 @@ describe("opening a saved conversation", () => {
   });
 });
 
+
+describe("the floating window (v1.57)", () => {
+  it("opens on the page's topic, marked 本页 and listed first", () => {
+    const html = text(renderToStaticMarkup(<ui.AssistantThread thread={thread([])} compact pageView="resource" />));
+    expect(html.indexOf("本页 · 人员与资源")).toBeGreaterThan(-1);
+    expect(html.indexOf("本页 · 人员与资源")).toBeLessThan(html.indexOf("回款与应收"));
+    expect(html).toContain("哪些人持续过载？");
+    expect(html).not.toContain("哪些项目需要优先关注？");  // one topic at a time
+  });
+
+  it("starts on 项目 without a 本页 mark on a page with no topic", () => {
+    const html = text(renderToStaticMarkup(<ui.AssistantThread thread={thread([])} compact pageView="settings" />));
+    expect(html).not.toContain("本页");
+    expect(html).toContain("哪些项目需要优先关注？");
+  });
+
+  it("after a starter question, offers the rest of its topic and a link to the page that shows the function used", () => {
+    const answer: AssistantMessage = { role: "assistant", content: "## 结论\n查宏斌、王梦珂持续过载。", sources: ["函数 资源健康（resourceHealth）"] };
+    const html = text(renderToStaticMarkup(<ui.AssistantThread thread={thread([{ role: "user", content: "哪些人持续过载？" }, answer])}
+      compact onOpenView={() => undefined} />));
+    expect(html).toContain("同一主题的其他问题");
+    expect(html).toContain("本月还有谁可以调剂？");
+    expect(html).toContain("在资源运营监控中查看");
+    const free = text(renderToStaticMarkup(<ui.AssistantThread thread={thread([{ role: "user", content: "SEY101 怎么样？" }, answer])} compact />));
+    expect(free).not.toContain("同一主题的其他问题");
+    expect(free).not.toContain("中查看");  // no link without a way to open pages
+  });
+});

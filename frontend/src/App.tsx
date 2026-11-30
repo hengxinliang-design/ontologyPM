@@ -1,11 +1,8 @@
-import { FormEvent, Fragment, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { FormEvent, Fragment, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { CalendarDatePicker } from "./components/CalendarDatePicker";
 import { MonthPicker } from "./components/MonthPicker";
-import { paymentProgress } from "./paymentProgress";
 import { executeFunction } from "./ontology/api";
 import type { LoadForecastResult } from "./loadForecast";
-import { DayPicker } from "react-day-picker";
 import { Markdown } from "./AssistantMarkdown";
 import { AssistantLauncher } from "./assistant/AssistantLauncher";
 import { InterventionDraft, ProjectAiSection } from "./aiWriteback/AiWriteback";
@@ -39,7 +36,6 @@ import {
   deletePaymentNode,
   deletePaymentTerm,
   downloadExport,
-  fetchChinaHolidayCalendar,
   fetchEmployeeWorktime,
   fetchResourceOperations,
   fetchProject,
@@ -72,10 +68,8 @@ import type {
   AuthenticatedUser,
   PmAssistantResponse,
   ProjectReview,
-  ChinaHolidayCalendarDay,
   EmployeeWorktimeResponse,
   MenuPermission,
-  PaymentSummary,
   ProjectDetail,
   ProjectHealthResponse,
   ProjectHealthRow,
@@ -87,7 +81,6 @@ import type {
   WorktimeBaseline
 } from "./types";
 
-const PAGE_SIZE = 20;
 const ANALYTICS_PAGE_SIZE = 50;
 const WORKTIME_MONTH_STORAGE_KEY = "tsg-pm-worktime-month";
 const RESOURCE_MONTH_STORAGE_KEY = "tsg-pm-resource-month";
@@ -414,6 +407,7 @@ export function App() {
             refresh={load}
             openResource={canAccess("resource") ? () => switchView("resource") : undefined}
             openSettings={authUser.is_admin ? () => switchView("settings") : undefined}
+            canSeeProjects={canAccess("resource")}
           />
         ) : view === "resource" ? (
           <ResourceOperations
@@ -428,7 +422,7 @@ export function App() {
             openProject={openProject} loadMore={loadMoreResources}
           />
         ) : view === "sync" ? (
-          <DataMaintenancePage sync={sync} refresh={load} reportError={setError} openWorktime={canAccess("employeeWorktime") ? () => switchView("employeeWorktime") : undefined} />
+          <DataMaintenancePage sync={sync} refresh={load} reportError={setError} openWorktime={canAccess("employeeWorktime") ? () => switchView("employeeWorktime") : undefined} canSeeWorktime={canAccess("employeeWorktime")} />
         ) : view === "settings" ? (
           <SettingsPage baseline={worktimeBaseline} onBaselineSaved={setWorktimeBaseline} />
         ) : view === "ontology" ? (
@@ -503,70 +497,6 @@ function LoginScreen({ onLogin }: { onLogin: (user: AuthenticatedUser) => void }
       <button type="submit" className="button primary login-submit" disabled={submitting}>{submitting ? "登录中…" : "登录"}</button>
     </form>
   </main>;
-}
-
-function RiskBadge({ project }: { project: Pick<ProjectSummary, "project_number" | "risk_level" | "anomaly_count" | "anomaly_alerts" | "risk_reasons"> }) {
-  const alerts = project.anomaly_alerts ?? [];
-  const hasDetails = alerts.length > 0 || project.risk_reasons.length > 0;
-  const anchorRef = useRef<HTMLDivElement>(null);
-  const popoverRef = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState({ left: 12, top: 12, placement: "bottom" });
-
-  const positionPopover = useCallback(() => {
-    const anchor = anchorRef.current;
-    if (!anchor) return;
-    const rect = anchor.getBoundingClientRect();
-    const width = Math.min(320, window.innerWidth - 24);
-    const height = popoverRef.current?.getBoundingClientRect().height ?? 180;
-    const canOpenAbove = rect.top - height - 10 >= 12;
-    const placement = rect.bottom + height + 10 > window.innerHeight - 12 && canOpenAbove ? "top" : "bottom";
-    const top = placement === "top"
-      ? Math.max(12, rect.top - height - 10)
-      : Math.min(rect.bottom + 10, Math.max(12, window.innerHeight - height - 12));
-    setPosition({ left: Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)), top, placement });
-  }, []);
-
-  useEffect(() => {
-    if (!open) return;
-    positionPopover();
-    const frame = window.requestAnimationFrame(positionPopover);
-    window.addEventListener("resize", positionPopover);
-    window.addEventListener("scroll", positionPopover, true);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      window.removeEventListener("resize", positionPopover);
-      window.removeEventListener("scroll", positionPopover, true);
-    };
-  }, [open, positionPopover]);
-
-  if (!hasDetails) return <div className="risk-cell"><span className={`risk ${project.risk_level}`}>{riskLabel(project.risk_level)}</span>{project.anomaly_count > 0 && <small className="danger-text">{project.anomaly_count} 项提醒</small>}</div>;
-
-  return <div className="risk-cell" ref={anchorRef} onClick={event => event.stopPropagation()} onPointerEnter={() => setOpen(true)} onPointerLeave={() => setOpen(false)}>
-    <button type="button" className="risk-trigger" aria-expanded={open} aria-describedby={`risk-popover-${project.project_number}`} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onClick={event => { event.stopPropagation(); setOpen(current => !current); }}>
-      <span className={`risk ${project.risk_level}`}>{riskLabel(project.risk_level)}</span>
-      {project.anomaly_count > 0 && <small className="danger-text">{project.anomaly_count} 项提醒</small>}
-    </button>
-    {open && createPortal(<div ref={popoverRef} id={`risk-popover-${project.project_number}`} className="risk-popover" data-placement={position.placement} role="tooltip" style={{ left: position.left, top: position.top }}>
-      <h4>{project.project_number} 风险点</h4>
-      {alerts.length > 0 ? alerts.map((alert, index) => <article key={`${alert.code}-${index}`}>
-        <div><strong>{alert.title}</strong><span className={alert.severity}>{alert.severity === "critical" ? "严重" : alert.severity === "warning" ? "关注" : "提示"}</span></div>
-        <p>{alert.detail}</p>
-      </article>) : project.risk_reasons.map(reason => <article key={reason}><p>{reason}</p></article>)}
-    </div>, document.body)}
-  </div>;
-}
-
-function BudgetCell({ row }: { row: ProjectHealthRow }) {
-  if (row.contract_type === "open_ended") return <><div>{row.billable_person_days ?? "0.00"} 人天</div><small>开口合同 · 可结算</small></>;
-  if (row.budget_person_days == null) return <span className="danger-text">请填预算</span>;
-  const percent = Number(row.burn_rate_percent ?? 0);
-  const state = percent > 100 ? "over" : percent >= 80 ? "near" : undefined;
-  // Two short lines that fit the column: bar with the percentage, then used / budget person-days.
-  return <div className="budget" title={`已用 ${row.cumulative_actual_person_days} 人天 / 预算 ${row.budget_person_days} 人天 · ${row.burn_rate_percent ?? "—"}%`}>
-    <div className="budget-bar"><i><em className={state} style={{ width: `${Math.min(percent, 100)}%` }} /></i><b className={state}>{row.burn_rate_percent ?? "—"}%</b></div>
-    <small>{row.cumulative_actual_person_days} / {row.budget_person_days} 人天</small>
-  </div>;
 }
 
 // Finished items in a drawer list (received terms, completed milestones, closed interventions) fold into one line,
@@ -1489,4 +1419,3 @@ function LifecycleStatusOptions({ statuses }: { statuses: ProjectSummary["lifecy
 }
 function lifecycleLabel(value: ProjectSummary["lifecycle_status"]) { return ({ planned: "计划中", active: "执行中", on_hold: "已暂停", completed: "结束", closed: "已关闭" } as const)[value]; }
 function riskLabel(value: ProjectSummary["risk_level"]) { return ({ healthy: "健康", warning: "关注", critical: "严重" } as const)[value]; }
-function healthClass(value: string) { if (value === "额外投入" || value === "已超预算" || value === "高风险") return "critical"; if (value === "需关注" || value === "待维护预算") return "warning"; if (value === "无基线") return "baseline"; return "healthy"; }

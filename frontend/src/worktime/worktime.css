@@ -65,6 +65,7 @@
 .wt-name { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: var(--text); cursor: pointer; font-size: var(--fs-base); font-weight: 600; }
 .wt-name:not(:disabled):hover { transform: none; color: var(--primary); }
 .wt-name svg { color: #8ea2bc; transition: transform .15s; }
+.wt-name-plain { font-size: var(--fs-base); }
 .wt-name.open svg { transform: rotate(90deg); }
 .wt-chip { margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: #f1f3f7; color: #4d6078; font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
 .wt-util { display: flex; align-items: center; gap: 10px; }

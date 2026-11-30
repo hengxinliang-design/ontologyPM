@@ -160,7 +160,7 @@ function FinanceOwnerTab({ rows, reload }: { rows: FinanceOwnerRow[] | null; rel
     try {
       for (const [owner, crmOwner] of pairs) { await ontologyAction("setFinanceOwnerMapping", { owner, crmOwner }); done += 1; }
       setTyped(current => { const next = { ...current }; pairs.forEach(([owner]) => delete next[owner]); return next; });
-      setMessage({ tone: "ok", text: pairs.length === 1 ? `已确认：${pairs[0][0]} → ${pairs[0][1]}` : `已确认 ${done} 位` });
+      setMessage({ tone: "ok", text: pairs.length > 1 ? `已确认 ${done} 位` : pairs[0][1] ? `已确认：${pairs[0][0]} → ${pairs[0][1]}` : `已清除：${pairs[0][0]}` });
     } catch (err) {
       setMessage({ tone: "bad", text: `${done ? `已确认 ${done} 位，` : ""}${err instanceof Error ? err.message : "保存失败"}` });
     } finally { setBusy(false); await reload(); }
@@ -193,8 +193,10 @@ function FinanceOwnerTab({ rows, reload }: { rows: FinanceOwnerRow[] | null; rel
       <tbody>{sorted.map(row => {
         const status = ownerStatus(row);
         const value = typed[row.ownerName] ?? row.crmOwner ?? "";
-        const next = value.trim() || (status === "suggested" ? row.suggestedCrmOwner ?? "" : "");
-        const canSave = Boolean(next) && next !== row.crmOwner;
+        // A confirmed mapping whose box was emptied is cleared (the action deletes it); otherwise save what is typed or the suggestion.
+        const clearing = status === "confirmed" && typed[row.ownerName] !== undefined && !value.trim();
+        const next = clearing ? "" : value.trim() || (status === "suggested" ? row.suggestedCrmOwner ?? "" : "");
+        const canSave = clearing || (Boolean(next) && next !== row.crmOwner);
         return <tr key={row.ownerName}>
           <td><b>{row.ownerName}</b>{row.ownerName.includes("/") && <small>财务表上写了两个人</small>}</td>
           <td className="num">{row.lineCount}</td>
@@ -203,7 +205,7 @@ function FinanceOwnerTab({ rows, reload }: { rows: FinanceOwnerRow[] | null; rel
             placeholder={row.suggestedCrmOwner ? `建议：${row.suggestedCrmOwner}` : "填写 CRM 拼音名，如 Cheng Longyu"}
             onChange={event => setTyped(current => ({ ...current, [row.ownerName]: event.target.value }))} /></td>
           <td className="num">{canSave && <button type="button" className="button secondary" disabled={busy} onClick={() => void confirm([[row.ownerName, next]])}>
-            {status === "confirmed" ? "更新" : value.trim() ? "确认" : "用建议"}</button>}</td>
+            {clearing ? "清除" : status === "confirmed" ? "更新" : value.trim() ? "确认" : "用建议"}</button>}</td>
         </tr>;
       })}</tbody>
     </table></div>

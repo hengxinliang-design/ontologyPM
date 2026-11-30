@@ -178,7 +178,6 @@ function percentText(value: number): string {
   return `${value.toLocaleString("zh-CN", { maximumFractionDigits: 1 })}%`;
 }
 
-const num = (value: string | null | undefined) => value == null ? null : Number(value);
 const clamp = (value: number) => Math.min(100, Math.max(0, value));
 
 /** A progress bar: the fill is the completion, the line is where the year (or the costed months) has got to. */

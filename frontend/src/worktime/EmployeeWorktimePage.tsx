@@ -26,6 +26,8 @@ export function EmployeeWorktimePage(props: {
   baseline: WorktimeBaseline | null;
   openResource?: () => void;
   openSettings?: () => void;
+  /** Per-project days come from 资源运营监控 data, which needs that menu (resource). */
+  canSeeProjects?: boolean;
 }) {
   const { assessment, period } = props;
   const [status, setStatus] = useState<WorktimeStatus | null>(null);
@@ -37,14 +39,15 @@ export function EmployeeWorktimePage(props: {
   const [resources, setResources] = useState<ResourceOperationRow[] | null>(null);
 
   // Per-project days and internal time: the same period's 资源运营监控 rows (a year is its months as a range).
+  const canSeeProjects = props.canSeeProjects ?? true;
   useEffect(() => {
-    if (!assessment) return;
+    if (!assessment || !canSeeProjects) return;
     let live = true;
     setResources(null);
     const filters = period === "month" ? { month: props.month || assessment.meta.period_label } : { startMonth: `${props.year}-01`, endMonth: `${props.year}-12` };
     fetchResourceOperations({ ...filters, pageSize: 200 }).then(page => { if (live) setResources(page.data); }).catch(() => { if (live) setResources([]); });
     return () => { live = false; };
-  }, [assessment, period, props.month, props.year]);
+  }, [assessment, period, props.month, props.year, canSeeProjects]);
 
   const rows = useMemo(() => assessment?.data ?? [], [assessment]);
   const counts = statusCounts(rows);
@@ -131,7 +134,7 @@ export function EmployeeWorktimePage(props: {
     <section className="panel wt-panel" aria-labelledby="wt-list">
       <div className="wt-list-head">
         <div><h2 id="wt-list">{status ? `${status} ${counts[status]} 人` : `全部 ${total} 人`}</h2>
-          <p>{[!extras.overtime && !extras.gap ? "本期没有加班和待确认工时，相关列已隐藏" : "", "点姓名看各项目的人天"].filter(Boolean).join("；")}。</p></div>
+          <p>{[!extras.overtime && !extras.gap ? "本期没有加班和待确认工时，相关列已隐藏" : "", canSeeProjects ? "点姓名看各项目的人天" : "各项目人天在资源运营监控中查看（需要该菜单权限）"].filter(Boolean).join("；")}。</p></div>
         <div className="wt-list-tools">
           <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索员工姓名" aria-label="搜索员工姓名" />
           <div className="wt-seg" role="group" aria-label="排序">
@@ -153,8 +156,8 @@ export function EmployeeWorktimePage(props: {
             const tone = STATUS_TONE[row.status];
             return <Fragment key={row.employee_id || row.employee_name}>
               <tr className={tone === "warn" || tone === "bad" ? "wt-attention" : ""}>
-                <td><button type="button" className={`wt-name ${isOpen ? "open" : ""}`} aria-expanded={isOpen} onClick={() => toggle(row.employee_name)}>
-                  <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg>{row.employee_name}</button>
+                <td>{canSeeProjects ? <button type="button" className={`wt-name ${isOpen ? "open" : ""}`} aria-expanded={isOpen} onClick={() => toggle(row.employee_name)}>
+                  <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg>{row.employee_name}</button> : <b className="wt-name-plain">{row.employee_name}</b>}
                   {split.internalDays > 0 && <span className="wt-chip">内部工时 {fixed(split.internalDays)} 天</span>}</td>
                 <td><div className="wt-util"><div className="wt-track"><div className={tone} style={{ width: `${Math.min(100, (util / barScale) * 100)}%` }} />
                   <i style={{ left: `${(100 / barScale) * 100}%` }} aria-hidden="true" /></div><b>{row.utilization_percent}%</b></div></td>
@@ -165,7 +168,7 @@ export function EmployeeWorktimePage(props: {
                 <td className="num">{row.entry_count}</td>
                 <td><span className={`wt-tag ${tone}`}>{row.status}</span></td>
               </tr>
-              {isOpen && <tr className="wt-split-row"><td colSpan={columns}>
+              {isOpen && canSeeProjects && <tr className="wt-split-row"><td colSpan={columns}>
                 <div className="wt-split">
                   <span>{row.employee_name} {meta?.period_label} 各项目人天（共 {row.reported_person_days} 人天，基线 {fixed(baselineDays)}）</span>
                   {resources === null ? <p className="wt-muted">正在加载…</p> : !split.projects.length ? <p className="wt-muted">没有分项目的工时。</p>
