@@ -47,7 +47,6 @@ import {
   fetchProjectHealth,
   fetchSyncStatus,
   fetchWorktimeBaseline,
-  importTimeEntriesXlsx,
   importCrmFile,
   clearSession,
   fetchCurrentUser,
@@ -67,6 +66,7 @@ import { DetailTabs, EffortCard, EffortTab, MoneyCard, type DetailTab } from "./
 import { attentionItems, planRows, planTotals, type NodeGroup, type PlanRow } from "./projectDetail/detailModel";
 import { FinanceReceivableSection, FinanceUploadCard, agingLabel } from "./finance/FinanceViews";
 import { SettingsPage } from "./settings/SettingsPage";
+import { EmployeeWorktimePage } from "./worktime/EmployeeWorktimePage";
 import type {
   QuickFilter,
   ProjectSort,
@@ -76,7 +76,6 @@ import type {
   ChinaHolidayCalendarDay,
   CrmImportLogsResponse,
   EmployeeWorktimeResponse,
-  EmployeeWorktimeRow,
   MenuPermission,
   PaymentSummary,
   ProjectDetail,
@@ -314,12 +313,7 @@ export function App() {
   }
 
   // The project management page shows no summary cards (removed at the user's request, 2026-11-01).
-  const cards = useMemo(() => view === "projects" ? [] : view === "employeeWorktime" ? [
-    { label: "统计员工", value: employeeWorktime?.summary.total_employees ?? "—", tone: "" },
-    { label: "工时充足", value: employeeWorktime?.summary.sufficient_count ?? "—", tone: "good" },
-    { label: "需要关注", value: employeeWorktime?.summary.attention_count ?? "—", tone: "warn" },
-    { label: "严重不足", value: employeeWorktime?.summary.critical_count ?? "—", tone: "bad" }
-  ] : view === "resource" ? [
+  const cards = useMemo(() => view === "projects" ? [] : view === "employeeWorktime" ? [] : view === "resource" ? [
     // v1.53: the page opens with its own 本月产能 section, so it has no summary cards.
   ] : view === "sync" ? [
     { label: "导入状态", value: statusLabel(sync?.status), tone: sync?.status === "succeeded" ? "green" : "amber" },
@@ -430,14 +424,14 @@ export function App() {
             openProject={canMaintainProjects ? openProject : undefined} loadMore={loadMoreHealth}
           />
         ) : view === "employeeWorktime" ? (
-          <EmployeeWorktime
-            assessment={employeeWorktime}
-            loading={loading} queryInput={queryInput}
-            setQueryInput={setQueryInput} submitSearch={submitSearch}
+          <EmployeeWorktimePage
+            assessment={employeeWorktime} loading={loading} baseline={worktimeBaseline}
             period={worktimePeriod} setPeriod={setWorktimePeriod}
             month={worktimeMonth} setMonth={setPersistedWorktimeMonth}
             year={worktimeYear} setYear={setWorktimeYear}
             refresh={load}
+            openResource={canAccess("resource") ? () => switchView("resource") : undefined}
+            openSettings={authUser.is_admin ? () => switchView("settings") : undefined}
           />
         ) : view === "resource" ? (
           <ResourceOperations
@@ -930,75 +924,6 @@ function RedactionNote({ markings }: { markings: string[] }) {
   return <span className="redaction-note" title="数据来自本体语义层，按安全标记脱敏">🔒 当前账号没有{markings.map(m => MARKING_LABEL[m] ?? m).join("、")}权限，相关数值已隐藏</span>;
 }
 
-
-function EmployeeWorktime(props: {
-  assessment: EmployeeWorktimeResponse | null;
-  loading: boolean;
-  queryInput: string;
-  setQueryInput: (value: string) => void;
-  submitSearch: (event: FormEvent) => void;
-  period: "month" | "year";
-  setPeriod: (value: "month" | "year") => void;
-  month: string;
-  setMonth: (value: string) => void;
-  year: string;
-  setYear: (value: string) => void;
-  refresh: () => Promise<void>;
-}) {
-  const [importing, setImporting] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [importNotice, setImportNotice] = useState<{ kind: "success" | "error"; text: string } | null>(null);
-
-  async function uploadTimesheet(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    setImporting(true); setMessage(null); setImportNotice(null);
-    try {
-      const result = await importTimeEntriesXlsx(file);
-      await props.refresh();
-      const latestMonth = result.date_range?.end.slice(0, 7);
-      if (latestMonth) props.setMonth(latestMonth);
-      const dateText = result.date_range ? `，数据范围 ${result.date_range.start} 至 ${result.date_range.end}` : "";
-      const unchangedText = result.unchanged > 0 ? `；${result.unchanged} 条已存在记录保持不变` : "";
-      setImportNotice({ kind: "success", text: `导入完成：新增 ${result.imported} 条员工项目工时记录${unchangedText}${dateText}。${latestMonth ? `已切换到 ${latestMonth} 查看。` : ""}` });
-    } catch (err) {
-      setImportNotice({ kind: "error", text: `导入失败：${err instanceof Error ? err.message : "请检查 Excel 格式后重试"}` });
-    } finally {
-      setImporting(false);
-      event.target.value = "";
-    }
-  }
-
-  return <section className="panel employee-worktime-panel">
-    <div className="panel-head employee-worktime-head"><div><h2>员工工时数据</h2><p>导入员工每日项目工时，按项目代码汇总并关联项目运营监控</p></div><div className="panel-actions employee-worktime-actions"><label className={`button primary import-timesheet-button ${importing ? "disabled" : ""}`}>{importing ? "导入中…" : "导入工时 Excel"}<input type="file" accept=".xlsx" onChange={uploadTimesheet} disabled={importing} hidden /></label><Search value={props.queryInput} setValue={props.setQueryInput} submit={props.submitSearch} placeholder="搜索员工姓名" /></div></div>
-    {importNotice && <div className={`import-notice ${importNotice.kind}`} role="status"><span aria-hidden="true">{importNotice.kind === "success" ? "✓" : "!"}</span><div><strong>{importNotice.kind === "success" ? "工时导入完成" : "工时导入未完成"}</strong><p>{importNotice.text}</p></div><button type="button" aria-label="关闭导入提示" onClick={() => setImportNotice(null)}>×</button></div>}
-    <div className="filters health-filters employee-worktime-filters">
-      <select value={props.period} onChange={e => props.setPeriod(e.target.value as "month" | "year")}><option value="month">按月统计</option><option value="year">年度汇总</option></select>
-      {props.period === "month" ? <label>统计月份<MonthPicker value={props.month} onChange={props.setMonth} label="选择员工工时统计月份" /></label> : <label>统计年度<input type="number" min="2000" max="2100" value={props.year} onChange={e => props.setYear(e.target.value)} /></label>}
-      <span className="result-count">统计范围：{props.assessment?.meta.start_date ?? "—"} 至 {props.assessment?.meta.end_date ?? "—"} · {props.assessment?.meta.working_days ?? "—"} 个工作日 · 基线 {hoursToDays(props.assessment?.meta.baseline_hours)} 人天{props.assessment?.meta.holiday_excluded_days ? `（已扣除公休 ${props.assessment.meta.holiday_excluded_days} 天）` : ""}{props.assessment?.meta.makeup_workdays ? `（含补班 ${props.assessment.meta.makeup_workdays} 天）` : ""}{props.assessment && !props.assessment.meta.calendar_available ? "（节假日订阅暂不可用，当前按周末排除）" : ""}</span>
-    </div>
-    <div className="employee-worktime-settings-note">工时基线、利用率标准和资源调剂复核规则已统一迁移至 <b>系统设置</b> 维护。</div>
-    <div className="table-wrap"><table><thead><tr><th>姓名</th><th>填报人天</th><th>加班人天</th><th>确认人天</th><th>确认缺口(人天)</th><th>基线(人天)</th><th>工时利用率</th><th>项目数</th><th>记录数</th><th>工时利用率评价</th></tr></thead><tbody>
-      {props.loading ? <LoadingRows colSpan={10} /> : props.assessment?.data.map(row => <EmployeeWorktimeRowView key={row.employee_id || row.employee_name} row={row} />)}
-      {!props.loading && props.assessment?.data.length === 0 && <tr><td className="empty" colSpan={10}>暂无员工工时数据</td></tr>}
-    </tbody></table></div>
-  </section>;
-}
-
-function EmployeeWorktimeRowView({ row }: { row: EmployeeWorktimeRow }) {
-  return <tr>
-    <td><strong className="project-code">{row.employee_name}</strong></td>
-    <td>{row.reported_person_days}</td>
-    <td>{row.overtime_person_days}</td>
-    <td>{row.approved_person_days}</td>
-    <td className={Number(row.confirmation_gap_hours) > 0 ? "danger-text" : ""}>{hoursToDays(row.confirmation_gap_hours)}</td>
-    <td>{hoursToDays(row.baseline_hours)}</td>
-    <td><strong>{row.utilization_percent}%</strong></td>
-    <td>{row.project_count}</td>
-    <td>{row.entry_count}</td>
-    <td><span className={`health-tag ${employeeStatusClass(row.status)}`}>{row.status}</span></td>
-  </tr>;
-}
 
 // Labels of the ontology value types InterventionType and InterventionStatus (ontology.yaml, D34).
 const INTERVENTION_STATUS_LABELS: Record<string, string> = { open: "待处理", in_progress: "处理中", closed: "已关闭" };
@@ -1669,7 +1594,6 @@ function LifecycleStatusOptions({ statuses }: { statuses: ProjectSummary["lifecy
 function lifecycleLabel(value: ProjectSummary["lifecycle_status"]) { return ({ planned: "计划中", active: "执行中", on_hold: "已暂停", completed: "结束", closed: "已关闭" } as const)[value]; }
 function riskLabel(value: ProjectSummary["risk_level"]) { return ({ healthy: "健康", warning: "关注", critical: "严重" } as const)[value]; }
 function healthClass(value: string) { if (value === "额外投入" || value === "已超预算" || value === "高风险") return "critical"; if (value === "需关注" || value === "待维护预算") return "warning"; if (value === "无基线") return "baseline"; return "healthy"; }
-function employeeStatusClass(value: string) { if (value === "工时充足") return "healthy"; if (value === "基本达标") return "baseline"; if (value === "需要关注") return "warning"; return "critical"; }
 function statusLabel(value?: SyncStatus["status"]) { return ({ succeeded: "数据可用", running: "处理中", failed: "导入失败", auth_required: "需要登录", never_run: "尚未导入" } as const)[value ?? "never_run"]; }
 function syncModeLabel(sync: SyncStatus | null) {
   if (sync?.validation.import_kind === "manual_upload") return `手工导入 · 新增 ${sync.validation.inserted_records ?? 0} / 更新 ${sync.validation.updated_records ?? 0}`;
