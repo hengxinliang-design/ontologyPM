@@ -1,5 +1,3 @@
-import { ChangeEvent, useEffect, useState } from "react";
-import { fetchFinanceImports, importFinanceReceivables, type FinanceImportResult } from "../api";
 import { FINANCE_AGING_LABELS, type FinanceAgingBucket, type FinanceReceivableLine } from "../types";
 import "./finance.css";
 
@@ -63,34 +61,6 @@ export function FinanceReceivableSection({ project }: { project: {
 }
 
 /** D75, D80: uploaded with the CRM lists; each report is kept as the snapshot of its date. */
-export function FinanceUploadCard({ onError, onDone }: { onError: (message: string | null) => void; onDone: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<FinanceImportResult | null>(null);
-  const [history, setHistory] = useState<Awaited<ReturnType<typeof fetchFinanceImports>>>([]);
-  useEffect(() => { fetchFinanceImports().then(setHistory).catch(() => setHistory([])); }, [result]);
-  async function upload(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    setBusy(true); onError(null);
-    try { setResult(await importFinanceReceivables(file)); onDone(); }
-    catch (err) { onError(err instanceof Error ? err.message : "财务应收导入失败"); }
-    finally { setBusy(false); }
-  }
-  return <section className="finance-upload">
-    <article className="import-card finance">
-      <span className="import-icon">¥</span>
-      <div><h3>财务应收（周报）</h3><p>财务每周发出的《应收账款明细表》xlsx：应收账款明细、已计提坏账、已回款未开票。按表头日期保存为一期，同一日期重复上传会替换。</p></div>
-      <label className={`button secondary ${busy ? "disabled" : ""}`}>{busy ? "导入中…" : "选择文件上传"}<input type="file" accept=".xlsx" hidden disabled={busy} onChange={event => void upload(event)} /></label>
-    </article>
-    {result && <div className="import-result"><strong>财务应收已导入（截至 {result.report_date}{result.replaced ? "，已替换同日旧数据" : ""}）</strong>
-      <span>{result.filename} · 发票 {result.receivable_lines} 张，待收款项 {wanYuan(result.outstanding_total)}{result.bad_debt_lines ? `；已计提坏账 ${result.bad_debt_lines} 张 ${wanYuan(result.bad_debt_total)}` : ""}</span>
-      <em>项目代码 {result.codes} 个，对上 {result.matched_codes} 个</em>
-      {result.unmatched_codes.length > 0 && <em title={result.unmatched_codes.join("、")}>未匹配 {result.unmatched_codes.length} 个（仍计入部门合计）：{result.unmatched_codes.slice(0, 8).join("、")}{result.unmatched_codes.length > 8 ? " 等" : ""}</em>}
-    </div>}
-    {history.length > 0 && <p className="finance-history">已上传：{history.slice(0, 6).map(item => `${item.report_date}（${wanYuan(item.outstanding_total)}）`).join("、")}{history.length > 6 ? ` 等 ${history.length} 期` : ""}</p>}
-  </section>;
-}
 
 export interface DepartmentFinanceSummary {
   report_date: string; outstanding_amount: string | null; normal_amount: string | null;

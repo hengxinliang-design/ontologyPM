@@ -20,9 +20,6 @@
 .finance-pill { padding: 1px 8px; border-radius: 999px; background: #eef3f9; color: var(--text-secondary); font-size: var(--fs-xs); font-weight: 600; }
 .finance-pill.warning { background: var(--warning-soft); color: var(--warning); }
 .finance-pill.danger { background: var(--danger-soft); color: var(--danger); }
-.finance-upload { padding: 0 24px 4px; }
-.finance-upload .import-card { margin-top: 4px; }
-.finance-history { margin: 8px 0 0; color: var(--text-secondary); font-size: var(--fs-xs); }
 .finance-department { display: flex; flex-direction: column; gap: 12px; padding: 20px 24px; }
 .finance-department.empty p { margin: 0; color: var(--text-secondary); font-size: var(--fs-sm); }
 .finance-department h3 { margin: 0; font-size: var(--fs-md); }

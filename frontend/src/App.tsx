@@ -1,4 +1,4 @@
-import { ChangeEvent, FormEvent, Fragment, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, Fragment, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CalendarDatePicker } from "./components/CalendarDatePicker";
 import { MonthPicker } from "./components/MonthPicker";
@@ -39,7 +39,6 @@ import {
   deletePaymentNode,
   deletePaymentTerm,
   downloadExport,
-  fetchCrmImportLogs,
   fetchChinaHolidayCalendar,
   fetchEmployeeWorktime,
   fetchResourceOperations,
@@ -47,7 +46,6 @@ import {
   fetchProjectHealth,
   fetchSyncStatus,
   fetchWorktimeBaseline,
-  importCrmFile,
   clearSession,
   fetchCurrentUser,
   fetchProjectManagerNames,
@@ -64,8 +62,9 @@ import {
 import { ReceiptForm, ShortfallDateForm } from "./paymentReceipt";
 import { DetailTabs, EffortCard, EffortTab, MoneyCard, type DetailTab } from "./projectDetail/DetailViews";
 import { attentionItems, planRows, planTotals, type NodeGroup, type PlanRow } from "./projectDetail/detailModel";
-import { FinanceReceivableSection, FinanceUploadCard, agingLabel } from "./finance/FinanceViews";
+import { FinanceReceivableSection, agingLabel } from "./finance/FinanceViews";
 import { SettingsPage } from "./settings/SettingsPage";
+import { DataMaintenancePage } from "./sync/DataMaintenancePage";
 import { EmployeeWorktimePage } from "./worktime/EmployeeWorktimePage";
 import type {
   QuickFilter,
@@ -74,7 +73,6 @@ import type {
   PmAssistantResponse,
   ProjectReview,
   ChinaHolidayCalendarDay,
-  CrmImportLogsResponse,
   EmployeeWorktimeResponse,
   MenuPermission,
   PaymentSummary,
@@ -91,7 +89,6 @@ import type {
 
 const PAGE_SIZE = 20;
 const ANALYTICS_PAGE_SIZE = 50;
-const IMPORT_LOG_PAGE_SIZE = 10;
 const WORKTIME_MONTH_STORAGE_KEY = "tsg-pm-worktime-month";
 const RESOURCE_MONTH_STORAGE_KEY = "tsg-pm-resource-month";
 type View = "home" | "projects" | "investment" | "department" | "resource" | "employeeWorktime" | "crm" | "assistant" | "sync" | "ontology" | "settings";
@@ -116,8 +113,6 @@ export function App() {
   const [loadForecast, setLoadForecast] = useState<LoadForecastResult | null>(null);
   const [worktimeBaseline, setWorktimeBaseline] = useState<WorktimeBaseline | null>(null);
   const [sync, setSync] = useState<SyncStatus | null>(null);
-  const [crmImportLogs, setCrmImportLogs] = useState<CrmImportLogsResponse | null>(null);
-  const [crmImportLogPage, setCrmImportLogPage] = useState(1);
   const [selected, setSelected] = useState<ProjectDetail | null>(null);
   const [queryInput, setQueryInput] = useState("");
   const [query, setQuery] = useState("");
@@ -245,8 +240,6 @@ export function App() {
         keep(setLoadForecast)(await executeFunction("employeeLoadForecast", {}).then(r => r as LoadForecastResult).catch(() => null));
       } else if (view === "crm") {
         // v1.54: CrmPage loads every record once and filters on the page.
-      } else if (view === "sync") {
-        keep(setCrmImportLogs)(await fetchCrmImportLogs({ page: crmImportLogPage, pageSize: IMPORT_LOG_PAGE_SIZE }));
       }
     } catch (err) {
       if (!current()) return;
@@ -259,7 +252,7 @@ export function App() {
     } finally {
       if (current()) setLoading(false);
     }
-  }, [authUser, canAccess, view, query, contractType, riskLevel, maintenanceFilter, paymentFollowUp, quickFilter, projectSort, projectListView, masterCategory, page, healthMode, healthMonth, healthStartMonth, healthEndMonth, worktimePeriod, worktimeMonth, worktimeYear, resourceMonth, resourcePeriodMode, resourceStartMonth, resourceEndMonth, resourceEmployeeName, crmImportLogPage, lifecycleStatus, projectCategory]);
+  }, [authUser, canAccess, view, query, contractType, riskLevel, maintenanceFilter, paymentFollowUp, quickFilter, projectSort, projectListView, masterCategory, page, healthMode, healthMonth, healthStartMonth, healthEndMonth, worktimePeriod, worktimeMonth, worktimeYear, resourceMonth, resourcePeriodMode, resourceStartMonth, resourceEndMonth, resourceEmployeeName, lifecycleStatus, projectCategory]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -312,20 +305,10 @@ export function App() {
     setResourceMonthResolved(true);
   }
 
-  // The project management page shows no summary cards (removed at the user's request, 2026-11-01).
-  const cards = useMemo(() => view === "projects" ? [] : view === "employeeWorktime" ? [] : view === "resource" ? [
-    // v1.53: the page opens with its own 本月产能 section, so it has no summary cards.
-  ] : view === "sync" ? [
-    { label: "导入状态", value: statusLabel(sync?.status), tone: sync?.status === "succeeded" ? "green" : "amber" },
-    { label: "合同 / 订单源记录", value: sync?.source_stats.contract_order ?? "—", tone: "" },
-    { label: "销售机会源记录", value: sync?.source_stats.sales_opportunity ?? "—", tone: "" },
-    { label: "转项目已合并", value: sync?.validation.merged_opportunities ?? "—", tone: "" }
-  ] : [], [view, employeeWorktime, sync]);
 
   function switchView(next: View) {
     if (next !== "assistant") setAssistantDraft(undefined);
     setView(next); setQuery(""); setQueryInput(""); setPage(1); setSelected(null);
-    if (next === "sync") setCrmImportLogPage(1);
   }
 
   function submitSearch(event: FormEvent) {
@@ -390,7 +373,6 @@ export function App() {
           </div>}
         </header>}
         {error && <div className="error-banner">{error}</div>}
-        {cards.length > 0 && <section className="metrics">{cards.map(card => <article className={`metric ${card.tone}`} key={card.label}><span>{card.label}</span><strong>{card.value}</strong></article>)}</section>}
 
         {view === "home" ? (
           <Home canDepartment={canAccess("department")} canResource={canAccess("resource")}
@@ -446,7 +428,7 @@ export function App() {
             openProject={openProject} loadMore={loadMoreResources}
           />
         ) : view === "sync" ? (
-          <SyncStatusPanel sync={sync} logs={crmImportLogs} logPage={crmImportLogPage} setLogPage={setCrmImportLogPage} refresh={load} reportError={setError} />
+          <DataMaintenancePage sync={sync} refresh={load} reportError={setError} openWorktime={canAccess("employeeWorktime") ? () => switchView("employeeWorktime") : undefined} />
         ) : view === "settings" ? (
           <SettingsPage baseline={worktimeBaseline} onBaselineSaved={setWorktimeBaseline} />
         ) : view === "ontology" ? (
@@ -1480,96 +1462,10 @@ function TickIcon() {
   return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>;
 }
 
-function SyncStatusPanel({ sync, logs, logPage, setLogPage, refresh, reportError }: { sync: SyncStatus | null; logs: CrmImportLogsResponse | null; logPage: number; setLogPage: React.Dispatch<React.SetStateAction<number>>; refresh: () => Promise<void>; reportError: (message: string | null) => void }) {
-  const [importing, setImporting] = useState<"contract_order" | "sales_opportunity" | null>(null);
-  const [result, setResult] = useState<{ dataType: "contract_order" | "sales_opportunity"; value: Awaited<ReturnType<typeof importCrmFile>> } | null>(null);
-  async function upload(dataType: "contract_order" | "sales_opportunity", event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    setImporting(dataType); reportError(null);
-    try {
-      const value = await importCrmFile(dataType, file);
-      setResult({ dataType, value });
-      if (logPage !== 1) setLogPage(1);
-      else await refresh();
-    } catch (err) {
-      reportError(err instanceof Error ? err.message : "CRM 数据导入失败");
-    } finally {
-      setImporting(null);
-    }
-  }
-  return <section className="panel">
-    <div className="panel-head">
-      <div><h2>手工导入 CRM 数据</h2><p>分别上传合同/订单与销售机会文件；系统按 CRM 内部 ID 或项目编号识别新增、更新和无变化记录。</p></div>
-      <div className="panel-actions">
-        <button className="button secondary" onClick={() => void refresh()}>刷新状态</button>
-      </div>
-    </div>
-    <div className="import-grid">
-      <ImportCard dataType="contract_order" importing={importing} upload={upload} />
-      <ImportCard dataType="sales_opportunity" importing={importing} upload={upload} />
-    </div>
-    <FinanceUploadCard onError={reportError} onDone={() => void refresh()} />
-    <ImportTemplateGuide />
-    {result && <div className="import-result"><strong>{result.dataType === "contract_order" ? "合同 / 订单" : "销售机会"}已导入</strong><span>{result.value.filename} · 解析 {result.value.parsed_rows} 行{result.value.project_codes != null ? ` · 识别项目代码 ${result.value.project_codes} 个` : ""}</span><b>新增 {result.value.validation.inserted_records ?? 0}</b><b>更新 {result.value.validation.updated_records ?? 0}</b><b>无变化 {result.value.validation.unchanged_records ?? 0}</b>{result.value.unmatched_project_rows > 0 && <em>待补充项目编号 {result.value.unmatched_project_rows} 条</em>}
-      {result.value.receipt_changes && (result.value.receipt_changes.changes > 0 || result.value.receipt_changes.opening_estimates > 0) && <em title="合同 CRM 累计回款相对上次上传的变化，计入经营收入（需求基线 D68）">回款变动 {result.value.receipt_changes.changes} 条（{Number(result.value.receipt_changes.change_amount).toLocaleString("zh-CN")} 元）{result.value.receipt_changes.opening_estimates > 0 ? `，期初估算 ${result.value.receipt_changes.opening_estimates} 条` : ""}</em>}
-      {(result.value.thousand_yuan_amounts ?? 0) > 0 && <em>预期金额按千元换算为元 {result.value.thousand_yuan_amounts} 条</em>}
-      {(result.value.unreadable_amounts ?? []).length > 0 && <em title={(result.value.unreadable_amounts ?? []).join("\n")}>无法识别的预期金额 {result.value.unreadable_amounts?.length} 条（保留原值）</em>}
-      {(result.value.relative_dates ?? 0) > 0 && <em title={(result.value.relative_date_examples ?? []).join("\n")}>相对日期按导入日换算 {result.value.relative_dates} 条</em>}
-      {(result.value.unreadable_dates ?? 0) > 0 && <em title={(result.value.unreadable_date_examples ?? []).join("\n")}>无法识别的日期 {result.value.unreadable_dates} 条（已留空）</em>}</div>}
-    <section className="import-log-section">
-      <div className="section-heading"><div><h3>导入记录日志</h3><p>仅记录已成功解析并保存的数据文件，最新上传显示在最前。</p></div></div>
-      <div className="table-wrap">
-        <table>
-          <thead><tr><th>上传成功时间</th><th>数据类型</th><th>文件名称</th><th>解析成功</th><th>新增</th><th>更新</th><th>无变化</th></tr></thead>
-          <tbody>{logs?.data.length ? logs.data.map(log => <tr key={log.log_id}><td>{formatImportTime(log.imported_at)}</td><td><span className={`type-pill ${log.data_type}`}>{log.data_type === "contract_order" ? "合同 / 订单" : "销售机会"}</span></td><td className="file-name">{log.filename}</td><td>{log.parsed_rows}</td><td>{log.inserted_records}</td><td>{log.updated_records}</td><td>{log.unchanged_records}</td></tr>) : <tr><td colSpan={7} className="empty-cell">暂无成功上传记录</td></tr>}</tbody>
-        </table>
-      </div>
-      {(logs?.meta.total_pages ?? 0) > 1 && <div className="pagination import-log-pagination"><button disabled={logPage <= 1} onClick={() => setLogPage(page => page - 1)}>上一页</button><span>第 {logs?.meta.page ?? logPage} / {logs?.meta.total_pages ?? 1} 页 · 共 {logs?.meta.total_records ?? 0} 条</span><button disabled={!logs || logPage >= logs.meta.total_pages} onClick={() => setLogPage(page => page + 1)}>下一页</button></div>}
-    </section>
-    <div className="sync-note">
-      <span className="manual-tag">导入规则</span>
-      <p>系统只更新 CRM 主数据字段；项目类型、预算人天、项目经理、里程碑、回款确认等人工维护信息始终保留。当前可上传 Excel、CSV 或 JSON（列名规则见上方「导入模板说明」）；待你确认首版模板后，可将字段别名锁定为固定模板。</p>
-    </div>
-  </section>;
-}
-
-/** What an upload needs (user 2026-11-18, after the first XToolsCRM 合同订单列表 export): columns, project code, dates. */
-function ImportTemplateGuide() {
-  return <details className="collapsible import-guide">
-    <summary><strong>导入模板说明</strong><small>按 XToolsCRM 列表导出的列名识别，列的顺序不限</small><span className="collapsible-toggle" /></summary>
-    <dl>
-      <div><dt>必填</dt><dd>主题、所有者（或负责人、我方签约人）</dd></div>
-      <div><dt>建议保留</dt><dd>ID（CRM 内部 ID：重复导入时据此识别同一条记录）、对应客户、分类、签约时间、总金额、回款金额、开票金额、状态；销售机会另有机会主题、预期金额、预计签单日期、可能性、阶段、更新日期</dd></div>
-      <div><dt>金额单位</dt><dd>合同 / 订单的金额按元读取；销售机会列表的「预期金额」是千元，导入时乘以 1000 换算为元（例如 550 → 550,000.00），导入结果中显示换算了多少条。</dd></div>
-      <div><dt>项目代码</dt><dd>不需要单独一列：从主题开头的代码自动识别并保存，例如「HJA114-鸿基伟业……补充协议第3号」→ HJA114；同一代码的多份合同、补充协议归到同一个项目。若文件里有「项目编号」列，以该列为准。</dd></div>
-      <div><dt>日期</dt><dd>2026-11-10、2026/11/10、2026年11月10日、Excel 日期；CRM 列表里的「今天 / 昨天 / 前天 / N天前」以及预计签单日期的「明天 / 后天 / N天后」按上传当天换算，导入结果中列出换算了哪些；无法识别的日期留空并提示。</dd></div>
-      <div><dt>客户</dt><dd>「〖HJA〗」这类括号会去掉，按 HJA 归到同一客户。</dd></div>
-    </dl>
-  </details>;
-}
-
-function ImportCard(props: { dataType: "contract_order" | "sales_opportunity"; importing: "contract_order" | "sales_opportunity" | null; upload: (dataType: "contract_order" | "sales_opportunity", event: ChangeEvent<HTMLInputElement>) => Promise<void> }) {
-  const isContract = props.dataType === "contract_order";
-  const active = props.importing === props.dataType;
-  return <article className={`import-card ${props.dataType}`}>
-    <span className="import-icon">{isContract ? "▤" : "◎"}</span>
-    <div><h3>{isContract ? "合同 / 订单数据" : "销售机会数据"}</h3><p>{isContract ? "主题、客户、金额、签约时间、所有者" : "项目编号、机会主题、预计签单日期、可能性、阶段、负责人、状态、更新时间"}</p></div>
-    <label className={`button ${isContract ? "primary" : "secondary"} ${active ? "disabled" : ""}`}>{active ? "导入中…" : "选择文件上传"}<input type="file" accept=".xlsx,.csv,.json" hidden disabled={props.importing !== null} onChange={event => void props.upload(props.dataType, event)} /></label>
-  </article>;
-}
-
 function Search({ value, setValue, submit, placeholder = "搜索主题、客户或项目编号" }: { value: string; setValue: (value: string) => void; submit: (event: FormEvent) => void; placeholder?: string }) { return <form className="search" onSubmit={submit}><input value={value} onChange={e => setValue(e.target.value)} placeholder={placeholder} /><button type="submit">搜索</button></form>; }
 function LoadingRows({ colSpan = 10 }: { colSpan?: number }) { return <>{Array.from({ length: 5 }, (_, index) => <tr className="skeleton" key={index}><td colSpan={colSpan}><span /></td></tr>)}</>; }
 // Amounts show two decimals, as they are stored (user 2026-11-20: 回款约定 showed ¥701,969 for 701,969.10).
 function money(value?: string | null) { if (value == null) return "—"; return new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value)); }
-function formatImportTime(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("zh-CN", {
-    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
-  }).format(date).replace(/\//g, "-");
-}
 // Rejected and draft time stays listed but is not effort (ontology TimeEntry.countsAsEffort).
 const NOT_EFFORT_STATUS: Record<string, string> = { rejected: "已驳回", draft: "草稿" };
 function hoursToDays(value?: string | null) {
@@ -1594,10 +1490,3 @@ function LifecycleStatusOptions({ statuses }: { statuses: ProjectSummary["lifecy
 function lifecycleLabel(value: ProjectSummary["lifecycle_status"]) { return ({ planned: "计划中", active: "执行中", on_hold: "已暂停", completed: "结束", closed: "已关闭" } as const)[value]; }
 function riskLabel(value: ProjectSummary["risk_level"]) { return ({ healthy: "健康", warning: "关注", critical: "严重" } as const)[value]; }
 function healthClass(value: string) { if (value === "额外投入" || value === "已超预算" || value === "高风险") return "critical"; if (value === "需关注" || value === "待维护预算") return "warning"; if (value === "无基线") return "baseline"; return "healthy"; }
-function statusLabel(value?: SyncStatus["status"]) { return ({ succeeded: "数据可用", running: "处理中", failed: "导入失败", auth_required: "需要登录", never_run: "尚未导入" } as const)[value ?? "never_run"]; }
-function syncModeLabel(sync: SyncStatus | null) {
-  if (sync?.validation.import_kind === "manual_upload") return `手工导入 · 新增 ${sync.validation.inserted_records ?? 0} / 更新 ${sync.validation.updated_records ?? 0}`;
-  if (sync?.validation.sync_mode === "incremental") return `历史导入 · 新增 ${sync.validation.inserted_records ?? 0} / 更新 ${sync.validation.updated_records ?? 0}`;
-  if (sync?.validation.sync_mode === "full") return "初始数据已导入";
-  return "等待手工上传";
-}
