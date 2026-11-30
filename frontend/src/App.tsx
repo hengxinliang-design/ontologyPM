@@ -480,7 +480,12 @@ export function App() {
         }}
       />}
       {canAccess("projects") && view !== "assistant" && <AssistantLauncher conversationId={assistantConversation} onSelect={setAssistantConversation}
-        onChanged={assistantChanged} onOpenPage={() => switchView("assistant")} onOpenProject={code => void openProject(code)} />}
+        onChanged={assistantChanged} onOpenPage={() => switchView("assistant")} onOpenProject={code => void openProject(code)}
+        pageView={view} onOpenView={next => {
+          // Same rule as the route check: 首页 and 项目管理 open with either project menu.
+          const need = (next === "home" || next === "projects" ? ["projects", "health"] : [next]) as MenuPermission[];
+          if (need.some(canAccess)) switchView(next as View);
+        }} />}
     </div>
   );
 }

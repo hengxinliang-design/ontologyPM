@@ -67,9 +67,46 @@ export function historyGroup(iso: string, now = new Date()): "今天" | "本周"
 }
 
 /** Starter questions by topic, in today's terms (D81: 应收账款, not 待回款). Clicking one fills the box, it does not send. */
-export const STARTER_GROUPS: Array<{ title: string; questions: string[] }> = [
-  { title: "项目", questions: ["哪些项目需要优先关注？", "本月有哪些里程碑要到期？", "工时超预算的项目有哪些？"] },
-  { title: "回款与应收", questions: ["哪些项目的应收账款已经逾期？", "未开票金额最多的项目有哪些？", "哪些项目的系统确认到账和 CRM 不一致？"] },
-  { title: "人员与资源", questions: ["本月还有谁可以调剂？", "哪些人持续过载？", "哪些人同时做的项目太多？"] },
-  { title: "部门经营", questions: ["经营收入为什么落后时间进度？", "本月部门应优先做什么？", "哪些商机已过预计签单日期？"] },
+export type StarterTopic = "project" | "receipt" | "resource" | "department";
+export const STARTER_GROUPS: Array<{ id: StarterTopic; title: string; questions: string[] }> = [
+  { id: "project", title: "项目", questions: ["哪些项目需要优先关注？", "本月有哪些里程碑要到期？", "工时超预算的项目有哪些？"] },
+  { id: "receipt", title: "回款与应收", questions: ["哪些项目的应收账款已经逾期？", "未开票金额最多的项目有哪些？", "哪些项目的系统确认到账和 CRM 不一致？"] },
+  { id: "resource", title: "人员与资源", questions: ["本月还有谁可以调剂？", "哪些人持续过载？", "哪些人同时做的项目太多？"] },
+  { id: "department", title: "部门经营", questions: ["经营收入为什么落后时间进度？", "本月部门应优先做什么？", "哪些商机已过预计签单日期？"] },
 ];
+
+// v1.57: the floating window opens on the topic of the page it is opened from.
+const PAGE_TOPIC: Record<string, StarterTopic> = { projects: "project", crm: "receipt", resource: "resource", employeeWorktime: "resource", department: "department" };
+
+/** The starter topic for a page; pages without one (首页, 系统设置 …) start on 项目, not marked as 本页. */
+export function topicForPage(view?: string | null): { topic: StarterTopic; onPage: boolean } {
+  const topic = view ? PAGE_TOPIC[view] : undefined;
+  return topic ? { topic, onPage: true } : { topic: "project", onPage: false };
+}
+
+/** After an answer to a starter question, the other questions of its topic (none for a question typed freely). */
+export function sameTopicQuestions(question: string | null): string[] {
+  const group = question ? STARTER_GROUPS.find(g => g.questions.includes(question.trim())) : undefined;
+  return group ? group.questions.filter(q => q !== question!.trim()) : [];
+}
+
+// Functions whose numbers a page shows, so an answer can link to where they are on screen.
+const FUNCTION_VIEW: Record<string, { view: string; label: string }> = {
+  workbench: { view: "home", label: "首页" },
+  portfolioHealth: { view: "projects", label: "项目管理" },
+  resourceOperations: { view: "resource", label: "资源运营监控" },
+  resourceHealth: { view: "resource", label: "资源运营监控" },
+  employeeLoadForecast: { view: "resource", label: "资源运营监控" },
+  employeeWorktimeAssessment: { view: "employeeWorktime", label: "员工工时数据" },
+  departmentOperatingReview: { view: "department", label: "部门经营" },
+};
+
+/** The page that shows what an answer used: the first function source that a page shows. "函数 资源健康（resourceHealth）" → 资源运营监控. */
+export function sourcePage(sources: string[] = []): { view: string; label: string } | null {
+  for (const source of sources) {
+    if (!source.startsWith("函数")) continue;
+    const api = source.match(/[（(]([A-Za-z][A-Za-z0-9]*)[）)]/)?.[1];
+    if (api && FUNCTION_VIEW[api]) return FUNCTION_VIEW[api];
+  }
+  return null;
+}

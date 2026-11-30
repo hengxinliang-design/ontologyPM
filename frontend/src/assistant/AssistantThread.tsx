@@ -4,7 +4,8 @@ import { Markdown } from "../AssistantMarkdown";
 import { ProposalDraftCard } from "../aiWriteback/AiWriteback";
 import { askAssistant, getConversation } from "./api";
 import type { AssistantMessage } from "./types";
-import { STARTER_GROUPS, functionCount, isIncomplete, narrowerQuestions, projectCodes, questionBefore, sourceLabel, splitAnswer } from "./answer";
+import { STARTER_GROUPS, functionCount, isIncomplete, narrowerQuestions, projectCodes, questionBefore, sameTopicQuestions, sourceLabel, sourcePage, splitAnswer, topicForPage } from "./answer";
+import type { StarterTopic } from "./answer";
 
 /** Kept for the floating panel and older callers: the first question of each starter group. */
 export const STARTER_QUESTIONS = STARTER_GROUPS.map(group => group.questions[0]);
@@ -117,9 +118,10 @@ function AnswerBasis({ message }: { message: AssistantMessage }) {
 }
 
 /** v1.55: the conclusion in a box, the body, the model's own 依据 folded; then the projects it names, its sources and copy. */
-function AnswerView({ message, onOpenProject }: { message: AssistantMessage; onOpenProject?: (code: string) => void }) {
+function AnswerView({ message, onOpenProject, onOpenView }: { message: AssistantMessage; onOpenProject?: (code: string) => void; onOpenView?: (view: string) => void }) {
   const parts = splitAnswer(message.content);
   const sources = message.sources ?? [];
+  const page = onOpenView ? sourcePage(sources) : null;
   const codes = onOpenProject ? projectCodes(message.content) : [];
   const [copied, setCopied] = useState(false);
   const copy = () => { void navigator.clipboard?.writeText(message.content).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }); };
@@ -131,14 +133,20 @@ function AnswerView({ message, onOpenProject }: { message: AssistantMessage; onO
     <footer className="assistant-answer-foot">
       {codes.length > 0 && <div className="assistant-chips"><span>提到的项目</span>{codes.map(code => <button key={code} type="button" className="assistant-chip" onClick={() => onOpenProject?.(code)}>打开 {code}</button>)}</div>}
       {sources.length > 0 && <div className="assistant-chips"><span>依据</span>{sources.map(source => <small key={source} className="assistant-source" title={source}>{sourceLabel(source)}</small>)}</div>}
-      <div className="assistant-answer-meta"><span>{message.model ? `模型 ${message.model}` : ""}</span><button type="button" className="assistant-copy" onClick={copy}>{copied ? "已复制" : "复制回答"}</button></div>
+      <div className="assistant-answer-meta"><span>{message.model ? `模型 ${message.model}` : ""}</span>
+        <span className="assistant-answer-links">{page && <button type="button" className="assistant-copy" onClick={() => onOpenView?.(page.view)}>在{page.label}中查看</button>}
+          <button type="button" className="assistant-copy" onClick={copy}>{copied ? "已复制" : "复制回答"}</button></span></div>
     </footer>
   </>;
 }
 
-export function AssistantThread({ thread, compact = false, initialDraft, onOpenProject }: {
+export function AssistantThread({ thread, compact = false, initialDraft, onOpenProject, onOpenView, pageView }: {
   thread: ReturnType<typeof useAssistantThread>;
   compact?: boolean;
+  /** Opens the page that shows what an answer used (「在资源运营监控中查看」). */
+  onOpenView?: (view: string) => void;
+  /** The page the floating window was opened on: its topic's questions come first (v1.57). */
+  pageView?: string | null;
   /** Opens a project named in an answer (the page and the panel pass the app's project drawer). */
   onOpenProject?: (code: string) => void;
   /** A question typed elsewhere (the home page): put in the box, not sent, so the user decides to ask (D73). */
@@ -146,6 +154,10 @@ export function AssistantThread({ thread, compact = false, initialDraft, onOpenP
 }) {
   const { messages, loading, sending, error, send } = thread;
   const [draft, setDraft] = useState(initialDraft ?? "");
+  const pageTopic = topicForPage(pageView);
+  const [topic, setTopic] = useState<StarterTopic>(pageTopic.topic);
+  const lastAnswer = messages.length && messages[messages.length - 1].role === "assistant" ? messages.length - 1 : -1;
+  const related = lastAnswer >= 0 && !sending ? sameTopicQuestions(questionBefore(messages, lastAnswer)) : [];
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   // Where to scroll after the next render: to the latest question, so a new answer is read from its first line.
@@ -204,7 +216,17 @@ export function AssistantThread({ thread, compact = false, initialDraft, onOpenP
   return <div className={`assistant-thread ${compact ? "compact" : ""}`}>
     <div className="assistant-messages" ref={scroller} aria-live="polite">
       {loading && <p className="assistant-note">正在打开对话…</p>}
-      {!loading && !messages.length && <div className="assistant-welcome">
+      {!loading && !messages.length && compact && <div className="assistant-welcome compact">
+        <div><strong>想了解什么？</strong><p>带上项目编号、客户、人名或月份，回答更快、更完整。</p></div>
+        <div className="assistant-topics" role="tablist" aria-label="问题主题">{[...STARTER_GROUPS].sort((a, b) => Number(pageTopic.onPage && b.id === pageTopic.topic) - Number(pageTopic.onPage && a.id === pageTopic.topic)).map(group => <button key={group.id} type="button" role="tab"
+          aria-selected={topic === group.id} className={topic === group.id ? "active" : ""} onClick={() => setTopic(group.id)}>
+          {pageTopic.onPage && group.id === pageTopic.topic ? `本页 · ${group.title}` : group.title}</button>)}</div>
+        <div className="assistant-topic-questions" role="tabpanel">{STARTER_GROUPS.find(group => group.id === topic)!.questions.map(question =>
+          <button key={question} type="button" className={draft === question ? "active" : ""} disabled={sending} onClick={() => fill(question)}>{question}
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" /></svg></button>)}</div>
+        <small>点问题只放进输入框，确认后再发送。</small>
+      </div>}
+      {!loading && !messages.length && !compact && <div className="assistant-welcome">
         <strong>想了解什么？</strong>
         <p>我会按你的权限查询系统里的项目、回款、工时和部门数据，按「结论、数据、依据」回答。需要改数据时只给出经系统预检的建议，不会直接修改。问得越具体回答越快、越完整：带上项目编号、客户、人名或月份。</p>
         <div className="assistant-starter-groups">{STARTER_GROUPS.map(group => <section key={group.title}>
@@ -228,18 +250,23 @@ export function AssistantThread({ thread, compact = false, initialDraft, onOpenP
             <div className="assistant-chips">{narrowerQuestions(messages, index).map(item => <button key={item} type="button" className="assistant-chip" disabled={sending} onClick={() => fill(item)}>{item}</button>)}</div>
             {question && <div className="assistant-cut-actions"><button type="button" className="button secondary" disabled={sending} onClick={() => void ask(question)}>按原问题再试一次</button>
               <small>风险项目的完整清单也可以直接看「项目管理」的「需处理」。</small></div>}
-          </div> : <AnswerView message={message} onOpenProject={onOpenProject} />}
+          </div> : <AnswerView message={message} onOpenProject={onOpenProject} onOpenView={onOpenView} />}
         </article>;
       })}
+      {related.length > 0 && <div className="assistant-related"><span>同一主题的其他问题</span>
+        <div className="assistant-chips">{related.map(question => <button key={question} type="button" className="assistant-chip" onClick={() => fill(question)}>{question}</button>)}</div></div>}
       {sending && <article className="assistant-message assistant pending"><span className="assistant-author">PM Assistant</span><p>正在查询系统本体并整理回答…</p></article>}
     </div>
     {error && <p className="assistant-error" role="alert">{error}</p>}
     <form className="assistant-composer" onSubmit={submit}>
       <label htmlFor={compact ? "assistant-input-panel" : "assistant-input-page"} className="sr-only">你的问题</label>
       <textarea id={compact ? "assistant-input-panel" : "assistant-input-page"} ref={input} rows={1} value={draft} maxLength={2000}
-        placeholder={messages.length ? "继续追问，Enter 发送，Shift+Enter 换行" : "例如：哪些项目本月需要跟进？"}
+        placeholder={messages.length ? (compact ? "继续追问" : "继续追问，Enter 发送，Shift+Enter 换行") : "例如：哪些项目本月需要跟进？"}
         disabled={loading} onChange={event => setDraft(event.target.value)} onKeyDown={onKeyDown} />
-      <button className="button primary" disabled={sending || loading || !draft.trim()} type="submit">{sending ? "回答中" : "发送"}</button>
+      {compact ? <button className="assistant-send" disabled={sending || loading || !draft.trim()} type="submit" aria-label={sending ? "回答中" : "发送"}>
+        {sending ? <span className="assistant-send-wait" aria-hidden="true" /> : <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" /></svg>}</button>
+        : <button className="button primary" disabled={sending || loading || !draft.trim()} type="submit">{sending ? "回答中" : "发送"}</button>}
     </form>
+    {compact && <p className="assistant-composer-hint">Enter 发送 · Shift+Enter 换行 · 回答保存到你的历史对话</p>}
   </div>;
 }

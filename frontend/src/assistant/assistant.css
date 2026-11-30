@@ -76,19 +76,54 @@
 .assistant-main-head small { display: block; margin-top: 3px; color: var(--text-tertiary); font-size: var(--fs-xs); }
 .assistant-main .assistant-thread { flex: 1; }
 
-/* The floating panel: a fixed height, so the reading area does not shrink to a strip between header and composer. */
+/* The floating panel (v1.57): sized to its content until a conversation starts, then a fixed reading height. */
 .assistant-launcher { position: fixed; z-index: 60; right: 28px; bottom: 26px; display: grid; justify-items: end; gap: 12px; }
 .assistant-launcher-button { display: inline-flex; min-height: 48px; align-items: center; gap: 9px; padding: 0 17px 0 7px; border: 1px solid #1e4b9c; border-radius: 999px; background: #234f9f; box-shadow: 0 12px 28px rgba(26, 61, 122, .28); color: #fff; cursor: pointer; font-size: var(--fs-sm); font-weight: 750; }
 .assistant-launcher-button > span { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 50%; background: #fff; color: #234f9f; font-size: var(--fs-xs); font-weight: 850; }
 .assistant-launcher-button:hover { background: #1d458d; }
-.assistant-panel { display: grid; width: min(460px, calc(100vw - 32px)); height: min(760px, calc(100dvh - 104px)); grid-template-rows: auto minmax(0, 1fr); overflow: hidden; border: 1px solid #cbd9ec; border-radius: 16px; background: var(--surface); box-shadow: 0 22px 56px rgba(16, 39, 74, .24); }
-.assistant-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 10px 18px; border-bottom: 1px solid #e3eaf3; background: #f7faff; }
-.assistant-panel-head h2 { margin: 0; color: var(--text); font-size: var(--fs-base); }
-.assistant-panel-head > div { display: flex; align-items: center; gap: 6px; }
-.assistant-panel-action { min-height: var(--control-h-sm); padding: 0 10px; border: 1px solid #d9e3ef; border-radius: var(--radius-control); background: var(--surface); color: #315886; cursor: pointer; font-size: var(--fs-xs); font-weight: 700; }
-.assistant-panel-action:not(:disabled):hover { border-color: #aac2e6; background: #f1f6ff; }
-.assistant-panel-action:disabled { cursor: not-allowed; color: #a7b1be; }
-.assistant-panel-close { display: grid; width: var(--control-h-sm); height: var(--control-h-sm); place-items: center; padding: 0; border: 1px solid #d9e3ef; border-radius: var(--radius-control); background: var(--surface); color: #536b88; cursor: pointer; font-size: var(--fs-lg); line-height: 1; }
+.assistant-launcher-button.round { width: 48px; height: 48px; justify-content: center; padding: 0; }
+.assistant-launcher-button svg, .assistant-icon svg, .assistant-send svg, .assistant-topic-questions svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.assistant-backdrop { display: none; }
+.assistant-panel { display: grid; width: min(420px, calc(100vw - 32px)); max-height: min(640px, calc(100dvh - 120px)); grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); overflow: hidden; border: 1px solid #cbd9ec; border-radius: 16px; background: var(--surface); box-shadow: 0 24px 60px rgba(15, 32, 56, .22); }
+.assistant-panel.has-thread { height: min(700px, calc(100dvh - 120px)); max-height: none; }
+.assistant-panel-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid #e8eef6; background: var(--surface); }
+.assistant-panel-mark { display: grid; width: 28px; height: 28px; flex: none; place-items: center; border-radius: 50%; background: #234f9f; color: #fff; font-size: var(--fs-xs); font-weight: 800; }
+.assistant-panel-title { flex: 1; min-width: 0; }
+.assistant-panel-title h2 { margin: 0; color: var(--text); font-size: var(--fs-base); }
+.assistant-panel-title p { margin: 0; overflow: hidden; color: var(--text-secondary); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
+.assistant-icon { display: grid; width: 32px; height: 32px; flex: none; place-items: center; padding: 0; border: 0; border-radius: 8px; background: none; color: #4d6078; cursor: pointer; }
+.assistant-icon:not(:disabled):hover { transform: none; background: #eef3fa; color: var(--text); }
+.assistant-icon:disabled { opacity: .4; cursor: default; }
+.assistant-icon:focus-visible, .assistant-send:focus-visible, .assistant-topics button:focus-visible, .assistant-topic-questions button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.assistant-icon-close { display: none; }
+.assistant-thread.compact .assistant-messages { padding: 16px; }
+.assistant-welcome.compact { display: grid; gap: 12px; }
+.assistant-welcome.compact strong { display: block; color: var(--text); font-size: var(--fs-md); }
+.assistant-welcome.compact p { margin: 2px 0 0; color: #4d6078; font-size: var(--fs-sm); }
+.assistant-topics { display: flex; flex-wrap: wrap; gap: 6px; }
+.assistant-topics button { min-height: 30px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: #4d6078; cursor: pointer; font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
+.assistant-topics button:not(:disabled):hover { transform: none; border-color: #aac2e6; }
+.assistant-topics button.active { border-color: var(--primary); background: var(--primary-soft); color: #1d4796; }
+.assistant-topic-questions { display: grid; gap: 2px; margin: 0 -4px; }
+.assistant-topic-questions button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 40px; padding: 9px 12px; border: 0; border-radius: 10px; background: none; color: var(--text); cursor: pointer; font-size: var(--fs-base); text-align: left; }
+.assistant-topic-questions button:not(:disabled):hover { transform: none; background: #f3f6fb; }
+.assistant-topic-questions button.active { background: var(--primary-soft); color: #1d4796; }
+.assistant-topic-questions svg { flex: none; color: #8ea2bc; }
+.assistant-thread.compact .assistant-composer { margin: 10px 12px 4px; padding: 6px 6px 6px 12px; border: 1px solid var(--line); border-radius: 12px; align-items: flex-end; }
+.assistant-thread.compact .assistant-composer:focus-within { border-color: var(--primary); }
+.assistant-thread.compact .assistant-composer textarea { border: 0; padding: 8px 0; min-height: 40px; box-shadow: none; outline: none; }
+.assistant-send { display: grid; width: 40px; height: 40px; flex: none; place-items: center; padding: 0; border: 0; border-radius: 10px; background: var(--primary); color: #fff; cursor: pointer; }
+.assistant-send:not(:disabled):hover { transform: none; background: var(--primary-hover); }
+.assistant-send:disabled { background: #e8eef6; color: #8ea2bc; cursor: default; }
+.assistant-send-wait { width: 14px; height: 14px; border: 2px solid rgba(255, 255, 255, .5); border-top-color: #fff; border-radius: 50%; animation: assistant-spin .8s linear infinite; }
+@keyframes assistant-spin { to { transform: rotate(360deg); } }
+.assistant-composer-hint { margin: 0 12px 10px; color: var(--text-secondary); font-size: var(--fs-xs); }
+.assistant-related { display: grid; gap: 6px; }
+.assistant-related > span { color: var(--text-secondary); font-size: var(--fs-xs); }
+.assistant-answer-links { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+/* A wide table in an answer scrolls inside the narrow window instead of widening it. */
+.assistant-thread.compact .markdown table { display: block; max-width: 100%; overflow-x: auto; }
+@media (prefers-reduced-motion: reduce) { .assistant-send-wait { animation: none; } }
 
 @media (max-width: 820px) {
   /* Phones: the page scrolls; the history list sits above, the conversation keeps most of the screen. */
@@ -100,9 +135,23 @@
   .assistant-main-head { padding: 12px 16px; }
   .assistant-message.user { max-width: 88%; }
   .assistant-launcher { right: 16px; bottom: 16px; }
-  .assistant-panel { height: calc(100dvh - 88px); }
   .assistant-launcher-button strong { display: none; }
   .assistant-launcher-button { width: 50px; justify-content: center; padding: 0; }
+  /* Phones: a bottom sheet over a dimmed page; the round button is not needed while it is open. */
+  .assistant-launcher.open .assistant-launcher-button { display: none; }
+  .assistant-backdrop { position: fixed; inset: 0; display: block; background: rgba(15, 32, 56, .35); }
+  .assistant-panel, .assistant-panel.has-thread { position: fixed; right: 0; bottom: 0; left: 0; width: 100%; height: auto; max-height: calc(100dvh - 72px); border-width: 1px 0 0; border-radius: 18px 18px 0 0; }
+  .assistant-panel.has-thread { height: calc(100dvh - 72px); }
+  .assistant-icon { width: 44px; height: 44px; }
+  .assistant-icon-min { display: none; }
+  .assistant-icon-close { display: block; }
+  .assistant-topics { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 0 16px 2px; }
+  .assistant-topics button { min-height: 34px; }
+  .assistant-topic-questions button { min-height: 48px; font-size: var(--fs-md); }
+  .assistant-thread.compact .assistant-composer textarea { font-size: var(--fs-md); }
+  .assistant-send { width: 44px; height: 44px; }
+  .assistant-composer-hint { display: none; }
+  .assistant-thread.compact .assistant-composer { margin-bottom: 16px; }
 }
 
 /* v1.55: an answer is 结论 (boxed), the body, the model's own 依据 folded, then the projects it names and its sources.

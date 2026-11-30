@@ -65,3 +65,26 @@ describe("PM Assistant answers", () => {
     expect(STARTER_GROUPS.flatMap(group => group.questions).join("")).not.toContain("待回款");
   });
 });
+
+describe("floating window (v1.57)", () => {
+  it("opens on the page's topic, and on 项目 where a page has none", async () => {
+    const { topicForPage } = await import("./answer");
+    expect(topicForPage("resource")).toEqual({ topic: "resource", onPage: true });
+    expect(topicForPage("crm")).toEqual({ topic: "receipt", onPage: true });
+    expect(topicForPage("settings")).toEqual({ topic: "project", onPage: false });
+    expect(topicForPage(null)).toEqual({ topic: "project", onPage: false });
+  });
+
+  it("offers the rest of a starter question's topic, and nothing for a free question", async () => {
+    const { sameTopicQuestions } = await import("./answer");
+    expect(sameTopicQuestions("哪些人持续过载？")).toEqual(["本月还有谁可以调剂？", "哪些人同时做的项目太多？"]);
+    expect(sameTopicQuestions("SEY101 的回款进度怎么样？")).toEqual([]);
+  });
+
+  it("links an answer to the page that shows the function it used", async () => {
+    const { sourcePage } = await import("./answer");
+    expect(sourcePage(["对象 项目", "函数 资源健康（resourceHealth）"])).toEqual({ view: "resource", label: "资源运营监控" });
+    expect(sourcePage(["函数 项目概览（projectOverview）"])).toBeNull();
+    expect(sourcePage([])).toBeNull();
+  });
+});
