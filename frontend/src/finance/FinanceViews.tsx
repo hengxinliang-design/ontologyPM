@@ -1,6 +1,5 @@
 import { ChangeEvent, useEffect, useState } from "react";
-import { fetchFinanceImports, importFinanceReceivables, ontologyAction, type FinanceImportResult } from "../api";
-import { fetchObjects } from "../ontology/api";
+import { fetchFinanceImports, importFinanceReceivables, type FinanceImportResult } from "../api";
 import { FINANCE_AGING_LABELS, type FinanceAgingBucket, type FinanceReceivableLine } from "../types";
 import "./finance.css";
 
@@ -127,30 +126,3 @@ export function DepartmentFinance({ summary }: { summary?: DepartmentFinanceSumm
   </section>;
 }
 
-/** D80: confirm which CRM owner each of finance's 责任人 is; the suggestion is the CRM owner seen most on their projects. */
-export function FinanceOwnerSettings() {
-  const [rows, setRows] = useState<Array<{ ownerName: string; crmOwner: string | null; suggestedCrmOwner: string | null; lineCount: number }>>([]);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [message, setMessage] = useState<string | null>(null);
-  const load = () => fetchObjects("FinanceOwner", { page: 1, pageSize: 200 })
-    .then(page => setRows(page.data.map(item => item.properties as never))).catch(() => setRows([]));
-  useEffect(() => { void load(); }, []);
-  async function save(name: string, value: string) {
-    setMessage(null);
-    try { await ontologyAction("setFinanceOwnerMapping", { owner: name, crmOwner: value }); setMessage(`已保存：${name} → ${value || "（清除）"}`); await load(); }
-    catch (err) { setMessage(err instanceof Error ? err.message : "保存失败"); }
-  }
-  if (!rows.length) return null;
-  return <section className="settings-section finance-owner-settings">
-    <div className="settings-section-head"><div><h3>财务责任人对照</h3><p>财务应收表的责任人是中文名，CRM 所有者是拼音。建议来自同一批项目的 CRM 所有者，确认后用于按销售汇总逾期应收。</p></div></div>
-    <table><thead><tr><th>财务责任人</th><th>发票</th><th>CRM 所有者</th><th><span className="visually-hidden">操作</span></th></tr></thead>
-      <tbody>{rows.map(row => {
-        const value = drafts[row.ownerName] ?? row.crmOwner ?? row.suggestedCrmOwner ?? "";
-        return <tr key={row.ownerName}><td>{row.ownerName}</td><td>{row.lineCount}</td>
-          <td><input aria-label={`${row.ownerName} 的 CRM 所有者`} value={value} placeholder="例如 Cheng Longyu" onChange={event => setDrafts({ ...drafts, [row.ownerName]: event.target.value })} />
-            {!row.crmOwner && row.suggestedCrmOwner && <small>建议：{row.suggestedCrmOwner}（未确认）</small>}</td>
-          <td><button type="button" className="row-action" onClick={() => void save(row.ownerName, value.trim())}>{row.crmOwner ? "更新" : "确认"}</button></td></tr>;
-      })}</tbody></table>
-    {message && <p className="finance-history">{message}</p>}
-  </section>;
-}

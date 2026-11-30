@@ -49,9 +49,5 @@
 .finance-owner-table td { padding: 8px 10px; border-bottom: 1px solid var(--line-subtle); }
 .finance-owner-table small { display: block; color: var(--text-tertiary); font-size: var(--fs-xs); }
 .finance-unmatched { margin: 0; color: var(--text-secondary); font-size: var(--fs-xs); }
-.finance-owner-settings table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
-.finance-owner-settings th, .finance-owner-settings td { padding: 8px 10px; border-bottom: 1px solid var(--line-subtle); text-align: left; }
-.finance-owner-settings input { height: var(--control-h-sm); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-control); }
-.finance-owner-settings small { display: block; margin-top: 2px; color: var(--text-tertiary); font-size: var(--fs-xs); }
 .finance-tag { display: block; color: var(--warning); font-size: var(--fs-xs); font-weight: 600; }
 @media (max-width: 700px) { .finance-section .finance-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

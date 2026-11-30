@@ -18,7 +18,7 @@ import { AssistantPage } from "./assistant/AssistantPage";
 import { Home } from "./home/Home";
 import { OntologyExplorer } from "./ontology/OntologyExplorer";
 import { milestonePayload, showsLegacyPaymentNote } from "./milestoneForm";
-import { ROLE_OPTIONS, defaultMenus, menuAllowed, projectManagerHint, roleOption } from "./roles";
+import { projectManagerHint } from "./roles";
 import { InvestmentAnalysisPage } from "./investment/InvestmentAnalysis";
 import { DepartmentOperationsPage } from "./department/DepartmentOperations";
 import { ResourceOperations } from "./resource/ResourceOperations";
@@ -50,9 +50,7 @@ import {
   importTimeEntriesXlsx,
   importCrmFile,
   clearSession,
-  createUser,
   fetchCurrentUser,
-  fetchUsers,
   fetchProjectManagerNames,
   getStoredUser,
   login,
@@ -61,15 +59,14 @@ import {
   updatePaymentNode,
   updatePaymentTerm,
   updateProjectSettings,
-  updateWorktimeBaseline,
-  updateUser,
   ontologyAction,
   setShortfallDueDate
 } from "./api";
 import { ReceiptForm, ShortfallDateForm } from "./paymentReceipt";
 import { DetailTabs, EffortCard, EffortTab, MoneyCard, type DetailTab } from "./projectDetail/DetailViews";
 import { attentionItems, planRows, planTotals, type NodeGroup, type PlanRow } from "./projectDetail/detailModel";
-import { FinanceOwnerSettings, FinanceReceivableSection, FinanceUploadCard, agingLabel } from "./finance/FinanceViews";
+import { FinanceReceivableSection, FinanceUploadCard, agingLabel } from "./finance/FinanceViews";
+import { SettingsPage } from "./settings/SettingsPage";
 import type {
   QuickFilter,
   ProjectSort,
@@ -80,7 +77,6 @@ import type {
   CrmImportLogsResponse,
   EmployeeWorktimeResponse,
   EmployeeWorktimeRow,
-  ManagedUser,
   MenuPermission,
   PaymentSummary,
   ProjectDetail,
@@ -89,7 +85,6 @@ import type {
   ProjectSummary,
   ResourceOperationsResponse,
   SyncStatus,
-  UserRole,
   TimeEntry,
   TodoEvent,
   WorktimeBaseline
@@ -459,7 +454,7 @@ export function App() {
         ) : view === "sync" ? (
           <SyncStatusPanel sync={sync} logs={crmImportLogs} logPage={crmImportLogPage} setLogPage={setCrmImportLogPage} refresh={load} reportError={setError} />
         ) : view === "settings" ? (
-          <SystemSettings baseline={worktimeBaseline} onBaselineSaved={setWorktimeBaseline} />
+          <SettingsPage baseline={worktimeBaseline} onBaselineSaved={setWorktimeBaseline} />
         ) : view === "ontology" ? (
           <OntologyExplorer />
         ) : view === "assistant" ? (
@@ -497,18 +492,6 @@ const VIEW_GROUP: Record<View, string> = {
   employeeWorktime: "数据维护", sync: "数据维护", ontology: "语义层", settings: "系统",
 };
 
-const MENU_OPTIONS: Array<{ value: MenuPermission; label: string; group: string }> = [
-  { value: "projects", label: "项目管理（查看与维护）", group: "查询与运营监控" },
-  { value: "health", label: "项目管理（只读查看）", group: "查询与运营监控" },
-  { value: "resource", label: "资源运营监控（含资源健康）", group: "查询与运营监控" },
-  { value: "investment", label: "投入成本分析", group: "查询与运营监控" },
-  { value: "department", label: "部门经营（含金额）", group: "查询与运营监控" },
-  { value: "crm", label: "CRM 数据查询", group: "查询与运营监控" },
-  { value: "employeeWorktime", label: "员工工时数据", group: "数据维护" },
-  { value: "sync", label: "项目/商机数据维护", group: "数据维护" },
-  { value: "ontology", label: "本体浏览器", group: "语义层" },
-  { value: "settings", label: "系统设置", group: "系统" }
-];
 
 function LoginScreen({ onLogin }: { onLogin: (user: AuthenticatedUser) => void }) {
   const [username, setUsername] = useState("");
@@ -539,173 +522,6 @@ function LoginScreen({ onLogin }: { onLogin: (user: AuthenticatedUser) => void }
       <button type="submit" className="button primary login-submit" disabled={submitting}>{submitting ? "登录中…" : "登录"}</button>
     </form>
   </main>;
-}
-
-function SystemSettings(props: {
-  baseline: WorktimeBaseline | null;
-  onBaselineSaved: (baseline: WorktimeBaseline) => void;
-}) {
-  return <>
-    <section className="settings-page settings-operation-page">
-      <header className="settings-page-head"><div><h2>运营评估与产能基线</h2><p>集中维护工时核算口径、资源调剂判断和员工利用率评价标准；修改后立即用于资源运营监控和员工工时统计。</p></div></header>
-      <WorktimeReviewSettings baseline={props.baseline} onSaved={props.onBaselineSaved} />
-    </section>
-    <FinanceOwnerSettings />
-    <UserSettings />
-  </>;
-}
-
-function WorktimeReviewSettings(props: {
-  baseline: WorktimeBaseline | null;
-  onSaved: (baseline: WorktimeBaseline) => void;
-}) {
-  const [draft, setDraft] = useState<Partial<WorktimeBaseline>>({});
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (props.baseline) setDraft(props.baseline);
-  }, [props.baseline]);
-
-  function setValue(field: keyof WorktimeBaseline, value: string) {
-    setDraft(current => ({ ...current, [field]: value }));
-  }
-
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    setSaving(true); setMessage(null);
-    try {
-      const updated = await updateWorktimeBaseline(draft);
-      setDraft(updated);
-      props.onSaved(updated);
-      setMessage("运营评估与产能基线已保存，并已应用到后续统计。");
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : "保存失败");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const attention = draft.attention_utilization_percent ?? "—";
-  const minimum = draft.minimum_utilization_percent ?? "—";
-  const excellent = draft.excellent_utilization_percent ?? "—";
-  const overload = draft.overload_utilization_percent ?? "—";
-  return <section className="panel review-settings-panel">
-    <div className="settings-section-head"><div><h3>工时与资源复核规则 <span className="manual-tag">人工维护</span></h3><p>当期产能会按中国法定工作日、节假日及调休补班自动计算；以下阈值均为占当期个人可用工时的比例。</p></div></div>
-    {message && <div className="settings-message review-settings-message">{message}</div>}
-    <div className="review-definition-grid">
-      <article><span>产能基线</span><strong>实际工作日 × 标准工时/天</strong><p>法定节假日自动扣除，调休补班自动计入；年度参考数只供管理对照。</p></article>
-      <article><span>员工工时利用率</span><strong>填报工时 ÷ 当期产能</strong><p>用于识别工时不足、需要关注、基本达标与工时充足的人员。</p></article>
-      <article><span>资源调剂复核</span><strong>项目投入 + 内部可调剂工时</strong><p>依据以下阈值给出可调剂、均衡、高负荷或超负荷建议。</p></article>
-    </div>
-    <form className="review-settings-form" onSubmit={save}>
-      <div className="review-settings-form-head"><div><h4>运行参数</h4><p>利用率阈值必须满足：调剂优先 &lt; 适度支持 &lt; 高负荷起点 &lt; 超负荷起点；预算阈值必须满足：关注线 &lt; 高风险线 &lt; 100%。</p></div></div>
-      <div className="review-settings-inputs">
-        <label>标准工时/天<input type="number" min="0.1" step="0.1" value={draft.standard_hours_per_day ?? ""} onChange={event => setValue("standard_hours_per_day", event.target.value)} disabled={saving} required /></label>
-        <label>调剂优先阈值(%)<input type="number" min="0.1" max="299.9" step="0.1" value={draft.attention_utilization_percent ?? ""} onChange={event => setValue("attention_utilization_percent", event.target.value)} disabled={saving} required /></label>
-        <label>适度支持阈值(%)<input type="number" min="0.1" max="299.9" step="0.1" value={draft.minimum_utilization_percent ?? ""} onChange={event => setValue("minimum_utilization_percent", event.target.value)} disabled={saving} required /></label>
-        <label>高负荷起点(%)<input type="number" min="0.1" max="299.9" step="0.1" value={draft.excellent_utilization_percent ?? ""} onChange={event => setValue("excellent_utilization_percent", event.target.value)} disabled={saving} required /></label>
-        <label>超负荷起点(%)<input type="number" min="0.1" max="300" step="0.1" value={draft.overload_utilization_percent ?? ""} onChange={event => setValue("overload_utilization_percent", event.target.value)} disabled={saving} required /></label>
-        <label>预算关注线(%)<input type="number" min="0.1" max="99.9" step="0.1" value={draft.budget_attention_percent ?? ""} onChange={event => setValue("budget_attention_percent", event.target.value)} disabled={saving} required /></label>
-        <label>预算高风险线(%)<input type="number" min="0.1" max="99.9" step="0.1" value={draft.budget_high_risk_percent ?? ""} onChange={event => setValue("budget_high_risk_percent", event.target.value)} disabled={saving} required /></label>
-        <label className="review-notes">配置说明<input value={draft.notes ?? ""} onChange={event => setValue("notes", event.target.value)} disabled={saving} placeholder="例如：2026 年度资源复核口径" /></label>
-      </div>
-      <div className="review-rule-legend" aria-label="当前资源调剂判定规则">
-        <span>≤ {attention}%：可优先调剂</span><span>{attention}%–{minimum}%：可适度支持</span><span>{minimum}%–{excellent}%：安排基本均衡</span><span>{excellent}%–{overload}%：负荷较高</span><span>&gt; {overload}%：本月负荷过高（单月；连续多月为资源健康的「持续过载」）</span>
-      </div>
-      <div className="review-rule-legend" aria-label="当前项目预算判定规则">
-        <span>预算使用率 &lt; {draft.budget_attention_percent ?? "—"}%：正常</span><span>≥ {draft.budget_attention_percent ?? "—"}%：需关注（项目风险同为关注）</span><span>≥ {draft.budget_high_risk_percent ?? "—"}%：高风险</span><span>&gt; 100%：已超预算</span><span>按工作量结算的项目不参与预算规则</span>
-      </div>
-      <details className="review-reference-fields"><summary>年度参考数据（不参与当期产能计算）</summary><div>
-        <label>年度参考工作日<input type="number" min="0.1" step="0.1" value={draft.standard_work_days_per_year ?? ""} onChange={event => setValue("standard_work_days_per_year", event.target.value)} disabled={saving} /></label>
-        <label>年度参考工时(h)<input type="number" min="0.1" step="0.1" value={draft.annual_baseline_hours ?? ""} onChange={event => setValue("annual_baseline_hours", event.target.value)} disabled={saving} /></label>
-        <label>有效参考工时(h)<input type="number" min="0.1" step="0.1" value={draft.effective_baseline_hours ?? ""} onChange={event => setValue("effective_baseline_hours", event.target.value)} disabled={saving} /></label>
-        <label>月均参考工时(h)<input type="number" min="0.1" step="0.1" value={draft.monthly_baseline_hours ?? ""} onChange={event => setValue("monthly_baseline_hours", event.target.value)} disabled={saving} /></label>
-        <label>季度参考工时(h)<input type="number" min="0.1" step="0.1" value={draft.quarterly_baseline_hours ?? ""} onChange={event => setValue("quarterly_baseline_hours", event.target.value)} disabled={saving} /></label>
-      </div></details>
-      <div className="review-settings-actions"><small>当前配置：{props.baseline ? `更新于 ${new Date(props.baseline.updated_at).toLocaleString("zh-CN", { hour12: false })}` : "正在加载…"}</small><button className="button primary" type="submit" disabled={saving || !props.baseline}>{saving ? "保存中…" : "保存运营评估配置"}</button></div>
-    </form>
-  </section>;
-}
-
-function UserSettings() {
-  const [users, setUsers] = useState<ManagedUser[]>([]);
-  const [selected, setSelected] = useState<ManagedUser | null>(null);
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [role, setRole] = useState<UserRole>("project_manager");
-  const [personName, setPersonName] = useState("");
-  const [isActive, setIsActive] = useState(true);
-  const [permissions, setPermissions] = useState<MenuPermission[]>(defaultMenus("project_manager"));
-  const isAdmin = role === "admin";
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    try { setUsers(await fetchUsers()); }
-    catch (err) { setMessage(err instanceof Error ? err.message : "用户列表加载失败"); }
-    finally { setLoading(false); }
-  }, []);
-  useEffect(() => { void refresh(); }, [refresh]);
-
-  function beginCreate() {
-    setSelected(null); setUsername(""); setPassword(""); setRole("project_manager"); setPersonName(""); setIsActive(true); setPermissions(defaultMenus("project_manager")); setMessage(null);
-  }
-  function beginEdit(user: ManagedUser) {
-    setSelected(user); setUsername(user.username); setPassword(""); setRole(user.role ?? (user.is_admin ? "admin" : "pmo")); setPersonName(user.person_name ?? ""); setIsActive(user.is_active); setPermissions(user.permissions); setMessage(null);
-  }
-  // A role brings its default menus; menus can still be adjusted afterwards (D9).
-  function chooseRole(next: UserRole) {
-    setRole(next); setPermissions(defaultMenus(next));
-  }
-  function togglePermission(permission: MenuPermission) {
-    setPermissions(current => current.includes(permission) ? current.filter(item => item !== permission) : [...current, permission]);
-  }
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setSaving(true); setMessage(null);
-    try {
-      if (selected) {
-        await updateUser(selected.username, { password: password || undefined, role, person_name: personName.trim() || null, is_active: isActive, permissions });
-        setMessage("用户权限已保存");
-      } else {
-        await createUser({ username, password, role, person_name: personName.trim() || null, permissions });
-        setMessage("用户已添加");
-      }
-      await refresh();
-      beginCreate();
-    } catch (err) { setMessage(err instanceof Error ? err.message : "保存失败"); }
-    finally { setSaving(false); }
-  }
-
-  return <section className="settings-page">
-    <header className="settings-page-head"><div><h2>账户与菜单权限</h2><p>管理可访问本系统的账户和页面范围；密码仅以安全摘要保存。</p></div><button className="button secondary" type="button" onClick={beginCreate}>+ 添加用户</button></header>
-    <div className="settings-grid">
-      <section className="panel user-list-panel"><div className="settings-section-head"><div><h3>系统用户</h3><p>{loading ? "正在加载…" : `共 ${users.length} 个账户`}</p></div></div>
-        <div className="user-list">{users.map(user => <article className={`user-row ${selected?.username === user.username ? "selected" : ""}`} key={user.username}>
-          <div><strong>{user.username}{user.person_name ? `（${user.person_name}）` : ""}</strong><small>{user.role_label ?? (user.is_admin ? "管理员" : "未设角色")} · {user.is_admin ? "全部菜单" : `${user.permissions.length} 项菜单权限`}{user.data_scope === "own" ? " · 仅本人项目" : ""} · {user.is_active ? "已启用" : "已停用"}</small></div>
-          <button type="button" className="button secondary" onClick={() => beginEdit(user)}>编辑</button>
-        </article>)}{!loading && !users.length && <p className="detail-empty">暂无用户</p>}</div>
-      </section>
-      <form className="panel user-form" onSubmit={submit}>
-        <div className="settings-section-head"><div><h3>{selected ? `编辑用户：${selected.username}` : "添加用户"}</h3><p>{selected ? "留空密码表示不修改原密码。" : "新增用户后按选择的菜单权限访问系统。"}</p></div>{selected && <button type="button" className="text-button" onClick={beginCreate}>取消编辑</button>}</div>
-        {message && <div className="settings-message">{message}</div>}
-        <div className="user-form-fields"><label>登录账号<input value={username} onChange={event => setUsername(event.target.value)} disabled={Boolean(selected) || saving} required /></label>
-        <label>{selected ? "新密码（可选）" : "登录密码"}<input type="password" value={password} onChange={event => setPassword(event.target.value)} disabled={saving} minLength={selected ? undefined : 8} required={!selected} /></label></div>
-        <div className="user-form-fields">
-          <label>角色<select value={role} onChange={event => chooseRole(event.target.value as UserRole)} disabled={saving || selected?.username === "admin"}>
-            {ROLE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-          </select><small>{roleOption(role)?.hint}</small></label>
-          <label>姓名{role === "project_manager" ? "（必填）" : "（可选）"}<input value={personName} onChange={event => setPersonName(event.target.value)} disabled={saving} required={role === "project_manager"} placeholder="与项目的「项目经理」字段一致" /></label>
-        </div>
-        {selected && <label className="check-row"><input type="checkbox" checked={isActive} onChange={event => setIsActive(event.target.checked)} disabled={saving || selected.username === "admin"} />启用此账户</label>}
-        {!isAdmin && <fieldset><legend>可访问菜单</legend><div className="permission-grid">{MENU_OPTIONS.filter(item => item.value !== "settings").map(item => <label key={item.value}><input type="checkbox" checked={permissions.includes(item.value)} onChange={() => togglePermission(item.value)} disabled={saving || !menuAllowed(role, item.value)} />{item.label}<small>{menuAllowed(role, item.value) ? item.group : "项目经理不可用"}</small></label>)}</div></fieldset>}
-        <button className="button primary settings-save" type="submit" disabled={saving}>{saving ? "保存中…" : selected ? "保存用户设置" : "添加用户"}</button>
-      </form>
-    </div>
-  </section>;
 }
 
 function RiskBadge({ project }: { project: Pick<ProjectSummary, "project_number" | "risk_level" | "anomaly_count" | "anomaly_alerts" | "risk_reasons"> }) {

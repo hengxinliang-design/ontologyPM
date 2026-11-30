@@ -627,6 +627,23 @@ export interface WorktimeBaseline {
   overload_utilization_percent: string;
   budget_attention_percent: string;
   budget_high_risk_percent: string;
+  // Other operating parameters (OperatingPolicy); the settings page edits them since v1.56.
+  default_tax_rate_percent?: string;
+  default_target_margin_percent?: string;
+  cost_ahead_warning_points?: string;
+  overtime_share_attention_percent?: string;
+  overload_consecutive_months?: string;
+  max_concurrent_projects?: string;
+  backlog_coverage_percent?: string;
+  plan_lag_tolerance_points?: string;
+  control_cost_exceeded_projects?: string;
+  forecast_min_history_months?: string;
+  forecast_min_person_months?: string;
+  forecast_mae_improvement_percent?: string;
+  forecast_min_auc?: string;
+  forecast_max_calibration_error?: string;
+  ai_proposal_pending_days?: string;
+  ai_finding_valid_days?: string;
   notes: string | null;
   updated_at: string;
 }
