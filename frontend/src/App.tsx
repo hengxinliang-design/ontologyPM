@@ -1177,6 +1177,7 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
       </div>}
       {alert.code === "TIME_CONFIRMATION_GAP" && <button type="button" className="link-button detail-more" onClick={() => setTab("effort")}>查看哪些月份、哪些人</button>}
       {alert.code === "FINANCE_RECEIVABLE_OVERDUE" && <button type="button" className="link-button detail-more" onClick={() => setTab("plan")}>查看回款节点与财务发票</button>}
+      {alert.code === "FINANCE_INVOICE_DROPPED" && <button type="button" className="link-button detail-more" onClick={() => { setTab("plan"); window.setTimeout(() => document.getElementById("finance-dropped")?.scrollIntoView({ block: "center", behavior: "smooth" }), 60); }}>去核对</button>}
       {aiFor(alert)}
     </div>
   </article>;
@@ -1377,7 +1378,9 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
           <p className="detail-note">{plan.unlinkedTerms.length ? `${plan.unlinkedTerms.length} 条回款约定还没有关联里程碑，关联后才会跟踪回款。` : "所有回款约定都已关联里程碑。"}</p>
         </section>}
       </MaintenanceArea>
-      <FinanceReceivableSection project={project} />
+      <FinanceReceivableSection project={project} saving={saving}
+        onReview={(invoice, outcome, note) => aiAct(() => ontologyAction("reviewFinanceDroppedInvoice", { invoice, outcome: outcome ?? undefined, note: note.trim() || undefined }),
+          outcome ? "已标记为已核对" : "已撤销核对")} />
     </>}
 
     {tab === "effort" && <EffortTab project={project} hoursToDays={hoursToDays} entryDays={timeEntryPersonDays} excludedLabel={status => NOT_EFFORT_STATUS[status]} />}

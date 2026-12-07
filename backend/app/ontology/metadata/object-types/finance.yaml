@@ -36,6 +36,9 @@ definition:
     - {apiName: notes, displayName: 财务备注, type: string, sourceKind: system, source: 财务表「备注」，例如未付原因}
     - {apiName: sharedInvoice, displayName: 多项目共用发票, type: boolean, sourceKind: derived, source: 财务项目代码写成「A/B」（D79）}
     - {apiName: countedInTotals, displayName: 计入部门合计, type: boolean, sourceKind: derived, source: 共用发票只在第一个代码上计入部门合计（D79）}
+    - {apiName: weekChange, displayName: 与上期相比, type: enum, valueType: FinanceWeekChange, sourceKind: derived, source: 与上一期周报中「项目代码 + 开票日期 + 开票合计」相同的发票比较：待收减少为已有发票回款、上期没有为新开票、换了工作表为转入或转回坏账；只有一期时为空（D82）}
+    - {apiName: previousOutstandingAmount, displayName: 上期待收, type: money, sourceKind: derived, source: 上一期周报中同一张发票的待收款项；新开票为空（D82）, marking: FINANCE, unit: yuan}
+    - {apiName: previousAgingBucket, displayName: 上期账龄, type: enum, valueType: FinanceAgingBucket, sourceKind: derived, source: 上一期周报中同一张发票的账龄（D82）}
 ---
 kind: ObjectType
 version: v1
@@ -60,3 +63,41 @@ definition:
     - {apiName: confirmed, displayName: 已确认, type: boolean, sourceKind: derived, source: 已维护 CRM 所有者}
     - {apiName: lineCount, displayName: 发票数, type: integer, sourceKind: derived, source: 最新一期中该责任人的发票行数, unit: count}
     - {apiName: outstandingAmount, displayName: 待收款项, type: money, sourceKind: derived, source: 最新一期中该责任人的发票待收款项合计, marking: FINANCE, unit: yuan}
+---
+kind: ObjectType
+version: v1
+definition:
+  apiName: FinanceDroppedInvoice
+  displayName: 不再列出的发票
+  pluralDisplayName: 不再列出的发票
+  description: 上一期财务周报中仍有待收、下一期周报里找不到的发票，周报中也没有对应回款（需求基线 D84）。可能是已回款、作废红冲或转到别的表，需要向财务确认；确认后标记已核对，之后的周报重新列出时自动不再需要核对（D85）。历次相邻两期都会比较，未核对的一直保留。代码写成「A/B」的发票在两个项目上各有一个对象，核对一次即可。
+  primaryKey: droppedInvoiceId
+  titleProperty: projectCode
+  datasource: financeDroppedInvoices
+  backingDatasets: [finance_receivables, finance_dropped_reviews]
+  readPermissions: [projects, department]
+  projectScope: projectNumber
+  icon: receipt
+  displayOrder: 22
+  defaultOrder: status
+  listProperties: [projectNumber, invoiceDate, outstandingAmount, missingFromReportDate, status]
+  properties:
+    - {apiName: droppedInvoiceId, displayName: 编号, type: string, sourceKind: system, source: 核对编号 + 项目代码}
+    - {apiName: droppedKey, displayName: 核对编号, type: string, sourceKind: derived, source: 最后列出的报表日期、工作表、「项目代码 + 开票日期 + 开票合计」与同一报表中相同发票的序号（表里没有发票号）}
+    - {apiName: projectNumber, displayName: 项目编号, type: string, sourceKind: system, source: 财务表「项目代码」中的一个代码（「A/B」拆成两个）, searchable: true}
+    - {apiName: projectCode, displayName: 财务项目代码, type: string, sourceKind: system, source: 财务表「项目代码」原文, searchable: true}
+    - {apiName: customer, displayName: 客户名称, type: string, sourceKind: system, source: 财务表「客户名称」, searchable: true}
+    - {apiName: sheet, displayName: 所在工作表, type: enum, valueType: FinanceReceivableSheet, sourceKind: system, source: 最后列出时所在的工作表}
+    - {apiName: invoiceDate, displayName: 开票日期, type: date, sourceKind: system, source: 财务表「开票日期」}
+    - {apiName: invoicedAmount, displayName: 开票合计, type: money, sourceKind: system, source: 财务表「开票合计」, marking: FINANCE, unit: yuan}
+    - {apiName: outstandingAmount, displayName: 上期待收, type: money, sourceKind: system, source: 最后列出时的待收款项, marking: FINANCE, unit: yuan}
+    - {apiName: agingBucket, displayName: 上期账龄, type: enum, valueType: FinanceAgingBucket, sourceKind: derived, source: 最后列出时的账龄}
+    - {apiName: ownerName, displayName: 责任人, type: string, sourceKind: system, source: 财务表「责任人」, searchable: true}
+    - {apiName: notes, displayName: 财务备注, type: string, sourceKind: system, source: 最后列出时的财务表「备注」}
+    - {apiName: lastReportDate, displayName: 最后列出的报表日期, type: date, sourceKind: derived, source: 还列出这张发票的最后一期报表日期}
+    - {apiName: missingFromReportDate, displayName: 不再列出的报表日期, type: date, sourceKind: derived, source: 紧接着的下一期报表日期}
+    - {apiName: status, displayName: 核对状态, type: enum, valueType: FinanceDroppedStatus, sourceKind: derived, source: 有核对记录为已核对；之后的周报又列出同一张发票为已重新列出；否则待核对（D85）}
+    - {apiName: outcome, displayName: 财务说明的去向, type: enum, valueType: FinanceDroppedOutcome, sourceKind: manual, source: finance_dropped_reviews.outcome；核对人按财务的说明选择}
+    - {apiName: reviewNote, displayName: 核对说明, type: string, sourceKind: manual, source: finance_dropped_reviews.note；选择「其他」时必填}
+    - {apiName: reviewedBy, displayName: 核对人, type: string, sourceKind: system, source: 执行核对动作的用户}
+    - {apiName: reviewedAt, displayName: 核对时间, type: datetime, sourceKind: system, source: 执行核对动作的时间}

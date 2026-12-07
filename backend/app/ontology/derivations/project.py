@@ -115,6 +115,7 @@ def derive_project(
     commission_mark: str | None = None,
     finance_lines: list[dict[str, Any]] | None = None,
     finance_report_date: str | None = None,
+    finance_week: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """``maintenance_reasons`` are the labels of the unmet maintenance requirements declared in the
     metadata (derivation ``maintenanceStatus``); the facts only report them."""
@@ -450,10 +451,9 @@ def derive_project(
             }
         )
     # D75–D78: what finance's latest weekly report says about this project's invoices.
-    finance = project_finance(finance_lines or [], receivable_amount, payments, finance_report_date)
+    finance = project_finance(finance_lines or [], receivable_amount, payments, finance_report_date, project_number, finance_week)
     risk_reasons.extend(finance["risk_reasons"])
-    if finance["alert"]:
-        anomaly_alerts.append(finance["alert"])
+    anomaly_alerts.extend(finance["alerts"])
     risk_level = "critical" if critical else "warning" if risk_reasons else "healthy"
 
     project = {
@@ -541,6 +541,7 @@ def derive_project(
                 # D77: an unpaid node shows finance's invoice of the same amount (nothing is changed on the node).
                 "payment_nodes": [{**row, "finance_invoice": finance["node_matches"].get(row["payment_node_id"])} for row in payments],
                 "finance_receivables": finance_lines or [],
+                "finance_week_change": finance["week_change"],
                 "payment_terms": payment_terms,
                 "interventions": [
                     {**row, "overdue": any(row is late for late in overdue_interventions)} for row in interventions

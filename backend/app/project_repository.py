@@ -12,6 +12,7 @@ from . import maintenance_rules as rules
 from .maintenance_rules import CAPPED_TYPES
 from .china_holiday_calendar import ChinaHolidayCalendarService
 from .db import ACTIVE_ROW, Database, active_filter
+from .finance_receivables import week_context
 from .pagination import CursorError, decode_cursor, encode_cursor
 from .repository import SnapshotRepository
 
@@ -1223,15 +1224,16 @@ class ProjectRepository:
         with self.database.connect() as connection:
             commission_marks = {row["project_number"]: row["mark"] for row in connection.execute(
                 "SELECT project_number, mark FROM project_commission_marks")}
-            # D75: the lines of finance's latest weekly receivables report, by each project code on the line (D79).
-            latest = connection.execute("SELECT MAX(report_date) FROM finance_receivables").fetchone()[0]
+            # D75: the lines of finance's latest weekly receivables report, by each project code on the line (D79);
+            # D82–D85: that report against the one before, and invoices that left the report still owing.
+            week = week_context([dict(row) for row in connection.execute(
+                "SELECT * FROM finance_receivables ORDER BY report_date, sheet, seq")],
+                [dict(row) for row in connection.execute("SELECT * FROM finance_dropped_reviews")])
+            latest = week["report_date"]
             finance_lines: dict[str, list[dict[str, Any]]] = {}
-            if latest:
-                for row in connection.execute("SELECT * FROM finance_receivables WHERE report_date = ? ORDER BY sheet, seq", (latest,)):
-                    line = dict(row)
-                    line["project_numbers"] = json.loads(line.get("project_numbers") or "[]")
-                    for code in line["project_numbers"]:
-                        finance_lines.setdefault(code, []).append(line)
+            for line in week["current"]:
+                for code in line["project_numbers"]:
+                    finance_lines.setdefault(code, []).append(line)
         if self.require_crm_project_match:
             # The active CRM import is the project-master source of truth.
             # Unmatched worktime stays as raw source data until its CRM record
@@ -1257,6 +1259,7 @@ class ProjectRepository:
                 "commission_mark": commission_marks.get(project_number),
                 "finance_lines": finance_lines.get(project_number, []),
                 "finance_report_date": latest,
+                "finance_week": week,
             }
             for project_number in project_numbers
         ]

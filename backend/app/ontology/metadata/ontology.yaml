@@ -6,7 +6,7 @@ version: v1
 definition:
   apiName: tsg-pm
   displayName: TSG PM 项目运营本体
-  version: 10.0.0
+  version: 10.1.0
   description: 把 CRM、工时与人工维护数据统一为项目运营语义模型：对象、关系、动作、函数与安全策略。
 ---
 kind: Marking
@@ -103,6 +103,40 @@ definition:
     - {value: receivable, label: 应收账款明细表}
     - {value: bad_debt, label: 已计提坏账准备}
     - {value: received_not_invoiced, label: 已回款未开票}
+---
+kind: ValueType
+version: v1
+definition:
+  apiName: FinanceWeekChange
+  displayName: 财务应收与上期相比
+  values:
+    - {value: paid, label: 已有发票回款}
+    - {value: increased, label: 待收增加}
+    - {value: unchanged, label: 没有变化}
+    - {value: new, label: 新开票}
+    - {value: moved_to_bad_debt, label: 转入已计提坏账}
+    - {value: moved_from_bad_debt, label: 从已计提坏账转回}
+---
+kind: ValueType
+version: v1
+definition:
+  apiName: FinanceDroppedStatus
+  displayName: 不再列出发票的核对状态
+  values:
+    - {value: open, label: 待核对}
+    - {value: checked, label: 已核对}
+    - {value: reappeared, label: 已重新列出}
+---
+kind: ValueType
+version: v1
+definition:
+  apiName: FinanceDroppedOutcome
+  displayName: 财务说明的去向
+  values:
+    - {value: paid, label: 已回款}
+    - {value: reversed, label: 作废或红冲}
+    - {value: moved, label: 转到其他表}
+    - {value: other, label: 其他}
 ---
 kind: ValueType
 version: v1

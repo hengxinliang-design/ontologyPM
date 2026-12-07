@@ -7,6 +7,7 @@
 # 不一样，请检查不要有歧义」（D81），并选择「拆成两个属性并改名」。
 kind: OntologyBuild
 stage: release
+supersededBy: 2026-12-07-finance-week-changes.yaml
 topic: 财务应收周报上传与快照，项目、首页、部门经营展示应收账款与账龄，与 CRM 对照，回款节点旁显示同额发票，逾期 91 天以上或坏账为关注，责任人对照；统一金额术语（应收账款、未开票、合同未回款），删除一词两义的「待回款」
 ontologyVersion: 10.0.0
 date: 2026-11-28

@@ -722,3 +722,9 @@ frontend/src/ontology/
 | 后续 · 写入统一 | 现有项目驾驶舱的编辑表单改为调用 Action；PM Assistant 以本体 schema + 对象作为检索上下文（基于对象和关系回答问题） |
 | 后续 · 行级安全 | 行级安全（项目经理只能看自己负责的项目）；对象索引缓存（快照切换时重建）；本体定义版本化与变更评审 |
 | 后续 · 系统集成 | 接入工时系统真实 API 后，`Employee` 增加部门/技能属性；与 ERP、OA 等外部系统的对象映射 |
+
+### 11.49 财务应收周报 · 本期与上期对比（v10.1.0）
+
+需求基线 D82–D85。`app/finance_receivables.py` 新增 `report_history`（全部快照，按日期升序）、`compare_reports`（相邻两期逐张发票配对与分类，line_key 相同按表中顺序配对，先同表再跨表）、`dropped_invoices`（历次相邻两期中上期仍有待收、下一期不再列出的发票，按「最后列出日期|工作表|line_key|序号」与核对记录 `finance_dropped_reviews` 合并，之后重新列出为已重新列出）与 `week_context`。`ProjectRepository.project_sources` 读取全部快照，把 week_context 放进每个项目的来源；`derivations/finance.py` 的 `project_week_change` 给出项目的上期财务应收、比上期、变化的发票与不再列出的发票，`project_finance` 据此加待处理事项 FINANCE_INVOICE_DROPPED；`week_change` 给出部门变化桥、账龄两期与清单，放在 departmentOperatingReview 的 `finance_receivables.week_change`。新增对象类型 FinanceDroppedInvoice（按项目范围过滤，关系 Project.financeDroppedInvoices，允许悬空）、动作 reviewFinanceDroppedInvoice（提交条件 droppedReviewValid）、FinanceReceivable 的 weekChange / previousOutstandingAmount / previousAgingBucket、Project 的 financePreviousReceivableAmount / financeWeekChangeAmount / financeDroppedOpen，值类型 FinanceWeekChange、FinanceDroppedStatus、FinanceDroppedOutcome。Project 的 backingDatasets 加入 finance_dropped_reviews，核对后项目事实随即失效重算。均为新增，升次版本 10.1.0。
+
+规模：22 个对象类型、5 个对象类型组、33 种关系、31 个动作、23 个函数、29 个值类型、2 个安全标记。构建包见 [2026-12-07-finance-week-changes.yaml](./ontology-builds/2026-12-07-finance-week-changes.yaml)。

@@ -32,6 +32,8 @@ def test_every_object_type_opens_with_links_and_actions(tmp_path):
         import_entries(client, [entry("S1", "WDR101", "2026-10-12")])
         from test_finance_receivables import row, workbook, upload as upload_finance  # D75: one finance report
         assert upload_finance(client, workbook([row(1, "TPL149", "74950", "0", o30="74950")])).status_code == 200
+        # D84: a second report without that invoice, so one invoice is no longer listed.
+        assert upload_finance(client, workbook([row(1, "WDR101", "100", "0")], report="2026.12.04")).status_code == 200
         client.app.state.load_forecast.train("2026-10")  # one model version (D46): too little history, still listed
         # 8.6.0: an AI risk flag and an AI strategy note, each approved from a suggestion; one suggestion left pending.
         fact = [{"type": "fact", "objectType": "Project", "primaryKey": "WDR101", "property": "projectNumber", "op": "=", "value": "WDR101"}]

@@ -257,3 +257,119 @@ def latest_lines(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             item["project_numbers"] = json.loads(item.get("project_numbers") or "[]")
             result.append(item)
     return result
+
+
+# ------------------------------------------------------------------ D82–D85: one report against the one before
+# The report has no invoice number, so the same invoice in two reports is the same 「项目代码|开票日期|开票合计」
+# (line_key). Two invoices of one project with the same date and amount pair up in report order. An invoice that
+# moves between the receivable and bad-debt sheets keeps its key and pairs across sheets.
+OPEN_SHEETS = ("receivable", "bad_debt")
+
+
+def _dec(value: Any) -> Decimal:
+    try:
+        return Decimal(str(value)) if value not in (None, "") else Decimal("0")
+    except (InvalidOperation, ValueError):
+        return Decimal("0")
+
+
+def report_history(rows: list[dict[str, Any]]) -> list[tuple[str, list[dict[str, Any]]]]:
+    """Every stored report, oldest first, with its codes decoded."""
+    reports: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        item = dict(row)
+        if isinstance(item.get("project_numbers"), str):
+            item["project_numbers"] = json.loads(item["project_numbers"] or "[]")
+        reports.setdefault(item["report_date"], []).append(item)
+    return [(day, sorted(lines, key=lambda l: (l["sheet"], l["seq"]))) for day, lines in sorted(reports.items())]
+
+def _entry(change: str, before: dict[str, Any] | None, after: dict[str, Any] | None) -> dict[str, Any]:
+    line = after or before or {}
+    return {
+        "change": change, "line_id": (after or {}).get("line_id"), "previous_line_id": (before or {}).get("line_id"),
+        "line_key": line.get("line_key"), "sheet": (after or before or {}).get("sheet"),
+        "previous_sheet": (before or {}).get("sheet"), "customer": line.get("customer"), "project_code": line.get("project_code"),
+        "project_numbers": line.get("project_numbers") or [], "invoice_date": line.get("invoice_date"),
+        "invoiced_amount": line.get("invoiced_amount"),
+        "previous_outstanding_amount": (before or {}).get("outstanding_amount"),
+        "outstanding_amount": (after or {}).get("outstanding_amount"),
+        "previous_aging_bucket": (before or {}).get("aging_bucket"), "aging_bucket": (after or {}).get("aging_bucket"),
+        "week_received_amount": (after or {}).get("week_received_amount"),
+        "owner_name": line.get("owner_name"), "notes": line.get("notes"),
+    }
+
+def compare_reports(current: list[dict[str, Any]], previous: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """D82: every invoice of either report, classified — paid (待收 went down), increased, unchanged, new, moved between
+    sheets, or no longer listed (still owing / already settled last time)."""
+    cur = [l for l in current if l["sheet"] in OPEN_SHEETS]
+    prev = [l for l in previous if l["sheet"] in OPEN_SHEETS]
+    waiting: dict[str, list[dict[str, Any]]] = {}
+    for line in cur:
+        waiting.setdefault(line["line_key"], []).append(line)
+    entries: list[dict[str, Any]] = []
+    unpaired: list[dict[str, Any]] = []
+    for before in prev:  # same sheet first
+        pool = waiting.get(before["line_key"], [])
+        after = next((l for l in pool if l["sheet"] == before["sheet"]), None)
+        if after is None:
+            unpaired.append(before)
+            continue
+        pool.remove(after)
+        delta = _dec(before["outstanding_amount"]) - _dec(after["outstanding_amount"])
+        entries.append(_entry("paid" if delta > 0 else "increased" if delta < 0 else "unchanged", before, after))
+    for before in unpaired:  # then across sheets: provided for as bad debt, or back from it
+        pool = waiting.get(before["line_key"], [])
+        if pool:
+            after = pool.pop(0)
+            entries.append(_entry("moved_to_bad_debt" if after["sheet"] == "bad_debt" else "moved_from_bad_debt", before, after))
+        else:
+            entries.append(_entry("dropped_owing" if _dec(before["outstanding_amount"]) > 0 else "dropped_settled", before, None))
+    entries.extend(_entry("new", None, after) for pool in waiting.values() for after in pool)
+    return entries
+
+def dropped_invoices(history: list[tuple[str, list[dict[str, Any]]]], reviews: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """D84, D85: every invoice that left the report while still owing, across all consecutive reports. Each stays a
+    to-do until someone confirms with finance what happened (paid, reversed, moved) or it is listed again."""
+    result = []
+    for index in range(1, len(history)):
+        (before_date, before), (after_date, after) = history[index - 1], history[index]
+        seen: dict[tuple[str, str], int] = {}
+        occurrence = {}
+        for line in before:
+            if line["sheet"] in OPEN_SHEETS:
+                slot = (line["sheet"], line["line_key"])
+                occurrence[line["line_id"]] = seen.get(slot, 0)
+                seen[slot] = seen.get(slot, 0) + 1
+        for entry in compare_reports(after, before):
+            if entry["change"] != "dropped_owing":
+                continue
+            line = next(l for l in before if l["line_id"] == entry["previous_line_id"])
+            key = f"{before_date}|{line['sheet']}|{line['line_key']}|{occurrence[line['line_id']]}"
+            review = reviews.get(key)
+            reappeared = any(l["line_key"] == line["line_key"] for _, lines in history[index + 1:] for l in lines
+                             if l["sheet"] in OPEN_SHEETS)
+            result.append({
+                "dropped_id": key, "previous_line_id": line["line_id"], "line_key": line["line_key"],
+                "project_code": line.get("project_code"), "project_numbers": line.get("project_numbers") or [],
+                "customer": line.get("customer"), "sheet": line["sheet"], "invoice_date": line.get("invoice_date"),
+                "invoiced_amount": line.get("invoiced_amount"), "outstanding_amount": line.get("outstanding_amount"),
+                "aging_bucket": line.get("aging_bucket"), "owner_name": line.get("owner_name"), "notes": line.get("notes"),
+                "last_report_date": before_date, "missing_from_report_date": after_date,
+                "status": "checked" if review else "reappeared" if reappeared else "open",
+                "outcome": (review or {}).get("outcome"), "note": (review or {}).get("note"),
+                "reviewed_by": (review or {}).get("reviewed_by"), "reviewed_at": (review or {}).get("reviewed_at"),
+            })
+    return result
+
+
+def week_context(rows: list[dict[str, Any]], reviews: list[dict[str, Any]]) -> dict[str, Any]:
+    """The latest report against the one before (D82) and every invoice that left the report still owing (D84, D85)."""
+    history = report_history(rows)
+    current_date, current = history[-1] if history else (None, [])
+    previous_date, previous = history[-2] if len(history) > 1 else (None, [])
+    return {
+        "report_date": current_date, "previous_report_date": previous_date, "report_count": len(history),
+        "current": current, "previous": previous,
+        "entries": compare_reports(current, previous) if previous_date else [],
+        "dropped": dropped_invoices(history, {row["dropped_key"]: row for row in reviews}),
+    }

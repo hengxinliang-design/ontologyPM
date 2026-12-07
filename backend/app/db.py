@@ -220,6 +220,16 @@ CREATE TABLE IF NOT EXISTS finance_owner_map (
     updated_at TEXT NOT NULL
 );
 
+-- D85: what finance said about an invoice that left the weekly report while still owing. The key is
+-- 「last report date|sheet|line_key|occurrence」 (the report has no invoice number); one row per invoice.
+CREATE TABLE IF NOT EXISTS finance_dropped_reviews (
+    dropped_key TEXT PRIMARY KEY,
+    outcome TEXT NOT NULL CHECK (outcome IN ('paid', 'reversed', 'moved', 'other')),
+    note TEXT,
+    reviewed_by TEXT,
+    reviewed_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS time_entries (
     external_id TEXT PRIMARY KEY,
     project_number TEXT NOT NULL,
@@ -646,6 +656,7 @@ OBJECT_DATASETS = (
     "finance_receivables",
     "finance_receivable_imports",
     "finance_owner_map",
+    "finance_dropped_reviews",
     "project_settings",
     "time_entries",
     "milestones",

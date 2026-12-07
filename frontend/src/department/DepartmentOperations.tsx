@@ -1,4 +1,6 @@
 import { wanYuan } from "../finance/FinanceViews";
+import { FinanceWeekChange, WeekChangeChip, WeekPeriod } from "../finance/FinanceWeekChange";
+import { wan2 } from "../finance/weekModel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { fetchDepartmentReview, recordOperatingCost, saveAnnualPlan } from "./api";
@@ -295,18 +297,20 @@ function Receivables({ review, openView }: { review: DepartmentReview; openView?
     ["91 天以上", summary.overdue_91_plus_amount, "d"],
   ];
   const total = Number(summary.outstanding_amount ?? 0);
+  const week = summary.week_change ?? null;
   const owners = allOwners ? summary.by_owner : summary.by_owner.slice(0, 5);
   const followUp = review.payment_follow_up;
   return <section className="panel department-receivables" id="dept-receivables" aria-labelledby="dept-ar-title">
     <div className="panel-head"><div><h2 id="dept-ar-title">应收账款</h2><p>财务周报 · 截至 {summary.report_date} · 已开票、客户尚未支付</p></div>
-      <div className="ar-received"><span>本周回款 <b>{wanYuan(summary.week_received_amount)}</b></span><span>本月回款 <b>{wanYuan(summary.month_received_amount)}</b></span></div></div>
+      <div className="ar-received"><span>本周回款 <b>{week ? wan2(summary.week_received_amount) : wanYuan(summary.week_received_amount)}</b></span><span>本月回款 <b>{week ? wan2(summary.month_received_amount) : wanYuan(summary.month_received_amount)}</b></span><WeekPeriod week={week} /></div></div>
     <div className="ar-body">
-      <div className="ar-total"><strong>{wanYuan(summary.outstanding_amount)}</strong><span>{summary.invoices} 张发票待收</span>
-        {Number(summary.bad_debt_amount) > 0 && <span className="bad">另有已计提坏账 {wanYuan(summary.bad_debt_amount)}（不在上面合计里）</span>}</div>
+      <div className="ar-total"><strong>{week ? wan2(summary.outstanding_amount) : wanYuan(summary.outstanding_amount)}</strong><WeekChangeChip week={week} /><span>{summary.invoices} 张发票待收</span>
+        {Number(summary.bad_debt_amount) > 0 && <span className="bad">另有已计提坏账 {wanYuan(summary.bad_debt_amount)}（不在上面合计里{week && week.previous_bad_debt_amount === summary.bad_debt_amount ? "，与上期相同" : ""}）</span>}</div>
       {total > 0 && <div className="aging-bar" role="img" aria-label={bands.map(([label, value]) => `${label} ${wanYuan(value)}`).join("，")}>
         {bands.filter(([, value]) => Number(value) > 0).map(([label, value, tone]) => <i key={label} className={tone} style={{ width: `${Number(value) / total * 100}%` }} title={`${label} ${wanYuan(value)}`} />)}
       </div>}
-      <ul className="aging-legend">{bands.map(([label, value, tone]) => <li key={label}><i className={tone} />{label}<b className={tone === "d" && Number(value) > 0 ? "bad" : ""}>{wanYuan(value)}</b></li>)}</ul>
+      {week ? <FinanceWeekChange week={week} weekReceived={summary.week_received_amount} />
+        : <ul className="aging-legend">{bands.map(([label, value, tone]) => <li key={label}><i className={tone} />{label}<b className={tone === "d" && Number(value) > 0 ? "bad" : ""}>{wanYuan(value)}</b></li>)}</ul>}
       <div className="ar-columns">
         {summary.by_owner.length > 0 && <div className="table-wrap ar-owners"><table>
           <thead><tr><th>销售</th><th className="num">待收</th><th className="num">其中逾期</th></tr></thead>

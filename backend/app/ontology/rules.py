@@ -19,8 +19,8 @@ from datetime import datetime, timedelta, timezone
 from .derivations import ai_basis
 from .derivations.economics import SIGNAL_LABELS, DepartmentAnalysis, payment_follow_up, plan_targets
 from .derivations.workbench import workbench
-from .derivations.finance import department_finance
-from ..finance_receivables import BUCKET_LABELS, latest_lines
+from .derivations.finance import department_finance, week_change
+from ..finance_receivables import BUCKET_LABELS, latest_lines, week_context
 from ..ai_findings import FINDING_TABLES, AiFindingRepository
 from .derivations.resources import ResourceMetrics
 from .derivations.load_forecast import LoadForecastService
@@ -263,6 +263,7 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
             maintenance_reasons=[entry["label"] for entry in item["maintenanceChecklist"] if not entry["met"]],
             commission_mark=bundle.get("commission_mark"),
             finance_lines=bundle.get("finance_lines"), finance_report_date=bundle.get("finance_report_date"),
+            finance_week=bundle.get("finance_week"),
         )
         p["maintenance_checklist"] = item["maintenanceChecklist"]
         _add_ai_alerts(p, ai_items.get(item["projectNumber"], {}))
@@ -283,6 +284,10 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
             "financeReceivableCheck": p.get("finance_receivable_check"),
             "financeReceivableDifference": p.get("finance_receivable_difference"),
             "financeReportDate": p.get("finance_report_date"),
+            # D83, D84: against finance's previous report.
+            "financePreviousReceivableAmount": p.get("finance_previous_receivable_amount"),
+            "financeWeekChangeAmount": p.get("finance_week_change_amount"),
+            "financeDroppedOpen": p.get("finance_dropped_open", 0),
             "receivedAmount": p["received_amount"],
             "crmSyncPendingAmount": p["crm_sync_pending_amount"],
             "crmReceiptDifference": p.get("crm_receipt_difference"),
@@ -801,6 +806,12 @@ def _finance_lines(ctx: OntologyContext) -> list[dict[str, Any]]:
     return latest_lines(ctx.table("finance_receivables", "report_date, sheet, seq"))
 
 
+def _finance_week(ctx: OntologyContext) -> dict[str, Any]:
+    """D82–D85: the latest report against the previous one, and invoices that left the report still owing."""
+    return week_context(ctx.table("finance_receivables", "report_date, sheet, seq"),
+                        ctx.table("finance_dropped_reviews", "dropped_key"))
+
+
 def _finance_owner_map(ctx: OntologyContext) -> dict[str, str | None]:
     return {row["owner_name"]: row["crm_owner"] for row in ctx.table("finance_owner_map", "owner_name")}
 
@@ -810,9 +821,12 @@ def load_finance_receivables(ctx: OntologyContext) -> list[dict[str, Any]]:
     """D75, D79: one object per invoice line and project code of finance's latest report; a 「A/B」 line appears on
     both projects and is counted once (on its first code) in department totals."""
     owners = _finance_owner_map(ctx)
+    week = _finance_week(ctx)
+    changes = {e["line_id"]: e for e in week["entries"] if e["line_id"]}
     result = []
     for line in _finance_lines(ctx):
         codes = line["project_numbers"] or [line.get("project_code") or "—"]
+        change = changes.get(line["line_id"])
         for index, code in enumerate(codes):
             result.append({
                 "receivableId": f"{line['line_id']}:{code}", "lineId": line["line_id"], "projectNumber": code,
@@ -824,8 +838,66 @@ def load_finance_receivables(ctx: OntologyContext) -> list[dict[str, Any]]:
                 "monthReceivedAmount": line.get("month_received_amount"), "ownerName": line.get("owner_name"),
                 "crmOwner": owners.get(line.get("owner_name") or ""), "notes": line.get("notes"),
                 "sharedInvoice": len(codes) > 1, "countedInTotals": index == 0,
+                # D83: against the previous report (null when there is none).
+                "weekChange": change["change"] if change else None,
+                "previousOutstandingAmount": change["previous_outstanding_amount"] if change else None,
+                "previousAgingBucket": change["previous_aging_bucket"] if change else None,
             })
     return result
+
+
+DROPPED_OUTCOMES = {"paid": "已回款", "reversed": "作废或红冲", "moved": "转到其他表", "other": "其他"}
+
+
+@RULES.datasource("financeDroppedInvoices")
+def load_finance_dropped_invoices(ctx: OntologyContext) -> list[dict[str, Any]]:
+    """D84, D85: invoices that left finance's report while still owing, one object per project code; each stays a
+    to-do until someone confirms with finance what happened, or the invoice is listed again."""
+    result = []
+    for item in _finance_week(ctx)["dropped"]:
+        codes = item["project_numbers"] or [item.get("project_code") or "—"]
+        for code in codes:
+            result.append({
+                "droppedInvoiceId": f"{item['dropped_id']}:{code}", "droppedKey": item["dropped_id"], "projectNumber": code,
+                "projectCode": item.get("project_code"), "customer": item.get("customer"), "sheet": item["sheet"],
+                "invoiceDate": item.get("invoice_date"), "invoicedAmount": item.get("invoiced_amount"),
+                "outstandingAmount": item.get("outstanding_amount"), "agingBucket": item.get("aging_bucket"),
+                "ownerName": item.get("owner_name"), "notes": item.get("notes"),
+                "lastReportDate": item["last_report_date"], "missingFromReportDate": item["missing_from_report_date"],
+                "status": item["status"], "outcome": item.get("outcome"), "reviewNote": item.get("note"),
+                "reviewedBy": item.get("reviewed_by"), "reviewedAt": item.get("reviewed_at"),
+            })
+    return sorted(result, key=lambda r: (r["status"] != "open", r["missingFromReportDate"], r["projectNumber"]))
+
+
+@RULES.criterion("droppedReviewValid")
+def dropped_review_valid(ctx, values, target) -> str | None:
+    """D85: an invoice listed again needs no check; 「其他」 needs a note saying what finance said."""
+    if target is None:
+        return "未找到这张发票"
+    if target.get("status") == "reappeared":
+        return "这张发票已在之后的周报中重新列出，不需要核对"
+    if values.get("outcome") == "other" and not str(values.get("note") or "").strip():
+        return "选择「其他」时请写明财务的说明"
+    return None
+
+
+@RULES.handler("reviewFinanceDroppedInvoice")
+def review_finance_dropped_invoice(ctx, values, target, actor):
+    """D85: record what finance said about an invoice that left the report (or clear it to make it a to-do again)."""
+    outcome = values.get("outcome") or None
+    note = str(values.get("note") or "").strip() or None
+    with ctx.database.connect() as connection:
+        if outcome is None:
+            connection.execute("DELETE FROM finance_dropped_reviews WHERE dropped_key = ?", (target["droppedKey"],))
+        else:
+            connection.execute(
+                """INSERT INTO finance_dropped_reviews(dropped_key, outcome, note, reviewed_by, reviewed_at) VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT(dropped_key) DO UPDATE SET outcome = excluded.outcome, note = excluded.note,
+                   reviewed_by = excluded.reviewed_by, reviewed_at = excluded.reviewed_at""",
+                (target["droppedKey"], outcome, note, actor, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+        connection.commit()
+    return {"edits": [_edit("FinanceDroppedInvoice", target["droppedInvoiceId"], "update")]}
 
 
 @RULES.datasource("financeOwners")
@@ -1787,6 +1859,11 @@ def fn_department_review(ctx: OntologyContext, params: dict[str, Any]) -> dict[s
     review["finance_receivables"] = department_finance(
         lines, {p["project_number"] for p in ctx.project_facts()}, _finance_owner_map(ctx),
         lines[0]["report_date"] if lines else None)
+    week = _finance_week(ctx)
+    if review["finance_receivables"] is not None:  # D82–D84: against the previous report
+        review["finance_receivables"]["week_change"] = {**week_change(
+            week["current"], week["previous"], week["report_date"], week["previous_report_date"], week["dropped"]
+        ), "report_count": week["report_count"]} if week["previous_report_date"] else None
     if _finance_visible(ctx):
         return review
     money_kpis = {"new_contracts", "revenue_excl_tax", "collections"}
@@ -1830,6 +1907,7 @@ def _mask_finance(value: Any) -> Any:
                 {**alert, "detail": "回款尚未确认到账（金额已脱敏）"} if alert.get("code") == "PAYMENT_DUE"
                 else {**alert, "detail": "部分到账，缺口尚未到账（金额已脱敏）"} if alert.get("code") == "PAYMENT_SHORTFALL"
                 else {**alert, "detail": "财务应收有逾期（金额已脱敏）"} if alert.get("code") == "FINANCE_RECEIVABLE_OVERDUE"
+                else {**alert, "detail": "这些发票在最新周报中不再列出，请向财务确认（金额已脱敏）"} if alert.get("code") == "FINANCE_INVOICE_DROPPED"
                 else alert
                 for alert in item
             ]

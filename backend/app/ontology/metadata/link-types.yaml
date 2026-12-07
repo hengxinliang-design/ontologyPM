@@ -222,3 +222,10 @@ definition:
   {apiName: receivables, reverseApiName: financeOwner, displayName: 负责的发票, reverseDisplayName: 财务责任人,
    source: FinanceOwner, target: FinanceReceivable, cardinality: one_to_many, description: 财务表中该责任人的发票（D80）。允许悬空：已确认对照的责任人在最新一期可能没有发票,
    join: {sourceKey: ownerName, targetKey: ownerName}}
+---
+kind: LinkType
+version: v1
+definition:
+  {apiName: financeDroppedInvoices, reverseApiName: project, displayName: 不再列出的发票, reverseDisplayName: 所属项目,
+   source: Project, target: FinanceDroppedInvoice, cardinality: one_to_many, description: 财务周报中不再列出、上期仍有待收的这个项目的发票（D84）。允许悬空：财务表里有系统没有的项目代码,
+   join: {sourceKey: projectNumber, targetKey: projectNumber}}

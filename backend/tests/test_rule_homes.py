@@ -109,6 +109,10 @@ def test_actions_write_only_declared_datasets(tmp_path):
         from test_finance_receivables import row, workbook, upload as upload_finance  # D80: a finance 责任人 to map
         assert upload_finance(client, workbook([row(1, "TPL149", "74950", "0", owner="李强")])).status_code == 200
         run("setFinanceOwnerMapping", {"owner": "李强", "crmOwner": "Li Qiang"})
+        # D85: an invoice that left the next report still owing, checked with finance.
+        assert upload_finance(client, workbook([row(1, "TPL149", "100", "0")], report="2026.12.04")).status_code == 200
+        dropped = client.get("/api/v1/ontology/objects/FinanceDroppedInvoice").json()["data"][0]["primaryKey"]
+        run("reviewFinanceDroppedInvoice", {"invoice": dropped, "outcome": "paid"})
         term = run("createPaymentTerm", {"project": "WDR101", "name": "首付款", "plannedAmount": "1000"}, "PaymentTerm")
         milestone = run("createMilestone", {"project": "WDR101", "name": "签约", "plannedEnd": "2026-12-15", "paymentTermId": term}, "Milestone")
         run("editMilestone", {"milestone": milestone, "plannedEnd": "2026-12-20"})

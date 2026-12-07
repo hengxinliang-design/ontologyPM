@@ -403,6 +403,18 @@ ERP 软件代理销售的佣金不需要交付管理，单独成为主数据类�
 | 部门 | 待收款项（应收账款明细表）、账龄分布、坏账单列、本周 / 本月回款、未匹配代码（计入合计）、按销售汇总；共用发票计一次 | `departmentOperatingReview()` 的 `finance_receivables` |
 | 责任人对照 | 财务中文名 ↔ CRM 所有者；建议取同一批项目的 CRM 所有者，管理员确认 | `FinanceOwner`、动作 `setFinanceOwnerMapping` |
 
+### 11.8 财务应收周报 · 本期与上期对比（本体 10.1.0，D82–D85）
+
+| 规则 | 口径 | 本体位置 |
+| --- | --- | --- |
+| 同一张发票 | 周报没有发票号：两期中「项目代码 + 开票日期 + 开票合计」相同为同一张；同键多张按表中顺序配对；先同一工作表，再跨应收 / 坏账表 | `FinanceReceivable.weekChange` |
+| 分类 | 待收减少：已有发票回款；增加：待收增加；本期才有：新开票；换表：转入 / 转回已计提坏账；上期有本期没有：不再列出（上期仍有待收 / 上期已结清）；「已回款未开票」不参与 | `FinanceWeekChange` |
+| 部门变化桥 | 只算应收账款明细表：本期待收 = 上期 + 新开票待收 − 已有发票回款 + 待收增加 − 不再列出（仍有待收）− 转入坏账 + 转回；只与紧邻的上一期比较，间隔超过 7 天注明；新开票的「本周回款」单独写出（当周开票当周收回，不影响待收） | `departmentOperatingReview()` 的 `finance_receivables.week_change` |
+| 账龄两期 | 未到期与四个逾期档两期金额，并写出每档因发票不再列出而减少的部分（不是回款） | 同上 `aging` |
+| 项目 | 上期财务应收（含坏账，上期不在表内为空）、比上期（不在表内按 0，只有一期为空）、变化的发票 | `Project.financePreviousReceivableAmount`、`financeWeekChangeAmount`；项目详情 `finance_week_change` |
+| 不再列出的发票 | 历次相邻两期都比较；上期仍有待收、下一期找不到：待核对，所属项目出现待处理事项 FINANCE_INVOICE_DROPPED（关注，不改风险等级），直到核对或之后的周报重新列出；上期已结清的不提醒 | `FinanceDroppedInvoice`、`Project.financeDroppedOpen` |
+| 核对 | 去向：已回款、作废或红冲、转到其他表、其他（须写说明）；留空为撤销；只记录说明，不改 CRM 回款、回款节点与经营收入 | 动作 `reviewFinanceDroppedInvoice`，数据集 `finance_dropped_reviews` |
+
 ## 12. 角色与数据范围（本体 7.7.0）
 
 账号有一个角色，角色决定数据范围和默认菜单，管理员可以再逐个账号增减菜单（需求基线 D9）：

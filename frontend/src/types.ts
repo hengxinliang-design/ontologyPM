@@ -327,6 +327,11 @@ export interface ProjectSummary {
   finance_receivable_check?: "matched" | "finance_higher" | "crm_higher" | null;
   finance_receivable_difference?: string | null;
   finance_report_date?: string | null;
+  /** D83, D84: against finance's previous report. */
+  finance_previous_report_date?: string | null;
+  finance_previous_receivable_amount?: string | null;
+  finance_week_change_amount?: string | null;
+  finance_dropped_open?: number;
   received_amount: string;
   invoiced_amount: string;
   planned_person_days: string | null;
@@ -379,6 +384,8 @@ export interface ProjectSummary {
 export interface ProjectDetail extends ProjectSummary {
   /** D75: the project's invoice lines in finance's latest weekly report. */
   finance_receivables?: FinanceReceivableLine[];
+  /** D83–D85: this project's invoices against the previous report, and invoices that left it still owing. */
+  finance_week_change?: import("./finance/weekModel").ProjectWeekChange | null;
   /** Why it is 软件佣金 (D70): "subject" = every contract subject names 佣金, "manual" = marked by hand. */
   commission_source?: "subject" | "manual" | null;
   commission_mark?: "commission" | "normal" | null;
@@ -530,6 +537,11 @@ export interface ProjectHealthRow {
   finance_receivable_check?: "matched" | "finance_higher" | "crm_higher" | null;
   finance_receivable_difference?: string | null;
   finance_report_date?: string | null;
+  /** D83, D84: against finance's previous report. */
+  finance_previous_report_date?: string | null;
+  finance_previous_receivable_amount?: string | null;
+  finance_week_change_amount?: string | null;
+  finance_dropped_open?: number;
   payment_term_summary: ProjectSummary["payment_term_summary"];
   anomaly_count: number;
   anomaly_alerts: ProjectSummary["anomaly_alerts"];

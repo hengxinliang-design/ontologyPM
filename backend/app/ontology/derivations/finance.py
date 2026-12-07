@@ -9,12 +9,11 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from ...finance_receivables import BUCKET_LABELS, BUCKETS
+from ...finance_receivables import BUCKET_LABELS, BUCKETS, OPEN_SHEETS, compare_reports
 
 ZERO = Decimal("0")
 # Worst first: which band names a project's receivables.
 BUCKET_ORDER = ("doubtful", "91_plus", "61_90", "31_60", "1_30", "normal", "none")
-OPEN_SHEETS = ("receivable", "bad_debt")
 
 
 def _d(value: Any) -> Decimal:
@@ -29,8 +28,10 @@ def _fmt(value: Decimal | None) -> str | None:
 
 
 def project_finance(lines: list[dict[str, Any]], crm_receivable: Decimal, payments: list[dict[str, Any]],
-                    report_date: str | None) -> dict[str, Any]:
-    """Facts, risk reasons (D78), one to-do alert and payment-node matches (D77) for one project's report lines."""
+                    report_date: str | None, project_number: str | None = None,
+                    week: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Facts, risk reasons (D78), to-do alerts, payment-node matches (D77) and the change since last week (D82–D85)
+    for one project's report lines."""
     open_lines = [line for line in lines if line["sheet"] in OPEN_SHEETS]
     in_report = bool(lines)
     outstanding = sum((_d(line["outstanding_amount"]) for line in open_lines), ZERO)
@@ -77,6 +78,19 @@ def project_finance(lines: list[dict[str, Any]], crm_receivable: Decimal, paymen
                 "aging_label": BUCKET_LABELS.get(line["aging_bucket"], ""), "outstanding_amount": line["outstanding_amount"],
                 "report_date": report_date,
             }
+    change = project_week_change(project_number, outstanding if in_report else None, week)
+    if change and change["open_dropped"]:
+        items = [d for d in change["dropped"] if d["status"] == "open"]
+        amount = sum((_d(d["outstanding_amount"]) for d in items), ZERO)
+        alert_list = [alert] if alert else []
+        alert_list.append({
+            "code": "FINANCE_INVOICE_DROPPED", "severity": "warning",
+            "title": f"财务周报不再列出 {len(items)} 张发票",
+            "detail": f"{'、'.join(sorted({d['missing_from_report_date'] for d in items}))} 的周报中不再列出，上期待收 {amount:,.2f} 元，"
+                      "周报中没有回款记录；请向财务确认是已回款、作废红冲还是转到别的表，确认后标记已核对",
+        })
+    else:
+        alert_list = [alert] if alert else []
     return {
         "facts": {
             "finance_in_report": in_report,
@@ -88,9 +102,14 @@ def project_finance(lines: list[dict[str, Any]], crm_receivable: Decimal, paymen
             "finance_aging_bucket": worst,
             "finance_receivable_check": check,
             "finance_receivable_difference": _fmt(difference),
+            "finance_previous_report_date": (week or {}).get("previous_report_date") if change else None,
+            "finance_previous_receivable_amount": change["previous_amount"] if change else None,
+            "finance_week_change_amount": change["change_amount"] if change else None,
+            "finance_dropped_open": change["open_dropped"] if change else 0,
         },
         "risk_reasons": reasons,
-        "alert": alert,
+        "alerts": alert_list,
+        "week_change": change,
         "node_matches": matches,
     }
 
@@ -127,3 +146,106 @@ def department_finance(lines: list[dict[str, Any]], known: set[str], owner_map: 
         "by_owner": [{**item, "finance_names": sorted(item["finance_names"]), "outstanding_amount": _fmt(item["outstanding"]),
                       "overdue_amount": _fmt(item["overdue"])} for item in owners],
     } if report_date else None
+
+
+# ------------------------------------------------------------------ D82–D85: this week against last week (10.1.0)
+BRIDGE_SHEET = "receivable"  # the department total is the main sheet's 待收款项 (D75)
+
+
+def _sum(entries: list[dict[str, Any]], key: str) -> Decimal:
+    return sum((_d(e[key]) for e in entries), ZERO)
+
+
+def week_change(current: list[dict[str, Any]], previous: list[dict[str, Any]], current_date: str, previous_date: str,
+                dropped: list[dict[str, Any]]) -> dict[str, Any]:
+    """D82–D84: the department bridge from last week's 待收 to this week's, the aging bands of both, and the lists."""
+    from datetime import date
+
+    entries = compare_reports(current, previous)
+    main = lambda e, side="sheet": e[side] == BRIDGE_SHEET
+    paid = [e for e in entries if e["change"] == "paid" and main(e)]
+    increased = [e for e in entries if e["change"] == "increased" and main(e)]
+    new = [e for e in entries if e["change"] == "new" and main(e)]
+    gone = [e for e in entries if e["change"] == "dropped_owing" and main(e, "previous_sheet")]
+    moved_out = [e for e in entries if e["change"] == "moved_to_bad_debt"]
+    moved_in = [e for e in entries if e["change"] == "moved_from_bad_debt"]
+    prev_main = [l for l in previous if l["sheet"] == BRIDGE_SHEET]
+    cur_main = [l for l in current if l["sheet"] == BRIDGE_SHEET]
+    previous_total = _sum(prev_main, "outstanding_amount")
+    bridge = {
+        "previous_amount": previous_total,
+        "new_amount": _sum(new, "outstanding_amount"),
+        "paid_amount": sum((_d(e["previous_outstanding_amount"]) - _d(e["outstanding_amount"]) for e in paid), ZERO),
+        "increased_amount": sum((_d(e["outstanding_amount"]) - _d(e["previous_outstanding_amount"]) for e in increased), ZERO),
+        "dropped_amount": _sum(gone, "previous_outstanding_amount"),
+        "moved_to_bad_debt_amount": _sum(moved_out, "previous_outstanding_amount"),
+        "moved_from_bad_debt_amount": _sum(moved_in, "outstanding_amount"),
+        "current_amount": _sum(cur_main, "outstanding_amount"),
+    }
+    gone_lines = {e["previous_line_id"] for e in gone}
+    bands = [("normal", "normal_amount")] + [(band, f"overdue_{band}") for band in BUCKETS]
+    aging = [{
+        "bucket": bucket,
+        "previous_amount": _fmt(_sum(prev_main, key)), "current_amount": _fmt(_sum(cur_main, key)),
+        # how much of last week's band left with invoices that are no longer listed (not a payment)
+        "dropped_amount": _fmt(sum((_d(l[key]) for l in prev_main if l["line_id"] in gone_lines), ZERO)),
+    } for bucket, key in bands]
+    status = {item["previous_line_id"]: item for item in dropped}
+    lists = []
+    for e in entries:
+        if e["change"] == "unchanged" and e["aging_bucket"] == e["previous_aging_bucket"]:
+            continue
+        item = {**e, "aging_changed": e["change"] != "new" and e["aging_bucket"] is not None
+                and e["previous_aging_bucket"] is not None and e["aging_bucket"] != e["previous_aging_bucket"]}
+        if e["change"] == "dropped_owing" and e["previous_line_id"] in status:
+            review = status[e["previous_line_id"]]
+            item.update({"dropped_id": review["dropped_id"], "review_status": review["status"],
+                         "review_outcome": review.get("outcome"), "review_note": review.get("note")})
+        lists.append(item)
+    order = {"dropped_owing": 0, "paid": 1, "moved_to_bad_debt": 2, "increased": 3, "new": 4, "moved_from_bad_debt": 5,
+             "unchanged": 6, "dropped_settled": 7}
+    size = lambda e: _d(e["invoiced_amount"]) if e["change"] == "dropped_settled" else max(
+        _d(e["previous_outstanding_amount"]), _d(e["outstanding_amount"]))
+    lists.sort(key=lambda e: (order[e["change"]], -size(e)))
+    older_open = [d for d in dropped if d["status"] == "open" and d["missing_from_report_date"] != current_date]
+    return {
+        "report_date": current_date, "previous_report_date": previous_date,
+        "days_between": (date.fromisoformat(current_date) - date.fromisoformat(previous_date)).days,
+        **{key: _fmt(value) for key, value in bridge.items()},
+        "change_amount": _fmt(bridge["current_amount"] - previous_total),
+        "previous_bad_debt_amount": _fmt(_sum([l for l in previous if l["sheet"] == "bad_debt"], "outstanding_amount")),
+        # 本周回款 on invoices that first appear this week: invoiced and paid in the same week, so 待收 never had it.
+        "new_week_received_amount": _fmt(_sum(new, "week_received_amount")),
+        "counts": {kind: sum(e["change"] == kind for e in entries) for kind in order},
+        "aging": aging,
+        "lines": [{**item, **{k: _fmt(_d(item[k])) if item[k] is not None else None for k in (
+            "invoiced_amount", "previous_outstanding_amount", "outstanding_amount", "week_received_amount")}} for item in lists],
+        "older_open_dropped": len(older_open),
+        "older_open_dropped_amount": _fmt(sum((_d(d["outstanding_amount"]) for d in older_open), ZERO)),
+    }
+
+
+def project_week_change(project_number: str | None, outstanding: Decimal | None, week: dict[str, Any] | None) -> dict[str, Any] | None:
+    """D83: this project's 待收 against last week's report, its invoices that changed, and its invoices that left the
+    report still owing (D84). None when the project is in neither report and has no such invoice."""
+    if not project_number or not week:
+        return None
+    mine = lambda item: project_number in (item.get("project_numbers") or [])
+    dropped = [d for d in week.get("dropped", []) if mine(d)]
+    previous_lines = [l for l in week.get("previous", []) if l["sheet"] in OPEN_SHEETS and mine(l)]
+    entries = [e for e in week.get("entries", []) if mine(e)]
+    if outstanding is None and not previous_lines and not dropped:
+        return None
+    has_previous = bool(week.get("previous_report_date"))
+    previous = sum((_d(l["outstanding_amount"]) for l in previous_lines), ZERO) if previous_lines else None
+    return {
+        "report_date": week.get("report_date"), "previous_report_date": week.get("previous_report_date"),
+        "in_previous": bool(previous_lines),
+        "previous_amount": _fmt(previous),
+        "change_amount": _fmt((outstanding or ZERO) - (previous or ZERO)) if has_previous else None,
+        "lines": [{**e, "aging_changed": e["change"] not in ("new", "dropped_owing", "dropped_settled")
+                   and e["aging_bucket"] != e["previous_aging_bucket"]} for e in entries
+                  if e["change"] != "unchanged" or e["aging_bucket"] != e["previous_aging_bucket"]],
+        "dropped": dropped,
+        "open_dropped": sum(d["status"] == "open" for d in dropped),
+    }

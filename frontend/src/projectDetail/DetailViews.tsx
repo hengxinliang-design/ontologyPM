@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { ProjectDetail } from "../types";
 import { agingLabel } from "../finance/FinanceViews";
+import { projectChange } from "../finance/weekModel";
 import { effortMonths, timeProgress } from "./detailModel";
 import "./projectDetail.css";
 
@@ -34,6 +35,8 @@ export function MoneyCard({ project, openPlan }: { project: ProjectDetail; openP
   const unbilled = Number(project.unbilled_amount ?? 0);
   const gap = project.crm_receipt_difference == null ? null : Math.abs(Number(project.crm_receipt_difference));
   const checkedOn = [project.finance_report_date ? `财务周报 ${project.finance_report_date.slice(5)}` : null].filter(Boolean).join(" · ");
+  // D83: one phrase against last week's report, e.g. 「比上期少 ¥188,112.90 · 本周回款」.
+  const weekWords = projectChange(project.finance_week_change, Boolean(project.finance_report_date), value => yuan(String(value)))?.text ?? null;
   return <section className="detail-card" aria-labelledby="detail-money-title">
     <div className="detail-card-head"><h3 id="detail-money-title">回款</h3>{checkedOn && <small>{checkedOn}</small>}</div>
     <div className="detail-figure"><span>{workload ? "合同框架额（开口合同）" : "合同金额"}</span><strong>{yuan(project.contract_value)}</strong></div>
@@ -52,9 +55,9 @@ export function MoneyCard({ project, openPlan }: { project: ProjectDetail; openP
       {!workload && <div className="detail-pair"><span>合同未回款 <small>= 应收账款 + 未开票</small></span><b>{yuan(project.contract_unpaid_amount)}</b></div>}
       {workload && <p className="detail-note">开口合同按工作量结算，合同额是框架额，不计算未开票和合同未回款。</p>}
       {project.finance_report_date && (project.finance_receivable_check === "matched"
-        ? <p className="detail-check ok"><Tick />财务周报待收 {yuan(project.finance_receivable_amount)}，与 CRM 应收一致{project.finance_aging_bucket && project.finance_aging_bucket !== "none" ? `；${agingLabel(project.finance_aging_bucket)}` : ""}</p>
+        ? <p className="detail-check ok"><Tick />财务周报待收 {yuan(project.finance_receivable_amount)}，与 CRM 应收一致{project.finance_aging_bucket && project.finance_aging_bucket !== "none" ? `；${agingLabel(project.finance_aging_bucket)}` : ""}{weekWords ? `；${weekWords}` : ""}</p>
         : project.finance_receivable_check
-          ? <p className="detail-check warn"><Info />财务周报待收 {yuan(project.finance_receivable_amount)}，{project.finance_receivable_check === "finance_higher" ? "多于" : "少于"} CRM 应收 {yuan(project.receivable_amount)}；这是提醒，不是警告</p>
+          ? <p className="detail-check warn"><Info />财务周报待收 {yuan(project.finance_receivable_amount)}，{project.finance_receivable_check === "finance_higher" ? "多于" : "少于"} CRM 应收 {yuan(project.receivable_amount)}；这是提醒，不是警告{weekWords ? `；${weekWords}` : ""}</p>
           : null)}
       {(project.crm_receipt_check === "system_behind" || project.crm_receipt_check === "crm_behind") && <p className="detail-check muted"><Info />
         {project.crm_receipt_check === "system_behind"

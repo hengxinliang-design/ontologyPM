@@ -140,3 +140,23 @@ definition:
   edits: [FinanceOwner.crmOwner]
   writeback: [finance_owner_map]
   handler: setFinanceOwnerMapping
+---
+kind: ActionType
+version: v1
+definition:
+  apiName: reviewFinanceDroppedInvoice
+  displayName: 核对不再列出的发票
+  description: 向财务确认一张不再列出的发票去了哪里（已回款、作废或红冲、转到其他表、其他），记录后这张发票不再是待处理事项；去向留空为撤销核对（D85）。
+  objectType: FinanceDroppedInvoice
+  targetParameter: invoice
+  tone: confirm
+  parameters:
+    - {apiName: invoice, displayName: 不再列出的发票, type: object_ref, objectType: FinanceDroppedInvoice, required: true}
+    - {apiName: outcome, displayName: 财务说明的去向, type: enum, valueType: FinanceDroppedOutcome, description: 留空为撤销核对}
+    - {apiName: note, displayName: 核对说明, type: string, maxLength: 500, description: 选择「其他」时必填}
+  permissions: [projects, department]
+  edits: [FinanceDroppedInvoice.outcome, FinanceDroppedInvoice.reviewNote, FinanceDroppedInvoice.status]
+  writeback: [finance_dropped_reviews]
+  handler: reviewFinanceDroppedInvoice
+  submissionCriteria:
+    - {description: 重新列出的发票不需要核对，「其他」要写说明, rule: droppedReviewValid}

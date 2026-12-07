@@ -1,0 +1,119 @@
+# 本体构建包（发布稿）：财务应收周报 · 本期与上期对比。本体 10.1.0（新增属性、对象、关系、动作，升次版本）：
+# FinanceReceivable.weekChange / previousOutstandingAmount / previousAgingBucket，Project.financePreviousReceivableAmount /
+# financeWeekChangeAmount / financeDroppedOpen，对象类型 FinanceDroppedInvoice（不再列出的发票），关系 Project.financeDroppedInvoices，
+# 动作 reviewFinanceDroppedInvoice，值类型 FinanceWeekChange、FinanceDroppedStatus、FinanceDroppedOutcome，数据集 finance_dropped_reviews。
+# 依据：用户 2026-12-07 导入第二期周报（12-04）后要求检查重复数据与迭代更新；检查结果没有重复、每页读最新一期，但系统没有本期与
+# 上期的对比，6 张上期仍有待收的发票从周报中消失（63.71 万），并让逾期 91 天以上看起来减少了 5.78 万。用户在设计稿
+# （财务应收 · 与上期对比）上选择「Build as drawn」：部门经营显示上期 → 本期的变化桥、不再列出的提醒、账龄两期对照与四个清单；
+# 项目详情显示比上期的变化；不再列出的发票进入项目待处理事项，确认后可标记已核对。
+kind: OntologyBuild
+stage: release
+topic: 财务应收周报本期与上期逐张发票对比（已有发票回款、新开票、不再列出），部门变化桥与账龄两期对照，项目比上期变化，不再列出且仍有待收的发票作为待处理事项直到核对
+ontologyVersion: 10.1.0
+date: 2026-12-07
+scope:
+  - CQ-R5 部门应收合计与账龄分布是多少，比上一期增加、减少了多少？哪些已计提坏账？（10.0.0 只回答了前半句）
+  - CQ-R9 上一期待收怎样变成本期待收：新开票多少、已有发票回款多少、有多少发票没有回款记录就不再列出？
+  - CQ-R10 哪些发票上期还有待收、本期周报里找不到？谁去向财务确认了，结论是什么？
+  - CQ-R11 某个项目的财务应收比上一期多了还是少了，是哪张发票变了？
+  - CQ-R12 逾期 91 天以上减少是因为回款，还是因为发票不再列出？
+
+rules:
+  - id: R1
+    statement: 相邻两期周报逐张发票比较。表里没有发票号，同一张发票以「项目代码 + 开票日期 + 开票合计」（line_key）识别；同一期中 line_key 相同的多张发票按表中顺序依次配对；先在同一工作表内配对，剩下的再跨应收与坏账两张表配对。配对后待收减少为「已有发票回款」，增加为「待收增加」，不变为「没有变化」；本期才有为「新开票」；从应收表到坏账表为「转入已计提坏账」，反之为「从已计提坏账转回」；上期有、本期没有：上期仍有待收为「不再列出 · 仍有待收」，上期待收已为 0 为「不再列出 · 已结清」。「已回款未开票」工作表不参与。最新一期每张发票的对象带上与上期相比、上期待收、上期账龄；只有一期时为空。
+    basis: 用户 2026-12-07「检查有没有重复数据……有没有做到数据迭代更新？」及设计稿选择（Build as drawn）；10.0.0 构建包 R1 的发票识别方式（无发票号）；CQ-R5。
+    acceptance: 11-27 → 12-04 的测试数据中 TPL149 一张发票待收 74,950 → 24,950 为已有发票回款且账龄 逾期 1–30 天 → 未到期；新出现的 TPL149 发票为新开票；「WDR101/ZMJ113」不再列出且上期待收 50,000 为不再列出 · 仍有待收；ZMJ113 上期待收 0 为不再列出 · 已结清；两张同日同额的发票只剩一张时为「没有变化 + 不再列出」，不是两张都变；转入坏账表的发票为转入已计提坏账。真实数据 11-27 → 12-04：两期都在 101 张（4 张待收减少），新开票 6 张，不再列出 20 张（6 张仍有待收、14 张已结清）。
+    verifiedBy: [test_each_invoice_is_classified_against_last_week]
+    ontology: [FinanceReceivable.weekChange, FinanceReceivable.previousOutstandingAmount, FinanceReceivable.previousAgingBucket, FinanceWeekChange]
+  - id: R2
+    statement: 部门经营的变化桥（只算应收账款明细表，与部门待收合计同口径）：本期待收 = 上期待收 + 新开票待收 − 已有发票回款（待收减少额）+ 待收增加 − 不再列出（上期仍有待收）− 转入已计提坏账 + 从已计提坏账转回；同时给出两期间隔天数、比上期变化、上期坏账合计、新开票当周回款（新开票的「本周回款」，不影响待收），以及未到期与四个逾期档两期的金额和每档因发票不再列出而减少的部分。
+    basis: 设计稿（部门经营 · 财务应收（与上期对比））；D75 部门待收合计只算应收账款明细表、坏账单列；CQ-R9、CQ-R12。
+    acceptance: 测试数据上期 124,950 + 新开票 20,000 − 已有发票回款 50,000 − 不再列出 50,000 = 本期 44,950，比上期 −80,000，间隔 7 天，新开票当周回款 10,000；未到期 50,000 → 44,950，其中不再列出减少 50,000。只有一期时 week_change 为空。真实数据 888.28 + 57.20 − 66.70 − 63.71 = 815.07 万；逾期 91 天以上 201.70 → 195.92 万，减少的 5.78 万全部来自 APH160、APH161 不再列出。
+    verifiedBy: [test_department_bridge_reconciles_last_week_to_this_week]
+    ontology: [departmentOperatingReview, FinanceReceivable.weekChange]
+  - id: R3
+    statement: 项目的上期财务应收（上一期中该项目发票的待收款项合计，含坏账；上期不在表内为空）与财务应收比上期（本期 − 上期，不在表内按 0；只有一期为空）；项目详情列出该项目变化的发票（与上期相比、上期待收、本期待收、两期账龄）与该项目所有不再列出且仍有待收的发票及核对状态。
+    basis: 设计稿（项目详情 · 应收一行）；CQ-R11。
+    acceptance: TPL149 上期 74,950、本期 44,950、比上期 −30,000；详情中变化的发票为一张已有发票回款、一张新开票。
+    verifiedBy: [test_project_shows_its_change_and_a_dropped_invoice_is_a_to_do_until_checked]
+    ontology: [Project.financePreviousReceivableAmount, Project.financeWeekChangeAmount, projectOverview]
+  - id: R4
+    statement: 上期仍有待收、下一期不再列出的发票是对象「不再列出的发票」，历次相邻两期都比较。状态：有核对记录为已核对；之后的周报又列出同一 line_key 为已重新列出；否则待核对。项目有待核对的此类发票时，待处理事项 FINANCE_INVOICE_DROPPED（关注级，写明哪一期不再列出、上期待收合计，请向财务确认去向），不改风险等级；Project.financeDroppedOpen 为待核对张数。「A/B」共用发票在两个项目上各有一个对象。
+    basis: 设计稿「项目待处理事项里会出现这一条，确认后可标记已核对」；真实数据中 6 张发票 63.71 万没有回款记录就消失；经验 L64（汇总页只列需要处理的，不复用普遍状态）。
+    acceptance: 测试数据 12-04 后 WDR101、ZMJ113 各有一张待核对、待处理事项含「2026-12-04」与「50,000.00」；12-11 一期没有变化时 12-04 的那张仍待核对（部门显示更早的待核对 1 张 50,000）；12-18 周报重新列出后状态为已重新列出、待核对 0。
+    verifiedBy: [test_project_shows_its_change_and_a_dropped_invoice_is_a_to_do_until_checked, test_an_invoice_listed_again_needs_no_check_and_older_ones_stay]
+    ontology: [FinanceDroppedInvoice, FinanceDroppedInvoice.status, FinanceDroppedStatus, Project.financeDroppedOpen, Project.financeDroppedInvoices]
+  - id: R5
+    statement: 动作「核对不再列出的发票」记录财务说明的去向（已回款、作废或红冲、转到其他表、其他）与说明、核对人和时间，写入 finance_dropped_reviews，审计日志保留每次执行；选择「其他」必须写说明；已重新列出的发票不能核对；去向留空为撤销核对。核对一次，共用发票在两个项目上都变为已核对。项目管理与部门经营权限可以执行，项目经理只能核对自己项目的发票。
+    basis: 设计稿「确认后可标记已核对」；原则 1（推出的事实由人确认后写入）；原则 7、L07（人工维护属性要有写入动作与校验条件）。
+    acceptance: 「其他」不写说明被拒，提示「说明」；选择已回款后两个项目都为已核对、待处理事项消失，部门清单显示已核对与说明；留空去向后恢复待核对；对已重新列出的发票执行被拒，提示「重新列出」；动作只写 finance_dropped_reviews。
+    verifiedBy: [test_project_shows_its_change_and_a_dropped_invoice_is_a_to_do_until_checked, test_an_invoice_listed_again_needs_no_check_and_older_ones_stay, test_actions_write_only_declared_datasets]
+    ontology: [reviewFinanceDroppedInvoice, droppedReviewValid, FinanceDroppedInvoice.outcome, FinanceDroppedInvoice.reviewNote, FinanceDroppedOutcome]
+  - id: R6
+    statement: 对比中的金额都受 FINANCE 标记约束：上期待收、比上期、变化桥与清单金额对无财务权限的用户为空；张数、状态、账龄照常显示；待处理事项的金额改写为「金额已脱敏」。
+    basis: 10.0.0 构建包 R4 与 D75 的标记方式；属性的 marking。
+    acceptance: 只有 health 权限的用户读 WDR101：financeWeekChangeAmount 与 financePreviousReceivableAmount 为空，financeDroppedOpen 为 1。
+    verifiedBy: [test_amounts_of_the_comparison_follow_the_finance_marking]
+    ontology: [Project.financeWeekChangeAmount, Project.financePreviousReceivableAmount, FinanceDroppedInvoice.outstandingAmount]
+
+exceptions:
+  - rule: R1
+    case: 同一项目同日同额的两张发票，本期只剩一张。
+    handling: 按表中顺序配对，前一张为没有变化，后一张为不再列出；无法知道财务删掉的是哪一张，金额相同，对合计和提醒没有影响。
+    basis: 表中没有发票号（10.0.0 构建包 R1 例外）；测试 test_each_invoice_is_classified_against_last_week 覆盖。
+  - rule: R1
+    case: 财务改了一张发票的开票日期或开票合计（例如更正录入错误）。
+    handling: line_key 变了，系统看到一张不再列出、一张新开票；不再列出的那张进入待核对，核对时选「其他」并写明「财务更正了开票信息」。
+    basis: 没有发票号，无法区分更正与换票；让人确认比自动猜测更安全（原则 1）。
+  - rule: R1
+    case: 发票在两期之间从应收表转入坏账表。
+    handling: 跨表配对为「转入已计提坏账」，不算不再列出，也不进待核对；变化桥中单列一项，从应收合计中减去。
+    basis: 部门待收合计只算应收表、坏账单列（D75）；转表不是消失。
+  - rule: R1
+    case: 同一报表日期重新上传。
+    handling: 该期快照被替换（10.0.0 R1），对比随之按新内容重算；已核对记录按「最后列出日期|工作表|line_key|序号」保存，内容相同则仍然对上，若财务改了那张发票的信息，旧记录对不上，该发票回到待核对。
+    basis: 快照替换是既有行为；核对记录不能依赖每次上传都会变的行编号。
+  - rule: R2
+    case: 两期间隔超过 7 天（漏传了一期）。
+    handling: 仍与紧邻的上一期比较，页面显示间隔天数并提示中间可能少了一期；不补算缺失的一期。
+    basis: 设计时与用户说明「只和紧邻的上一期比较，跳过一周时注明」；系统没有缺失一期的数据。
+  - rule: R2
+    case: 财务「本周回款」与变化桥中「已有发票回款」不相等。
+    handling: 两者分别显示。本周回款还包括当周新开、当周收回的发票（不影响待收），单独写出这部分；也可能包括不再列出的发票上的回款（周报中没有记录则不得而知）。
+    basis: 真实数据本周回款 72.70 万 = 已有发票回款 66.70 万 + YKD108 当周新开当周收回 6.00 万；CMS136 开票 4 万、待收 2 万，其已收 2 万不在本周回款中。
+  - rule: R2
+    case: 只上传过一期周报。
+    handling: 部门经营的对比为空，页面不显示变化桥；项目的上期财务应收和比上期为空，不显示为 0。
+    basis: 原则「否」与「不知道」要区分（构建包清单第 11 项）。
+  - rule: R3
+    case: 项目上期不在周报中，本期出现。
+    handling: 上期财务应收为空，比上期 = 本期待收，页面写「本期新开票」。
+    basis: 设计稿「没有上一期（第一次出现）时写本期新开票」。
+  - rule: R3
+    case: 「A/B」共用发票。
+    handling: 两个项目的上期、本期与比上期各自包含这张发票的全额（与 10.0.0 项目财务应收一致）；部门变化桥中只算一次。
+    basis: D79。
+  - rule: R4
+    case: 上期待收已为 0 的发票本期不再列出。
+    handling: 视为正常清理，列在「不再列出 · 已结清」，不生成对象，不进待处理事项。
+    basis: 真实数据中 14 张此类发票上期已收齐（待收 0），属于财务正常移出。
+  - rule: R4
+    case: 不再列出的发票是系统里没有的项目代码。
+    handling: 仍生成对象、在部门清单中显示，只是没有项目会出现待处理事项（关系允许悬空）。
+    basis: 10.0.0 允许悬空的项目代码（D79）。
+  - rule: R4
+    case: 待核对的发票过了一周仍未核对。
+    handling: 不会因为下一期周报而消失；部门经营显示「更早的待核对 N 张」，项目待处理事项保留，直到核对或重新列出。
+    basis: 只比较最新两期会让未处理的提醒静默消失（L55：决定要推到执行对象上，不能只停在页面）。
+  - rule: R5
+    case: 核对后发现选错了去向。
+    handling: 再次执行动作改成正确的去向（覆盖），或留空去向撤销核对；每次执行都在审计日志中，可追溯。
+    basis: 与 setFinanceOwnerMapping 的「留空为清除」一致；审计日志保留历史。
+  - rule: R5
+    case: 核对结果是「已回款」。
+    handling: 只记录财务的说明，不改 CRM 回款、回款节点或经营收入；经营收入仍按 CRM（D72）。
+    basis: D72、D76：财务周报只作对照与提醒。
+  - rule: R6
+    case: 没有财务权限、但能看项目的用户（例如只有项目健康度或资源权限）看到待处理事项。
+    handling: 看到张数和「这些发票在最新周报中不再列出，请向财务确认（金额已脱敏）」，但不能执行核对动作：动作需要项目管理或部门经营权限，而这两个权限都持有 FINANCE 标记（ontology.yaml 中 FINANCE 的 permissions 为 projects、crm、department），所以能核对的人一定看得到金额。
+    basis: 已核对 ontology.yaml 的 FINANCE 标记与动作的 permissions（经验 L31：写系统事实前先查配置）；脱敏方式与 FINANCE_RECEIVABLE_OVERDUE 一致。
