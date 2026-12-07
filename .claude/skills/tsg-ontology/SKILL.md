@@ -200,3 +200,7 @@ description: TSG PM 本体（Palantir 式语义层：对象类型、属性、关
 涉及通用实体、人员组织、知识资产或对外交换时，先读 [外部词汇复用规范](references/external-vocabularies.md)。企业内部 Ontology 始终是权威；外部词汇只作为显式启用、经审核的语义映射。不得把参考文件中的映射示例直接写入运行时 YAML，或据此改变权限、动作和业务计算口径。映射登记在 [vocabulary-mappings.yaml](references/vocabulary-mappings.yaml)，改动后运行 `scripts/check_vocabulary_mappings.py`（在 backend 目录，同 lint 的用法）并跑 `tests/test_vocabulary_mappings.py`。
 
 涉及跨系统字段归一、公共实体背景或实体链接时，读 [DBpedia 建模参考](references/dbpedia-modeling.md)：借鉴来源映射与统一语义分层，严格区分类/属性/实例以及类型对齐/实体链接；外部知识只作有来源、经审核的候选。
+
+## 借鉴 Palantir 官方做法
+
+设计新的对象、属性、动作、函数、安全标记或 PM Assistant 工具，或评审本体变更（工作流 D）时，读 [Palantir 官方文档的可复用做法](references/palantir.md)：按其中“评审对照问题”逐条自查，例如派生属性与函数输出是否继承输入的安全标记、提交条件有没有面向用户的失败提示、有没有对成员资格写否定条件、函数签名变化是否属于破坏性变更、助手工具是否有对象与属性白名单。完整学习笔记、3,198 页的页面清单和逐项对照在 `docs/palantir/`（对照与可采纳清单见 `docs/palantir/10-mapping-tsg.md`）。Palantir 的做法只是参考，要采纳仍走工作流 F 和构建包，业务口径以需求基线和用户确认为准。
