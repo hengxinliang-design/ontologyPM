@@ -8,7 +8,7 @@ moved here unchanged from the repository in ontology 3.1.0, so results are ident
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime
 from decimal import ROUND_CEILING, Decimal
 from typing import Any
 
@@ -116,6 +116,7 @@ def derive_project(
     finance_lines: list[dict[str, Any]] | None = None,
     finance_report_date: str | None = None,
     finance_week: dict[str, Any] | None = None,
+    crm_changes: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """``maintenance_reasons`` are the labels of the unmet maintenance requirements declared in the
     metadata (derivation ``maintenanceStatus``); the facts only report them."""
@@ -531,6 +532,7 @@ def derive_project(
         "anomaly_alerts": anomaly_alerts,
         "risk_level": risk_level,
         "risk_reasons": risk_reasons,
+        "crm_latest_change": crm_latest_change(crm_changes or [], len(crm_records)),
         **finance["facts"],
     }
     if include_details:
@@ -554,6 +556,33 @@ def derive_project(
             }
         )
     return project
+
+
+CRM_TYPE_LABELS = {"contract_order": "合同", "sales_opportunity": "商机"}
+
+
+def crm_latest_change(changes: list[dict[str, Any]], record_count: int) -> dict[str, Any] | None:
+    """D86: what the latest 合同 / 商机 uploads changed in this project; None when they changed nothing here.
+
+    新增 when every CRM record of the project is new in those uploads, otherwise 更新. ``summary`` names what changed
+    without amounts (「新增合同；商机：可能性、状态」); ``fields`` carry the values, amounts as *_amount keys.
+    """
+    if not changes:
+        return None
+    parts = []
+    for data_type, label in CRM_TYPE_LABELS.items():
+        mine = [change for change in changes if change["data_type"] == data_type]
+        if any(change["kind"] == "new" for change in mine):
+            parts.append(f"新增{label}")
+        names = list(dict.fromkeys(field["label"] for change in mine for field in change["fields"]))
+        if names:
+            parts.append(f"{label}：{'、'.join(names)}")
+    return {
+        "kind": "new" if len(changes) >= record_count and all(change["kind"] == "new" for change in changes) else "updated",
+        "changed_at": max(change["imported_at"] for change in changes),
+        "summary": "；".join(parts),
+        "fields": [{"data_type": change["data_type"], **field} for change in changes for field in change["fields"]],
+    }
 
 
 def _sum_money(records: list[dict[str, Any]], field: str) -> Decimal:
@@ -1141,13 +1170,14 @@ def _project_health_row(
         and all(reason in SETUP_REASONS for reason in risk_reasons),
         "maintenance_missing": [e["label"] for e in project.get("maintenance_checklist") or [] if not e.get("met")],
         "maintenance_complete": bool(project.get("maintenance_complete")),
+        "crm_latest_change": project.get("crm_latest_change"),
     }
 
 
 # D74: risk reasons that only say a project has not been set up yet (maintenance requirements, §5).
 SETUP_REASONS = frozenset({"合同类型尚未设置", "预算人天尚未设置", "尚未设置里程碑"})
-QUICK_FILTERS = ("critical", "over_budget", "crm_difference", "setup_pending", "active", "extra_investment")
-PROJECT_SORTS = ("attention", "signing", "contract_value", "period_effort")
+QUICK_FILTERS = ("critical", "over_budget", "crm_difference", "setup_pending", "active", "extra_investment", "crm_updated")
+PROJECT_SORTS = ("updated", "attention", "signing", "contract_value", "period_effort")
 
 
 def _quick_match(row: dict[str, Any], quick: str) -> bool:
@@ -1164,6 +1194,8 @@ def _quick_match(row: dict[str, Any], quick: str) -> bool:
         return Decimal(row.get("period_actual_person_days") or "0") > 0
     if quick == "extra_investment":
         return row["health_status"] == "额外投入"
+    if quick == "crm_updated":  # D86: changed by the latest 合同 / 商机 upload
+        return row.get("crm_latest_change") is not None
     raise ValueError(f"未知的快速筛选 {quick}，可选：{'、'.join(QUICK_FILTERS)}")
 
 
@@ -1443,8 +1475,14 @@ def project_health_view(
         day = date.fromisoformat(signed).toordinal()
         return (0, -day, row["project_number"]) if signed <= today else (1, day, row["project_number"])
 
-    order = sort or "attention"  # D74: 需处理优先 by default; within each group, the signing-date order above
-    if order == "attention":
+    order = sort or "updated"  # D87: 最近更新优先 by default (user 2026-12-07); before it, D74's 需处理优先
+    if order == "updated":
+        # D87: projects the latest CRM uploads changed first, the latest upload first; the rest keep 需处理优先.
+        def sort_key(row: dict[str, Any]) -> tuple[Any, ...]:
+            change = row.get("crm_latest_change")
+            changed = -int(datetime.fromisoformat(change["changed_at"]).timestamp()) if change else 0
+            return (0 if change else 1, changed, _attention_rank(row), *by_date(row))
+    elif order == "attention":
         def sort_key(row: dict[str, Any]) -> tuple[Any, ...]:
             return (_attention_rank(row), *by_date(row))
     elif order == "contract_value":

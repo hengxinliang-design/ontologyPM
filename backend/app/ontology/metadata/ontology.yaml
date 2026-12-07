@@ -6,7 +6,7 @@ version: v1
 definition:
   apiName: tsg-pm
   displayName: TSG PM 项目运营本体
-  version: 10.1.0
+  version: 10.2.0
   description: 把 CRM、工时与人工维护数据统一为项目运营语义模型：对象、关系、动作、函数与安全策略。
 ---
 kind: Marking
@@ -103,6 +103,15 @@ definition:
     - {value: receivable, label: 应收账款明细表}
     - {value: bad_debt, label: 已计提坏账准备}
     - {value: received_not_invoiced, label: 已回款未开票}
+---
+kind: ValueType
+version: v1
+definition:
+  apiName: CrmLatestChange
+  displayName: CRM 最近一次导入的变化
+  values:
+    - {value: new, label: 新增}
+    - {value: updated, label: 更新}
 ---
 kind: ValueType
 version: v1

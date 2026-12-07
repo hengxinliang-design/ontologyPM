@@ -580,10 +580,31 @@ export interface ProjectHealthRow {
   setup_only?: boolean;
   maintenance_missing?: string[];
   maintenance_complete?: boolean;
+  /** D86 (本体 Project.crmLatestChange): what the latest 合同 / 商机 upload changed here; null when nothing. */
+  crm_latest_change?: CrmLatestChange | null;
 }
 
-export type QuickFilter = "critical" | "over_budget" | "crm_difference" | "setup_pending" | "active" | "extra_investment";
-export type ProjectSort = "attention" | "signing" | "contract_value" | "period_effort";
+/** One field the upload changed. Amounts come as before_amount / after_amount and are null without FINANCE. */
+export interface CrmFieldChange {
+  data_type: "contract_order" | "sales_opportunity";
+  field: string;
+  label: string;
+  before?: string | number | null;
+  after?: string | number | null;
+  before_amount?: string | null;
+  after_amount?: string | null;
+}
+
+export interface CrmLatestChange {
+  kind: "new" | "updated";
+  changed_at: string;
+  /** 「新增合同；商机：可能性、状态」 — field names only, never amounts. */
+  summary: string;
+  fields: CrmFieldChange[];
+}
+
+export type QuickFilter = "critical" | "over_budget" | "crm_difference" | "setup_pending" | "active" | "extra_investment" | "crm_updated";
+export type ProjectSort = "updated" | "attention" | "signing" | "contract_value" | "period_effort";
 
 export interface ProjectHealthResponse {
   /** Markings the viewer lacks; their values are null. */

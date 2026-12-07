@@ -614,6 +614,11 @@ tr.clickable:focus-visible { outline: 3px solid rgba(40, 88, 184, .35); outline-
 .list-pill.warning { background: var(--warning-soft); color: var(--warning); }
 .list-pill.healthy { background: var(--success-soft); color: var(--success); }
 .list-pill.setup { background: #eef3f9; color: var(--text-secondary); }
+/* D86: what the latest CRM upload changed, under the project name (one line; the tooltip has all of it). */
+.project-list-table small.crm-change { display: flex; align-items: baseline; gap: 6px; max-width: 360px; margin-top: 3px; color: var(--primary); }
+.project-list-table small.crm-change span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crm-tag { flex: none; padding: 0 6px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-size: var(--fs-xs); font-weight: 700; }
+.crm-tag.new { background: var(--success-soft); color: var(--success); }
 .bar-line { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 .bar-line b { font-size: var(--fs-xs); }
 .mini-bar { display: inline-block; flex: none; width: 72px; height: 6px; overflow: hidden; border-radius: 3px; background: var(--line-subtle); }

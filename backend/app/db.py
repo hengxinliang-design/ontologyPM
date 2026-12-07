@@ -653,6 +653,7 @@ def active_filter(table: str) -> str:
 
 OBJECT_DATASETS = (
     "records",
+    "crm_import_logs",
     "finance_receivables",
     "finance_receivable_imports",
     "finance_owner_map",

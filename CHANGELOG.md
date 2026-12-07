@@ -4,6 +4,7 @@
 
 | 产品版本 | 本体版本 | 日期 | 构建包 |
 | --- | --- | --- | --- |
+| v1.61.0 | 10.2.0 | 2026-12-07 | [2026-12-07-crm-latest-changes](docs/ontology-builds/2026-12-07-crm-latest-changes.yaml) |
 | v1.60.0 | 10.1.0 | 2026-12-07 | [2026-12-07-finance-week-changes](docs/ontology-builds/2026-12-07-finance-week-changes.yaml) |
 | v1.59.1 | 10.0.0 | 2026-11-30 | —（只改界面） |
 | v1.59.0 | 10.0.0 | 2026-11-30 | —（只改界面） |
@@ -64,6 +65,16 @@
 | v1.22.0 | 7.6.0 | 2026-10-30 | [2026-10-29-logical-delete](docs/ontology-builds/2026-10-29-logical-delete.yaml) |
 | v1.21.0 | 7.5.0 | 2026-10-29 | [2026-10-29-rule-homes-and-linkages](docs/ontology-builds/2026-10-29-rule-homes-and-linkages.yaml) |
 | v1.20.0 | 7.4.0 | 2026-10-29 | [2026-10-29-milestone-span-period](docs/ontology-builds/2026-10-29-milestone-span-period.yaml) |
+
+## v1.61.0 — 项目管理 · 有更新的排在前面（本体 10.2.0）
+
+检查：后端 455 个测试（断开外网运行，不调用模型）、前端类型检查与未使用代码检查、前端 186 个测试、本体诊断（通过），以及项目管理的浏览器检查（真实上传数据）。
+
+依据：需求基线 D86–D87，构建包 [2026-12-07-crm-latest-changes](docs/ontology-builds/2026-12-07-crm-latest-changes.yaml)。用户看着数据来源页的「上次：新增 7 · 更新 12」提出：浏览项目管理清单时，有更新的项目要排在前面。
+
+- **哪些项目有更新**：最近一次合同上传、最近一次商机上传各自与上传前的快照逐条比较，口径与数据来源页的「新增 / 更新」相同（真实数据合同 7 + 12、商机 5 + 17 条全部对上）。项目带「新增」或「更新」、导入时间和改了什么，例如 APH160「合同：回款金额 0.00 万 → 8.11 万、状态 执行中 → 结束」；名称下方一行写出前两项，鼠标悬停看全部。同一文件再传一次没有变化，标记随之清除；商机上传不清除合同上传的标记。
+- **排序与筛选**：项目管理台账缺省排序改为「最近更新优先」：有更新的项目在前、导入越晚越前，其余仍按需处理优先；「需处理优先」等排序仍可选。快速筛选新增「CRM 有更新」及数量（真实数据项目 20 个、商机 14 个）。
+- **本体 10.2.0**：Project 新增 crmLatestChange、crmChangedAt、crmChangeSummary 与值类型 CrmLatestChange；Project 的来源数据加入 crm_import_logs；函数 portfolioHealth 的排序新增 updated、快速筛选新增 crm_updated。改前改后的金额受财务标记约束，变化说明只写字段名。
 
 ## v1.60.0 — 财务应收周报 · 本期与上期对比（本体 10.1.0）
 

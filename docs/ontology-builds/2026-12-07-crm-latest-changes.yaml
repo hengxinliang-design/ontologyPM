@@ -1,0 +1,77 @@
+# 本体构建包（发布稿）：项目管理 · 有更新的排在前面。本体 10.2.0（新增属性与值类型，升次版本）：
+# Project.crmLatestChange / crmChangedAt / crmChangeSummary，值类型 CrmLatestChange；Project 的 backingDatasets 加入
+# crm_import_logs（数据集同时登记到 OBJECT_DATASETS）；函数 portfolioHealth 的排序新增 updated（缺省）、快速筛选新增 crm_updated。
+# 依据：用户 2026-12-07 看着数据来源页（合同「上次：新增 7 · 更新 12 · 无变化 573」，商机「上次：新增 5 · 更新 17 · 无变化 682」）
+# 提出「对于这样有更新的数据，我们在浏览项目管理的清单数据时候，需要按照有更新的排序」。
+kind: OntologyBuild
+stage: release
+topic: CRM 最近一次合同、商机上传逐条与上传前的快照比较，项目带新增 / 更新、导入时间与变化说明，项目管理清单缺省把有更新的项目排在前面并可筛选
+ontologyVersion: 10.2.0
+date: 2026-12-07
+scope:
+  - CQ-P5 最近一次合同、商机上传改动了哪些项目？是新增还是更新，改了哪些字段、改前改后是什么？
+  - CQ-P1 项目的风险、预算消耗、回款进度、待办是什么？（项目清单的缺省顺序在有更新的项目之后仍按需处理优先回答）
+
+rules:
+  - id: R1
+    statement: 最近一次合同上传与最近一次商机上传（crm_import_logs 中各自最新的一条）各自与上传前的那份快照（snapshots 中 id 紧邻的上一份）比较同一数据类型的记录：上一份快照里没有的 record_id 为新增；业务字段（项目编号、主题、客户、分类、签约 / 预计签单日期、金额、回款金额、开票金额、所有者、可能性、阶段、状态、CRM 更新时间，与上传统计 _record_business_data 同一组，不含 merged_from_opportunity）有差异为更新，记下每个字段的改前改后；没有差异不记。两种上传各自保留，商机上传不会清除合同上传的标记。
+    basis: 用户 2026-12-07 的要求与数据来源页的「新增 / 更新 / 无变化」；每次上传都保存完整快照（sync_service.import_manual_records）；原则 5（一个概念一个口径：变化与上传统计同一比较）。
+    acceptance: 真实数据（preview 库）合同上传 13 对 12 得到新增 7、更新 12，商机上传 14 对 13 得到新增 5、更新 17，与数据来源页一致；测试中第二次上传 CHG101 回款 0 → 50,000、状态 执行中 → 结束为更新，CHG104 为新增，CHG102 不记；同一文件再上传一次后标记全部清除；之后上传一个商机，合同的两个标记仍在。
+    verifiedBy: [test_each_project_carries_what_the_latest_upload_changed, test_the_list_puts_changed_projects_first_and_each_kind_keeps_its_latest_upload]
+    ontology: [Project.crmLatestChange, Project.crmChangedAt]
+  - id: R2
+    statement: 项目的 CRM 最近一次导入的变化：项目有记录在 R1 中新增或更新时不为空；该项目的全部 CRM 记录都是新增时为「新增」，否则为「更新」；导入时间取改动它的那次上传，两次都改动时取较晚的；变化说明按合同、商机分别写「新增合同」「新增商机」与变化的字段名（「合同：回款金额、状态」），不写金额。项目清单的每一行带 crm_latest_change（kind、changed_at、summary 与逐字段的改前改后）。
+    basis: CQ-P5；原则 3（新增 / 更新是取值，做成值类型 CrmLatestChange，不是新对象）；L64（列表只标出需要看的）。
+    acceptance: 新合同 + 已有商机转为成功的项目为「更新」、说明「新增合同；商机：可能性、状态」、时间取商机上传；只有一条新合同的项目为「新增」；项目原来有商机、新增了合同为「更新」；没有变化为空。
+    verifiedBy: [test_a_project_is_new_only_when_all_its_crm_records_are_new, test_each_project_carries_what_the_latest_upload_changed]
+    ontology: [Project.crmLatestChange, Project.crmChangedAt, Project.crmChangeSummary, CrmLatestChange]
+  - id: R3
+    statement: 项目管理清单（函数 portfolioHealth）缺省排序为「最近更新优先」（updated）：R2 不为空的项目在前，导入时间越晚越前；同一次导入内、以及其余项目，按需处理优先（D74：严重、其他关注、待建档、健康），再按签约 / 预计签单日期。需处理优先、签约日期、合同额仍可选；运营监控视图仍按统计期间投入。快速筛选新增「CRM 有更新」（crm_updated），summary.quick_counts 给出数量。
+    basis: 用户 2026-12-07「需要按照有更新的排序」；D74 的需处理优先保留为第二排序键，不丢掉风险优先的顺序。
+    acceptance: 第二次合同上传后缺省排序的前两行是 CHG101、CHG104，crm_updated 数量为 2，筛选后只剩这两个；再上传一个商机后前三行是 CHG101、CHG104、OPP501；没有任何上传变化时缺省顺序与需处理优先相同（严重的 TPL149 在第一行）；meta.sort 为 updated。
+    verifiedBy: [test_the_list_puts_changed_projects_first_and_each_kind_keeps_its_latest_upload, test_attention_first_and_setup_only_rows]
+    ontology: [portfolioHealth, Project.crmLatestChange, Project.crmChangedAt]
+  - id: R4
+    statement: 变化中的金额受 FINANCE 标记约束：金额、回款金额、开票金额的改前改后以 before_amount / after_amount 传出，没有财务权限的用户为空；字段名、其他字段的改前改后与变化说明照常显示（说明本来不含金额）。
+    basis: 10.0.0、10.1.0 构建包的标记方式（_mask_finance 把以 _amount 结尾的键置空）；属性的 marking。
+    acceptance: 只有 health 权限的用户看 CHG101：回款金额的改前改后为空，状态 结束 可见，变化说明仍为「合同：回款金额、状态」。
+    verifiedBy: [test_values_of_changed_amounts_follow_the_finance_marking]
+    ontology: [Project.crmChangeSummary, portfolioHealth]
+
+exceptions:
+  - rule: R1
+    case: 系统里的第一次上传（之前没有任何快照）。
+    handling: 不比较，所有项目都不标记；否则几百个项目全部是「新增」，排序和标记失去意义。
+    basis: 「全部都是新的」不提供信息（L64）；实际系统已有快照，只在空库首次导入时出现。
+  - rule: R1
+    case: 只有 CRM 更新时间变了，其他字段都没变（真实数据中 TPL462、APH452、DFP14H 的商机）。
+    handling: 仍算更新，变化说明写「商机：CRM 更新时间」；与数据来源页的「更新 17」同口径，不另立一套。
+    basis: 上传统计把源更新时间算作业务字段；两处数字一致比少几个更容易核对（原则 5）。
+  - rule: R1
+    case: 上传的文件少了某些列（模板没有「开票金额」等）。
+    handling: 缺的列沿用上一份快照的值（_preserve_missing_upload_fields），不算变化，不会因为模板不同把所有记录标成更新。
+    basis: 既有的上传行为：缺列不是清空操作。
+  - rule: R1
+    case: 某条记录这次上传没有出现（CRM 里删除或这次没导出）。
+    handling: 手工上传是增量合并，没出现的记录保留原值、不算变化，也不标记「删除」；数据来源页同样没有删除数。
+    basis: import_manual_records 以增量方式合并，删除只来自接口同步的 deleted_record_ids。
+  - rule: R1
+    case: 商机上传时商机转为成功，系统把同项目的合同标为来自商机（merged_from_opportunity，可能性 100）。
+    handling: 只比较商机上传中的商机记录，合同这一处由系统做的标记不算合同的变化；项目仍因商机状态 跟踪 → 成功被标为更新。
+    basis: merged_from_opportunity 不在业务字段中（_record_business_data）；变化应当反映 CRM 文件的内容，不是系统的推导。
+  - rule: R2
+    case: 一条记录的项目编号改了（例如从空改成 HDS101）。
+    handling: 记录跟着新编号走，新项目标为更新、说明含「项目编号」；原来那个项目少了一条记录，但没有标记。
+    basis: 变化按记录归到它现在所属的项目；这种情况很少，数据来源页的数量仍然包含它。若之后需要，再给旧项目加「记录移出」。
+  - rule: R3
+    case: 两次上传发生在同一秒内，或同一次上传改动了多个项目。
+    handling: 导入时间相同，按需处理优先、再按签约 / 预计签单日期排列。
+    basis: 导入时间精确到秒；同一次导入内没有先后之分，风险优先是最有用的次序。
+  - rule: R3
+    case: 用户想按风险看全部项目，不想让最近更新的排前面。
+    handling: 排序选「需处理优先」即可，旧的缺省顺序完整保留；选择只在本次打开页面期间有效，下次打开回到最近更新优先。
+    basis: 用户要求缺省按有更新排序；D74 的排序作为可选项保留。
+  - rule: R4
+    case: 没有财务权限、但能看项目清单的用户。
+    handling: 看到「更新」标记和「合同：回款金额」这样的说明，但看不到改前改后的金额；变化说明故意只写字段名，不需要另外脱敏。
+    basis: 已核对 ontology.yaml 中 FINANCE 的 permissions 为 projects、crm、department（经验 L31、L68）：持有项目管理权限的人都看得到金额，只读健康度等权限的人才会遇到。

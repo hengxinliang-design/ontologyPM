@@ -61,6 +61,7 @@ import { attentionItems, planRows, planTotals, type NodeGroup, type PlanRow } fr
 import { FinanceReceivableSection, agingLabel } from "./finance/FinanceViews";
 import { SettingsPage } from "./settings/SettingsPage";
 import { DataMaintenancePage } from "./sync/DataMaintenancePage";
+import { crmChangeLine } from "./sync/crmChange";
 import { EmployeeWorktimePage } from "./worktime/EmployeeWorktimePage";
 import type {
   QuickFilter,
@@ -118,7 +119,7 @@ export function App() {
   const [masterCategory, setMasterCategory] = useState("项目");
   // D74: one-click filter, order and view of the 项目管理 list.
   const [quickFilter, setQuickFilter] = useState<QuickFilter | "">("");
-  const [projectSort, setProjectSort] = useState<ProjectSort>("attention");
+  const [projectSort, setProjectSort] = useState<ProjectSort>("updated");
   const [projectListView, setProjectListView] = useState<"ledger" | "monitor">("ledger");
   const [healthMode, setHealthMode] = useState<"month" | "range">("month");
   // Empty = the ontology's default: the latest month with work hours (D74).
@@ -531,7 +532,7 @@ function ProjectReviewCard({ analysis }: { analysis: Pick<PmAssistantResponse, "
   </article>;
 }
 
-const QUICK_LEDGER: Array<[QuickFilter, string]> = [["critical", "严重"], ["over_budget", "超预算"], ["crm_difference", "与 CRM 不一致"], ["setup_pending", "待建档"]];
+const QUICK_LEDGER: Array<[QuickFilter, string]> = [["crm_updated", "CRM 有更新"], ["critical", "严重"], ["over_budget", "超预算"], ["crm_difference", "与 CRM 不一致"], ["setup_pending", "待建档"]];
 const QUICK_MONITOR: Array<[QuickFilter, string]> = [["active", "本期有投入"], ["over_budget", "超预算"], ["extra_investment", "额外投入"]];
 const CATEGORY_TABS = ["项目", "商机", "软件佣金"] as const;
 
@@ -662,7 +663,7 @@ function ProjectWorkspace(props: {
             <button type="button" role="tab" aria-selected={monitor} className={monitor ? "on" : ""} onClick={() => switchView("monitor")}>运营监控</button>
           </div>
           {!monitor && <label>排序<select value={props.sort} onChange={e => props.setSort(e.target.value as ProjectSort)}>
-            <option value="attention">需处理优先</option><option value="signing">签约 / 预计签单日期</option><option value="contract_value">合同额</option></select></label>}
+            <option value="updated">最近更新优先</option><option value="attention">需处理优先</option><option value="signing">签约 / 预计签单日期</option><option value="contract_value">合同额</option></select></label>}
         </div>
       </div>
       {moreOpen && <div className="filters project-more-filters">
@@ -714,8 +715,11 @@ function ProjectWorkspace(props: {
 
 function ProjectCell({ row }: { row: ProjectHealthRow }) {
   const kind = row.signing_date ? ` · ${row.signing_date_kind ?? "签约"} ${row.signing_date}` : "";
+  const change = row.crm_latest_change ? crmChangeLine(row.crm_latest_change) : null;
   return <><strong className="project-name">{displayProjectName(row.project_number, row.project_name)}</strong>
-    <small>{row.project_number}{kind}{row.contract_type === "open_ended" ? " · 开口合同" : ""}</small></>;
+    <small>{row.project_number}{kind}{row.contract_type === "open_ended" ? " · 开口合同" : ""}</small>
+    {change && <small className="crm-change" title={change.full}>
+      <b className={`crm-tag ${row.crm_latest_change!.kind}`}>{change.tag}</b><span>{change.time} · {change.short}</span></small>}</>;
 }
 
 function OpenButton({ code, open }: { code: string; open?: (code: string) => void }) {

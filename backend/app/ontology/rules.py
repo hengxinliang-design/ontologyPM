@@ -263,7 +263,7 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
             maintenance_reasons=[entry["label"] for entry in item["maintenanceChecklist"] if not entry["met"]],
             commission_mark=bundle.get("commission_mark"),
             finance_lines=bundle.get("finance_lines"), finance_report_date=bundle.get("finance_report_date"),
-            finance_week=bundle.get("finance_week"),
+            finance_week=bundle.get("finance_week"), crm_changes=bundle.get("crm_changes"),
         )
         p["maintenance_checklist"] = item["maintenanceChecklist"]
         _add_ai_alerts(p, ai_items.get(item["projectNumber"], {}))
@@ -288,6 +288,10 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
             "financePreviousReceivableAmount": p.get("finance_previous_receivable_amount"),
             "financeWeekChangeAmount": p.get("finance_week_change_amount"),
             "financeDroppedOpen": p.get("finance_dropped_open", 0),
+            # D86: what the latest 合同 / 商机 uploads changed in this project.
+            "crmLatestChange": (p.get("crm_latest_change") or {}).get("kind"),
+            "crmChangedAt": (p.get("crm_latest_change") or {}).get("changed_at"),
+            "crmChangeSummary": (p.get("crm_latest_change") or {}).get("summary"),
             "receivedAmount": p["received_amount"],
             "crmSyncPendingAmount": p["crm_sync_pending_amount"],
             "crmReceiptDifference": p.get("crm_receipt_difference"),

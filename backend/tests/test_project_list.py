@@ -28,7 +28,7 @@ def test_attention_first_and_setup_only_rows(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
         result = listing(client)
         rows = {r["project_number"]: r for r in result["data"]}
-        assert result["meta"]["sort"] == "attention" and result["data"][0]["project_number"] == "TPL149", "严重 first"
+        assert result["meta"]["sort"] == "updated" and result["data"][0]["project_number"] == "TPL149", "no upload changes: 严重 first (D87)"
         assert rows["TPL149"]["setup_only"] is False and rows["TPL149"]["maintenance_complete"] is True
         zmj = rows["ZMJ113"]
         assert zmj["risk_level"] == "warning" and zmj["setup_only"] is True, "only missing setup: 待建档, not a risk"

@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from . import maintenance_rules as rules
 from .maintenance_rules import CAPPED_TYPES
 from .china_holiday_calendar import ChinaHolidayCalendarService
+from .crm_changes import latest_crm_changes
 from .db import ACTIVE_ROW, Database, active_filter
 from .finance_receivables import week_context
 from .pagination import CursorError, decode_cursor, encode_cursor
@@ -1230,6 +1231,8 @@ class ProjectRepository:
                 "SELECT * FROM finance_receivables ORDER BY report_date, sheet, seq")],
                 [dict(row) for row in connection.execute("SELECT * FROM finance_dropped_reviews")])
             latest = week["report_date"]
+            # D86: what the latest 合同 and 商机 uploads changed, record by record.
+            crm_changes = latest_crm_changes(connection)
             finance_lines: dict[str, list[dict[str, Any]]] = {}
             for line in week["current"]:
                 for code in line["project_numbers"]:
@@ -1250,6 +1253,8 @@ class ProjectRepository:
             {
                 "project_number": project_number,
                 "crm_records": grouped.get(project_number, []),
+                "crm_changes": [crm_changes[record["record_id"]] for record in grouped.get(project_number, [])
+                                if record["record_id"] in crm_changes],
                 "settings": settings.get(project_number, {}),
                 "time_entries": time_entries.get(project_number, []),
                 "milestones": milestones.get(project_number, []),
