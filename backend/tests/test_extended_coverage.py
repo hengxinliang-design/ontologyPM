@@ -247,7 +247,7 @@ def test_ontology_functions_cover_payment_health_people_and_portfolio(tmp_path):
         assert sum(portfolio["by_contract_type"].values()) == 2
 
         budget = execute(client, "projectBudgetStatus", {"project": "ZMJ113"}).json()["data"]["result"]
-        assert budget["status"] == "无上限（按确认工时结算）"
+        assert budget["status"] == "无上限（按已审批工时结算）"
         assert execute(client, "unknownFunction", {}).status_code == 404
         assert execute(client, "portfolioSummary", {"riskLevel": "purple"}).status_code == 422
 

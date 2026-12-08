@@ -22,7 +22,6 @@ INTERNAL_NONPROJECT_CODE = "TSG999"
 # Effort counts submitted and approved time; rejected entries were ruled out of the project, drafts were never submitted.
 EFFORT_APPROVAL_STATUSES = frozenset({"submitted", "approved"})
 # Excel exports carry no reliable update time, so a re-import may only move a submitted entry to a final status.
-FINAL_APPROVAL_STATUSES = frozenset({"approved", "rejected"})
 LIFECYCLE_STATUS_ORDER = ("planned", "active", "on_hold", "completed", "closed")
 
 
@@ -273,11 +272,18 @@ class ProjectRepository:
         # Callers that need the project view read it from the ontology.
         return {"project_number": project_number}
 
-    def import_time_entries(self, entries: list[dict[str, Any]]) -> dict[str, int]:
+    def import_time_entries(self, entries: list[dict[str, Any]], excel_export: bool = False) -> dict[str, Any]:
+        """``excel_export``: the entries are one timesheet Excel export (D88) — report its workflow changes and judge
+        which 流程中 entries it no longer lists."""
         now = self._now()
         imported = 0
         updated = 0
         unchanged = 0
+        seen_xlsx: set[str] = set()
+        status_changes: dict[str, int] = {}
+        reappeared = 0
+        changes: list[dict[str, Any]] = []
+        xlsx = [entry for entry in entries if str(entry["external_id"]).startswith("TIMESHEET-XLSX-")] if excel_export else []
         with self.database.connect() as connection:
             for entry in entries:
                 hours = _decimal_text(entry["hours"])
@@ -300,7 +306,8 @@ class ProjectRepository:
                 if str(entry["external_id"]).startswith("TIMESHEET-XLSX-"):
                     existing = connection.execute(
                         """
-                        SELECT external_id, approval_status FROM time_entries
+                        SELECT external_id, project_number, employee_name, work_date, approval_status,
+                               source_status, missing_since FROM time_entries
                         WHERE external_id LIKE 'TIMESHEET-XLSX-%'
                           AND employee_id=? AND project_number=? AND work_date=?
                           AND hours=? AND overtime_hours=? AND work_content=?
@@ -313,20 +320,30 @@ class ProjectRepository:
                         ),
                     ).fetchone()
                     if existing:
-                        # The workflow status may only move forward (submitted → approved / rejected):
-                        # without a reliable export time an older file must not undo an approval.
-                        if (
-                            existing["approval_status"] not in FINAL_APPROVAL_STATUSES
-                            and entry["approval_status"] in FINAL_APPROVAL_STATUSES
-                        ):
+                        seen_xlsx.add(existing["external_id"])
+                        # D88 (user 2026-12-08): 流转完成 is the OA workflow, which keeps moving; each import is the
+                        # latest export, so its status wins in both directions and every change is logged.
+                        changed = entry["approval_status"] != existing["approval_status"]
+                        reworded = (entry.get("source_status") or None) != existing["source_status"] and (
+                            changed or entry.get("source_status"))
+                        if changed or reworded or existing["missing_since"]:
                             connection.execute(
                                 """
                                 UPDATE time_entries
-                                SET approval_status=?, approved_hours=?, imported_at=?
+                                SET approval_status=?, approved_hours=?, source_status=?, missing_since=NULL, imported_at=?
                                 WHERE external_id=?
                                 """,
-                                (entry["approval_status"], approved_hours, now, existing["external_id"]),
+                                (entry["approval_status"], approved_hours, entry.get("source_status"), now,
+                                 existing["external_id"]),
                             )
+                        if changed or existing["missing_since"]:
+                            changes.append(_log_status_change(
+                                connection, existing, entry, now,
+                                "reappeared" if existing["missing_since"] and not changed else "status"))
+                            if changed:
+                                status_changes[entry["approval_status"]] = status_changes.get(entry["approval_status"], 0) + 1
+                            else:
+                                reappeared += 1
                             updated += 1
                         else:
                             unchanged += 1
@@ -345,8 +362,8 @@ class ProjectRepository:
                     INSERT INTO time_entries(
                         external_id, project_number, employee_id, employee_name,
                         work_date, hours, overtime_hours, approved_hours, approval_status,
-                        work_content, source_updated_at, imported_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        work_content, source_updated_at, imported_at, source_status
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(external_id) DO UPDATE SET
                         project_number=excluded.project_number,
                         employee_id=excluded.employee_id,
@@ -358,7 +375,8 @@ class ProjectRepository:
                         approval_status=excluded.approval_status,
                         work_content=excluded.work_content,
                         source_updated_at=excluded.source_updated_at,
-                        imported_at=excluded.imported_at
+                        imported_at=excluded.imported_at,
+                        source_status=excluded.source_status
                     """,
                     (
                         entry["external_id"],
@@ -373,16 +391,48 @@ class ProjectRepository:
                         entry["work_content"],
                         entry["source_updated_at"],
                         now,
+                        entry.get("source_status"),
                     ),
                 )
+                if str(entry["external_id"]).startswith("TIMESHEET-XLSX-"):
+                    seen_xlsx.add(entry["external_id"])
                 if existing_version:
                     updated += 1
                 elif cursor.rowcount:
                     imported += 1
                 else:
                     unchanged += 1
+            missing = self._mark_missing_pending(connection, xlsx, seen_xlsx, now) if xlsx else []
+            changes.extend(missing)
             connection.commit()
-        return {"imported": imported, "updated": updated, "unchanged": unchanged}
+        result: dict[str, Any] = {"imported": imported, "updated": updated, "unchanged": unchanged}
+        if xlsx:  # D88: what this export changed in the OA workflow status
+            result.update({"status_changes": status_changes, "missing": len(missing), "reappeared": reappeared,
+                           "changes": sorted(changes, key=lambda c: (c["kind"], c["project_number"], c["employee_name"], c["work_date"]))})
+        return result
+
+    @staticmethod
+    def _mark_missing_pending(connection: Any, xlsx: list[dict[str, Any]], seen: set[str], now: str) -> list[dict[str, Any]]:
+        """D88: a 流程中 entry this export should contain but does not — the employee changed it in OA (it came back
+        as another entry) or it was withdrawn — stops counting as effort until a later export lists it again. Only
+        dates the file covers and employees it lists are judged, so a partial export marks nothing outside itself."""
+        start = min(entry["work_date"] for entry in xlsx)
+        end = max(entry["work_date"] for entry in xlsx)
+        employees = sorted({entry["employee_id"] for entry in xlsx})
+        marks = ", ".join("?" for _ in employees)
+        rows = connection.execute(
+            f"""SELECT external_id, project_number, employee_name, work_date, approval_status, source_status, missing_since
+                FROM time_entries
+                WHERE external_id LIKE 'TIMESHEET-XLSX-%' AND approval_status = 'submitted' AND missing_since IS NULL
+                  AND work_date BETWEEN ? AND ? AND employee_id IN ({marks})""",
+            (start, end, *employees)).fetchall()
+        marked = []
+        for row in rows:
+            if row["external_id"] in seen:
+                continue
+            connection.execute("UPDATE time_entries SET missing_since=? WHERE external_id=?", (now, row["external_id"]))
+            marked.append(_log_status_change(connection, row, None, now, "missing"))
+        return marked
 
     def _ensure_worktime_baseline(self) -> None:
         with self.database.connect() as connection:
@@ -1480,7 +1530,24 @@ def _signed_year(record: dict[str, Any]) -> int | None:
 
 
 def _counts_as_effort(row: dict[str, Any]) -> bool:
-    return row.get("approval_status") in EFFORT_APPROVAL_STATUSES
+    # D88: a 流程中 entry the latest export no longer lists does not count until it is listed again.
+    return row.get("approval_status") in EFFORT_APPROVAL_STATUSES and not row.get("missing_since")
+
+
+def _log_status_change(connection: Any, existing: Any, entry: dict[str, Any] | None, now: str, kind: str) -> dict[str, Any]:
+    """D88: one row per change an import made to an Excel time entry's workflow status; returned for the import result."""
+    change = {
+        "project_number": existing["project_number"], "employee_name": existing["employee_name"],
+        "work_date": existing["work_date"], "kind": kind,
+        "from_status": existing["approval_status"], "to_status": entry["approval_status"] if entry else existing["approval_status"],
+        "from_text": existing["source_status"], "to_text": entry.get("source_status") if entry else existing["source_status"],
+    }
+    connection.execute(
+        """INSERT INTO time_entry_status_changes(external_id, project_number, employee_name, work_date, change_kind,
+               from_status, to_status, from_text, to_text, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (existing["external_id"], change["project_number"], change["employee_name"], change["work_date"], kind,
+         change["from_status"], change["to_status"], change["from_text"], change["to_text"], now))
+    return change
 
 
 def _effort_entries(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

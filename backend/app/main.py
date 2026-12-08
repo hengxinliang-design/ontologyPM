@@ -786,7 +786,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         try:
             entries = parse_timesheet_xlsx_base64(payload["content_base64"])
-            result = project_repository.import_time_entries(entries)
+            result = project_repository.import_time_entries(entries, excel_export=True)
             background.add_task(ontology_service.warm_index)
             return {
                 **result,

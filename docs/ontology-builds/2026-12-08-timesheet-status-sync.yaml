@@ -1,0 +1,81 @@
+# 本体构建包（发布稿）：工时流程状态随每次导入更新，「客户确认」改称「已审批 / 审批中」。本体 10.3.0（新增属性，升次版本）：
+# TimeEntry.sourceStatus / missingSince；ApprovalStatus 的 submitted、approved 改显示名为「审批中」「已审批」；Project
+# customerConfirmedPersonDays、confirmationGapPersonDays 改显示名为「已审批人天」「审批中人天」（apiName 不变）；
+# Employee 与 TimeEntry 的已审批工时改显示名；TimeEntry.countsAsEffort 增加「最新导出中不再出现」不计入的条件。
+# 依据：用户 2026-12-08 查 SEY101 张静翔 3 人天「待客户确认」的来源后指出：
+# 「『流转完成』是内部审批流程（OA）的状态，这个应该会随着时间后续又会变化，所以可能每次导入员工工时数据，针对这部分状态的
+# 数据，要根据导入的全量数据做针对性的迭代更新」；并选定：以最新文件为准、不再导出的标记且不计投入、改称已审批 / 审批中。
+kind: OntologyBuild
+stage: release
+topic: 每次导入员工工时 Excel，按这份全量导出更新每条工时的 OA 流程状态（双向、逐条列出变化），审批中却不再出现的记录标记并暂不计入投入；「客户确认」改称「已审批 / 审批中」
+ontologyVersion: 10.3.0
+date: 2026-12-08
+scope:
+  - CQ-T1 这次导入改变了哪些工时的审批状态？从什么变成什么（OA 原文）？
+  - CQ-T2 某个项目「审批中」的工时卡在 OA 的哪一步？是谁、哪几天？
+  - CQ-T3 哪些审批中的工时在最新导出中已经不存在（员工改了或撤回），因此不该再计入投入？
+  - CQ-P1 项目的风险、预算消耗、回款进度、待办是什么？（「审批中人天」的含义从客户确认改为内部审批）
+
+rules:
+  - id: R1
+    statement: 工时 Excel（旧版「流程状态」格式）每一行保存 OA 流程状态原文（TimeEntry.sourceStatus，去掉首尾空格，空单元格为空）；「流转完成」为已审批，含「驳回」或「拒绝」为已驳回，其余为审批中（口径不变）。导出明细格式没有流程状态列，原文为空、按流转完成处理。
+    basis: 用户 2026-12-08 选择保留原文（「Yes, keep it」）；xlsx_timesheet._approval_status 的既有映射；原则 6（每个属性写清来源）。
+    acceptance: 上传「张静翔 2026-07-01 审批中」后该条 source_status 为「审批中」、approval_status 为 submitted；再次上传同一行状态为「部门经理审批」后原文更新为「部门经理审批」，状态仍为 submitted，不算状态变化；10.3.0 之前导入的记录原文为空，下一次导入时补上。
+    verifiedBy: [test_the_status_wording_is_kept_and_the_latest_export_wins, test_an_entry_imported_before_the_wording_was_kept_gets_it_from_the_next_export]
+    ontology: [TimeEntry.sourceStatus, TimeEntry.approvalStatus]
+  - id: R2
+    statement: 重新导入时，同一条工时（员工、项目、日期、工时、加班、工作内容相同）以最新文件的状态为准，两个方向都更新（审批中 → 已审批、已审批 → 审批中 / 已驳回）；已审批工时随状态重算。每一处状态变化写入 time_entry_status_changes（工时、改前改后的状态与原文、时间），导入结果给出 status_changes（按新状态计数）、updated 与逐条 changes。取消原来「已审批的不会退回」（FINAL_APPROVAL_STATUSES）的单向规则。
+    basis: 用户 2026-12-08 选「以最新文件为准（推荐）」：OA 状态会随时间变化，导入的是全量数据；原则 1（变化要留痕可追溯）。
+    acceptance: 第一次上传审批中、第二次上传流转完成：updated 1、status_changes {approved:1}、changes 一条「审批中 → 流转完成」，已审批工时 8.00；第三次上传回到审批中：status_changes {submitted:1}，已审批工时 0.00；格式改写后的同一文件（test_api）也按最新状态更新。
+    verifiedBy: [test_the_status_wording_is_kept_and_the_latest_export_wins, test_excel_reimport_follows_the_latest_export_both_ways, test_import_timesheet_xlsx_upload]
+    ontology: [TimeEntry, TimeEntry.approvalStatus, TimeEntry.approvedHours]
+  - id: R3
+    statement: 一份导出覆盖的日期范围内、它列出的员工名下，库里状态为审批中、没有被这份文件匹配到的 Excel 工时，标记「最新导出中不再出现」（TimeEntry.missingSince = 导入时间），不再计入投入（countsAsEffort 为否），导入结果给出 missing 数与逐条变化；之后的导出再次列出它时清除标记、恢复计入，记为 reappeared。已审批、已驳回的记录不做这个判断。
+    basis: 用户 2026-12-08 选「标记为不再导出，不计投入（推荐）」：审批中的记录在 OA 里改了内容会以新记录出现，旧记录若继续计入会重复。
+    acceptance: 两条审批中上传后，第二次只上传其中一条（内容改写为另一条）：未出现的一条 missing_since 有值、countsAsEffort 为否，项目已填报人天不含它，missing 1；第三次两条都上传：标记清除，reappeared 1，恢复计入。
+    verifiedBy: [test_a_pending_entry_the_export_no_longer_lists_stops_counting_until_it_is_listed_again]
+    ontology: [TimeEntry.missingSince, TimeEntry.countsAsEffort]
+  - id: R4
+    statement: 「流转完成」是内部 OA 审批，不是客户确认。界面、函数说明与风险文字中的「客户确认人天 / 待客户确认 / 确认缺口」一律改称「已审批人天 / 审批中」；口径与 apiName 不变（customerConfirmedPersonDays、confirmationGapPersonDays 保留以免破坏接口）。项目「投入」标签的人员行给出审批中工时卡在哪个 OA 步骤（pending_statuses：原文、条数、起止日期，原文为空的列在最后，标「流程状态未记录」）。
+    basis: 用户 2026-12-08 选「改为『已审批 / 审批中』（推荐）」；原则 5（一个概念一个名字，名字要与业务含义一致）；原则 8（只改显示名属于非破坏性改动）。
+    acceptance: ApprovalStatus 的 submitted、approved 标签为「审批中」「已审批」；Project 两个属性显示名为「已审批人天」「审批中人天」；风险原因含「审批中」不含「客户」；张静翔的 pending_statuses 为 [审批中 · 1 条 · 2026-07-01]；前端 pendingWording（detailModel.test.ts）对多种状态写「部门经理审批 2 条、流程状态未记录 1 条」。
+    verifiedBy: [test_the_labels_say_approval_not_customer_confirmation]
+    ontology: [ApprovalStatus, Project.customerConfirmedPersonDays, Project.confirmationGapPersonDays, Employee.approvedHours, TimeEntry.approvedHours]
+
+exceptions:
+  - rule: R1
+    case: 导出明细格式（没有「流程状态」列）。
+    handling: 原文为空，状态按流转完成处理（与之前一致）；用这种格式重新导入一条原来审批中的记录，会把它更新为已审批，并在变化中列出（原文为空时显示「已审批」）。
+    basis: 导出明细只导出已完成流程的工时（xlsx_timesheet 的既有假设）。
+  - rule: R1
+    case: 10.3.0 之前导入的工时（preview 库 2026-11-19 导入的 27 条审批中，216 小时）。
+    handling: 原文为空，界面写「流程状态未记录」，提示下次导入工时 Excel 后补上；不回填猜测的原文。
+    basis: 原文只能来自文件；猜测会把「部门经理审批」之类的真实步骤写错。
+  - rule: R2
+    case: 上传的是一份比库里更旧的导出。
+    handling: 仍以这份文件为准，状态会退回到旧值；每一条退回都列在导入结果的变化里，用户能看到并重新上传新文件纠正。
+    basis: 系统无法从文件判断导出时间；「以最新上传为准」简单可预期，留痕让误操作可发现、可纠正。
+  - rule: R2
+    case: 只有原文变了、状态没变（审批中 → 部门经理审批）。
+    handling: 更新原文，不算状态变化，不写变化记录，计入 unchanged。
+    basis: 变化列表只列影响计入的状态变化，避免每次导入都列出几十条流程步骤推进（L64：只标出需要看的）。
+  - rule: R2
+    case: 员工在 OA 里改了工时或工作内容。
+    handling: 语义匹配不到原记录，新内容作为一条新工时导入；原记录若仍在审批中，按 R3 标为不再出现；原记录若已审批，保持不变。
+    basis: 匹配键包含工时和内容（既有规则）；已审批记录被改的情况由 R3 的边界处理，不在本次扩大范围。
+  - rule: R3
+    case: 部分导出（只导了一个部门或一周）。
+    handling: 只判断这份文件的日期范围和文件中出现的员工；范围外、或文件里没有的员工的记录一律不标记。
+    basis: 防止一份局部导出把全公司审批中的工时都标为不再出现。
+  - rule: R3
+    case: 文件范围内某员工的已审批记录没有出现。
+    handling: 不标记，继续计入。
+    basis: 已审批是流程终点，导出缺失更可能是筛选条件不同；用户只要求处理审批中的记录。
+  - rule: R3
+    case: 接口同步或手工录入的工时（external_id 不以 TIMESHEET-XLSX- 开头）。
+    handling: 不参与不再出现的判断。
+    basis: 它们不来自工时 Excel，Excel 是否列出与它们无关。
+  - rule: R4
+    case: 外部系统或 PM Assistant 函数仍以 customerConfirmedPersonDays 等 apiName 取数。
+    handling: apiName 与返回字段名（customer_confirmed_person_days、confirmation_gap_*）不变，只改显示名和说明。
+    basis: 原则 8：改名属于破坏性变更要升主版本；只改显示名为非破坏性，本次与新增属性一起升次版本。

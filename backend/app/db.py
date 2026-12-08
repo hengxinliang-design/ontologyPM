@@ -243,7 +243,24 @@ CREATE TABLE IF NOT EXISTS time_entries (
         CHECK (approval_status IN ('draft', 'submitted', 'approved', 'rejected')),
     work_content TEXT NOT NULL,
     source_updated_at TEXT NOT NULL,
-    imported_at TEXT NOT NULL
+    imported_at TEXT NOT NULL,
+    source_status TEXT,
+    missing_since TEXT
+);
+
+-- D88: every change an Excel import made to a time entry's OA workflow status (流程状态).
+CREATE TABLE IF NOT EXISTS time_entry_status_changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    external_id TEXT NOT NULL,
+    project_number TEXT NOT NULL,
+    employee_name TEXT NOT NULL,
+    work_date TEXT NOT NULL,
+    change_kind TEXT NOT NULL CHECK (change_kind IN ('status', 'missing', 'reappeared')),
+    from_status TEXT NOT NULL,
+    to_status TEXT NOT NULL,
+    from_text TEXT,
+    to_text TEXT,
+    changed_at TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_time_project_date
@@ -789,6 +806,10 @@ class Database:
             connection.execute(
                 "ALTER TABLE time_entries ADD COLUMN overtime_hours TEXT NOT NULL DEFAULT '0.00'"
             )
+        if "source_status" not in time_entry_columns:  # D88: the Excel 流程状态 as written; null for older imports
+            connection.execute("ALTER TABLE time_entries ADD COLUMN source_status TEXT")
+        if "missing_since" not in time_entry_columns:  # D88: 流程中 but no longer in the latest export
+            connection.execute("ALTER TABLE time_entries ADD COLUMN missing_since TEXT")
         baseline_columns = {
             row["name"]
             for row in connection.execute("PRAGMA table_info(worktime_baseline_config)").fetchall()

@@ -113,8 +113,8 @@ function BudgetView({ result, label }: { result: Json; label: Labeler }) {
       <Stat label="预算人天" value={days(result.plannedPersonDays)} hint={result.budgetHours ? `${result.budgetHours} 小时` : undefined} />
       <Stat label="已填报人天" value={days(result.reportedPersonDays)} />
       <Stat label="剩余人天" value={days(result.remainingPersonDays)} tone={Number(result.remainingPersonDays) < 0 ? "bad" : "neutral"} />
-      <Stat label="客户确认人天" value={days(result.customerConfirmedPersonDays)} />
-      <Stat label="确认缺口" value={days(result.confirmationGapPersonDays)} tone={Number(result.confirmationGapPersonDays) > 0 ? "warn" : "good"} />
+      <Stat label="已审批人天" value={days(result.customerConfirmedPersonDays)} />
+      <Stat label="审批中" value={days(result.confirmationGapPersonDays)} tone={Number(result.confirmationGapPersonDays) > 0 ? "warn" : "good"} />
       {result.billablePersonDays !== null && result.billablePersonDays !== undefined && <Stat label="可结算人天" value={days(result.billablePersonDays)} />}
     </div>
   </div>;
@@ -237,8 +237,8 @@ function UtilizationView({ result }: { result: Json }) {
     <Meter label="工时利用率" percent={percentOf(assessment.utilization_percent)} tone={HEALTH_TONE[String(assessment.status)]} caption={`填报 ${assessment.reported_hours} / 基线 ${assessment.baseline_hours} 小时`} />
     <div className="fr-stats">
       <Stat label="填报工时" value={hours(assessment.reported_hours)} hint={days(assessment.reported_person_days)} />
-      <Stat label="确认工时" value={hours(assessment.approved_hours)} hint={days(assessment.approved_person_days)} />
-      <Stat label="确认缺口" value={hours(assessment.confirmation_gap_hours)} tone={Number(assessment.confirmation_gap_hours) > 0 ? "warn" : "good"} />
+      <Stat label="已审批工时" value={hours(assessment.approved_hours)} hint={days(assessment.approved_person_days)} />
+      <Stat label="审批中" value={hours(assessment.confirmation_gap_hours)} tone={Number(assessment.confirmation_gap_hours) > 0 ? "warn" : "good"} />
       <Stat label="加班" value={hours(assessment.overtime_hours)} />
       <Stat label="记录数" value={`${assessment.entry_count ?? 0} 条`} />
       <Stat label="参与项目" value={`${assessment.project_count ?? 0} 个`} />
@@ -457,7 +457,7 @@ function ProjectOverviewView({ result, label }: { result: Json; label: Labeler }
       <Stat label="管理干预" value={`${openInterventions.length} 项未关闭`} hint={Number(result.overdue_interventions) ? `${result.overdue_interventions} 项逾期` : undefined} tone={Number(result.overdue_interventions) ? "bad" : "neutral"} />
       <Stat label="待办" value={`${result.pending_todos ?? 0} 项`} hint={result.next_todo ? `下一项：${(result.next_todo as Json).name}（${(result.next_todo as Json).label}）` : undefined} />
     </div>
-    <Meter label="预算使用率" percent={percentOf(result.budget_utilization)} caption={result.planned_person_days ? `已填报 ${result.reported_person_days} / 预算 ${result.planned_person_days} 人天 · 客户确认 ${result.customer_confirmed_person_days} 人天` : "未设置预算人天"} />
+    <Meter label="预算使用率" percent={percentOf(result.budget_utilization)} caption={result.planned_person_days ? `已填报 ${result.reported_person_days} / 预算 ${result.planned_person_days} 人天 · 已审批 ${result.customer_confirmed_person_days} 人天` : "未设置预算人天"} />
     {(reasons.length > 0 || alerts.length > 0) && <Section title="风险原因（规则）与提醒">
       <ul className="fr-alerts">{alerts.map((alert, index) => <li key={`${alert.code}-${index}`} className={String(alert.severity)}>
         <div><strong>{String(alert.title)}</strong><Badge tone={alert.severity === "critical" ? "bad" : "warn"}>{alert.severity === "critical" ? "严重" : "关注"}</Badge></div>
@@ -489,7 +489,7 @@ function ProjectOverviewView({ result, label }: { result: Json; label: Labeler }
           <td>{String(row.overtime_person_days)}</td><td>{pct(row.project_effort_share_percent)}</td><td>{String(row.active_month_count ?? "—")}</td></tr>)}</tbody></table>
     </Fold>
     <Fold title="月度工时" count={`${months.length} 个月`}>
-      <table className="fr-table"><thead><tr><th>月份</th><th>填报人天</th><th>确认人天</th><th>确认缺口</th><th>加班人天</th><th>记录数</th></tr></thead>
+      <table className="fr-table"><thead><tr><th>月份</th><th>填报人天</th><th>已审批人天</th><th>审批中人天</th><th>加班人天</th><th>记录数</th></tr></thead>
         <tbody>{months.map(row => <tr key={String(row.month)}><td>{String(row.month)}</td><td>{String(row.reported_person_days)}</td><td>{String(row.approved_person_days)}</td>
           <td>{String(row.confirmation_gap_person_days)}</td><td>{String(row.overtime_person_days)}</td><td>{String(row.entry_count)}</td></tr>)}</tbody></table>
     </Fold>

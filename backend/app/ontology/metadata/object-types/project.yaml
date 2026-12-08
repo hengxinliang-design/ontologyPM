@@ -68,9 +68,9 @@ definition:
     - {apiName: crmReceiptDifference, displayName: 系统与 CRM 回款差额, type: money, sourceKind: derived, source: 系统确认到账合计 − CRM 已回款；只比较在系统中维护回款节点的项目，否则为空。CRM 为准、人工滞后更新，差额只作提醒，不计入风险（D72）, marking: FINANCE, derivedFrom: projectFacts, unit: yuan}
     - {apiName: crmReceiptCheck, displayName: CRM 回款比对, type: enum, valueType: CrmReceiptCheck, sourceKind: derived, source: 差额为 0 为一致；系统多于 CRM 为「CRM 尚未更新」；CRM 多于系统为「系统未确认到账」；没有回款节点为空（D72）, derivedFrom: projectFacts}
     - {apiName: plannedPersonDays, displayName: 预算人天, type: decimal, sourceKind: manual, source: project_settings.planned_person_days, unit: personDay}
-    - {apiName: reportedPersonDays, displayName: 已填报人天, type: decimal, sourceKind: derived, source: Σ(正常工时 + 加班工时) / 项目每人天小时数（默认 8，可配置）；只计有效工时：已提交和已确认计入（不以审批通过为前提），已驳回和草稿不计入, derivedFrom: projectFacts, unit: personDay}
-    - {apiName: customerConfirmedPersonDays, displayName: 客户确认人天, type: decimal, sourceKind: derived, source: 仅审批状态为 approved 的 approved_hours 之和 / 每人天小时数, derivedFrom: projectFacts, unit: personDay}
-    - {apiName: confirmationGapPersonDays, displayName: 确认缺口人天, type: decimal, sourceKind: derived, source: max(已填报 − 客户确认，0)；已驳回和草稿不在已填报中，缺口只剩已提交待确认的工时, derivedFrom: projectFacts, unit: personDay}
+    - {apiName: reportedPersonDays, displayName: 已填报人天, type: decimal, sourceKind: derived, source: Σ(正常工时 + 加班工时) / 项目每人天小时数（默认 8，可配置）；只计有效工时：审批中和已审批计入（不以审批通过为前提），已驳回、草稿和最新导出中不再出现的审批中工时不计入, derivedFrom: projectFacts, unit: personDay}
+    - {apiName: customerConfirmedPersonDays, displayName: 已审批人天, type: decimal, sourceKind: derived, source: 仅审批状态为已审批（工时 Excel 流程状态为流转完成，即内部 OA 审批完成，不是客户确认）的 approved_hours 之和 / 每人天小时数；apiName 沿用旧名（D88）, derivedFrom: projectFacts, unit: personDay}
+    - {apiName: confirmationGapPersonDays, displayName: 审批中人天, type: decimal, sourceKind: derived, source: max(已填报 − 已审批，0)；已驳回、草稿和最新导出中不再出现的不在已填报中，只剩 OA 流程尚未流转完成的工时（D88）, derivedFrom: projectFacts, unit: personDay}
     - {apiName: budgetUtilization, displayName: 预算使用率, type: percent, sourceKind: derived, source: 已填报人天 / 预算人天 × 100%；按工作量结算的项目不参与预算规则, derivedFrom: projectFacts, unit: percent}
     - {apiName: milestoneTotal, displayName: 里程碑数, type: integer, sourceKind: derived, source: count(milestones)，不含已删除（标记失效）的里程碑, derivedFrom: projectFacts, unit: count}
     - {apiName: milestoneCompleted, displayName: 已完成里程碑, type: integer, sourceKind: derived, source: count(milestones where completed), derivedFrom: projectFacts, unit: count}
@@ -88,7 +88,7 @@ definition:
     - {apiName: maintenanceComplete, displayName: 人工维护完整, type: boolean, sourceKind: derived, source: 对象类型声明的维护要求全部满足（项目类型、预算人天、项目经理、计划起止、里程碑；项目经理与计划起止不适用于售前阶段和已结束、已关闭的项目；见 maintenanceRequirements）, derivedFrom: maintenanceStatus}
     - {apiName: maintenanceGapCount, displayName: 待维护项数, type: integer, sourceKind: derived, source: 未满足的维护要求数, derivedFrom: maintenanceStatus, unit: count}
     - {apiName: maintenanceChecklist, displayName: 维护清单, type: json, sourceKind: derived, source: 每条适用的维护要求及是否已维护、由哪个动作维护, derivedFrom: maintenanceStatus}
-    - {apiName: riskLevel, displayName: 风险等级, type: enum, valueType: RiskLevel, sourceKind: derived, source: 严重：预算使用率 > 100%、里程碑或回款节点逾期；关注：回款缺口过了预计到账日期（D71）、财务应收逾期 91 天以上或列入已计提坏账（D78）、使用率达到运营口径的预算关注线、项目类型或预算未设置、计划中/执行中无里程碑、存在工时确认缺口, derivedFrom: projectFacts}
+    - {apiName: riskLevel, displayName: 风险等级, type: enum, valueType: RiskLevel, sourceKind: derived, source: 严重：预算使用率 > 100%、里程碑或回款节点逾期；关注：回款缺口过了预计到账日期（D71）、财务应收逾期 91 天以上或列入已计提坏账（D78）、使用率达到运营口径的预算关注线、项目类型或预算未设置、计划中/执行中无里程碑、存在审批中的工时, derivedFrom: projectFacts}
     - {apiName: riskReasons, displayName: 风险原因（规则）, type: json, sourceKind: derived, source: 风险规则引擎判定的原因；AI 的结论不在这里，见「AI 关注事项」（D53）, derivedFrom: projectFacts}
     - {apiName: aiAttention, displayName: AI 关注事项, type: json, sourceKind: derived, source: 经批准有效的 AI 风险标记、待批准的 AI 提案、依据涉及本项目或已分解到本项目的部门策略（AI）及本项目落实干预的状态；与规则判定分开，不影响风险等级（D53、D65）, derivedFrom: projectFacts}
     - {apiName: conversionDate, displayName: 签约日, type: date, sourceKind: derived, source: 最早的合同签订日, derivedFrom: projectInvestment}

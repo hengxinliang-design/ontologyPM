@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectDetail, TodoEvent } from "../types";
-import { attentionItems, effortMonths, planRows, planTotals, timeProgress } from "./detailModel";
+import { attentionItems, effortMonths, pendingWording, planRows, planTotals, timeProgress } from "./detailModel";
 
 const deadline = (urgency: string, days: number, label: string) => ({ urgency, days_remaining: days, label });
 
@@ -108,5 +108,19 @@ describe("project detail drawer model", () => {
     expect(budgetSpentIn).toBe("2026-07");
     expect(timeProgress("2025-11-01", "2026-12-31", "2026-11-28")).toBeCloseTo(92.2, 1);
     expect(timeProgress(null, "2026-12-31")).toBeNull();
+  });
+});
+
+describe("pendingWording", () => {
+  it("names the OA status the pending entries are in, and says when it was not recorded", () => {
+    expect(pendingWording([])).toBeNull();
+    expect(pendingWording([{ status: "部门经理审批", entry_count: 3, first_date: "2026-11-03", last_date: "2026-11-05" }])?.text).toBe("部门经理审批 · 3 条");
+    const mixed = pendingWording([
+      { status: "部门经理审批", entry_count: 2, first_date: "2026-11-03", last_date: "2026-11-03" },
+      { status: null, entry_count: 1, first_date: "2026-11-10", last_date: "2026-11-10" },
+    ]);
+    expect(mixed?.text).toBe("部门经理审批 2 条、流程状态未记录 1 条");
+    expect(mixed?.title).toContain("部门经理审批：2 条，2026-11-03");
+    expect(mixed?.title).toContain("下次导入工时 Excel 后补上");
   });
 });

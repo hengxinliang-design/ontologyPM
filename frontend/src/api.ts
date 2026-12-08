@@ -1,4 +1,4 @@
-import type { AuthenticatedUser, AuthSession, ChinaHolidayCalendarResponse, ContractType, CrmImportLogsResponse, EmployeeWorktimeResponse, LifecycleStatus, ManagedUser, MenuPermission, PmAssistantResponse, PortfolioResponse, ProjectDetail, ProjectHealthResponse, RecordsResponse, ResourceOperationsResponse, SyncStatus, UserRole, WorktimeBaseline } from "./types";
+import type { AuthenticatedUser, AuthSession, ChinaHolidayCalendarResponse, ContractType, CrmImportLogsResponse, EmployeeWorktimeResponse, LifecycleStatus, ManagedUser, MenuPermission, PmAssistantResponse, PortfolioResponse, ProjectDetail, ProjectHealthResponse, RecordsResponse, ResourceOperationsResponse, SyncStatus, TimesheetImportResult, UserRole, WorktimeBaseline } from "./types";
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "";
 const API_TOKEN = import.meta.env.VITE_API_TOKEN ?? "";
@@ -235,13 +235,7 @@ export async function updateWorktimeBaseline(payload: Partial<WorktimeBaseline>)
   return response.data;
 }
 
-export async function importTimeEntriesXlsx(file: File): Promise<{
-  imported: number;
-  unchanged: number;
-  parsed: number;
-  filename?: string;
-  date_range?: { start: string; end: string };
-}> {
+export async function importTimeEntriesXlsx(file: File): Promise<TimesheetImportResult> {
   const content_base64 = await fileToBase64(file);
   return request("/api/v1/time-entries/import-xlsx", {
     method: "POST",

@@ -2,9 +2,9 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import type { ChangeEvent } from "react";
 import { fetchResourceOperations, importTimeEntriesXlsx } from "../api";
 import { MonthPicker } from "../components/MonthPicker";
-import type { EmployeeWorktimeResponse, ResourceOperationRow, WorktimeBaseline } from "../types";
+import type { EmployeeWorktimeResponse, ResourceOperationRow, TimeEntryStatusChange, WorktimeBaseline } from "../types";
 import {
-  aboveOverload, days, fixed, internalTime, projectSplit, shownExtras, STATUS_ORDER, STATUS_TONE, statusCounts, statusRules, visibleRows
+  aboveOverload, changeLine, days, fixed, importSummary, internalTime, projectSplit, shownExtras, STATUS_ORDER, STATUS_TONE, statusCounts, statusRules, visibleRows
 } from "./worktimeModel";
 import type { WorktimeSort, WorktimeStatus } from "./worktimeModel";
 import "./worktime.css";
@@ -35,7 +35,7 @@ export function EmployeeWorktimePage(props: {
   const [sort, setSort] = useState<WorktimeSort>("low");
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [importing, setImporting] = useState(false);
-  const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string; changes?: TimeEntryStatusChange[] } | null>(null);
   const [resources, setResources] = useState<ResourceOperationRow[] | null>(null);
 
   // Per-project days and internal time: the same period's 资源运营监控 rows (a year is its months as a range).
@@ -74,9 +74,7 @@ export function EmployeeWorktimePage(props: {
       await props.refresh();
       const latestMonth = result.date_range?.end.slice(0, 7);
       if (latestMonth) { props.setPeriod("month"); props.setMonth(latestMonth); }
-      const range = result.date_range ? `；数据范围 ${result.date_range.start} 至 ${result.date_range.end}` : "";
-      const unchanged = result.unchanged > 0 ? `，${result.unchanged} 条已存在保持不变` : "";
-      setNotice({ kind: "success", text: `新增 ${result.imported} 条记录${unchanged}${range}。${latestMonth ? `已切换到 ${latestMonth}。` : ""}` });
+      setNotice({ kind: "success", text: `${importSummary(result)}。${latestMonth ? `已切换到 ${latestMonth}。` : ""}`, changes: result.changes });
     } catch (err) {
       setNotice({ kind: "error", text: err instanceof Error ? err.message : "请检查 Excel 格式后重试" });
     } finally {
@@ -96,7 +94,9 @@ export function EmployeeWorktimePage(props: {
     </div>
 
     {notice && <div className={`wt-notice ${notice.kind}`} role="status">
-      <div><b>{notice.kind === "success" ? "导入完成" : "导入未完成"}</b><p>{notice.text}</p></div>
+      <div><b>{notice.kind === "success" ? "导入完成" : "导入未完成"}</b><p>{notice.text}</p>
+        {notice.changes && notice.changes.length > 0 && <details className="wt-changes"><summary>查看 {notice.changes.length} 条审批状态变化</summary>
+          <ul>{notice.changes.map(change => <li key={`${change.kind}-${change.project_number}-${change.employee_name}-${change.work_date}-${change.from_status}-${change.to_status}`}>{changeLine(change)}</li>)}</ul></details>}</div>
       <button type="button" aria-label="关闭导入提示" onClick={() => setNotice(null)}>×</button>
     </div>}
 
@@ -134,7 +134,7 @@ export function EmployeeWorktimePage(props: {
     <section className="panel wt-panel" aria-labelledby="wt-list">
       <div className="wt-list-head">
         <div><h2 id="wt-list">{status ? `${status} ${counts[status]} 人` : `全部 ${total} 人`}</h2>
-          <p>{[!extras.overtime && !extras.gap ? "本期没有加班和待确认工时，相关列已隐藏" : "", canSeeProjects ? "点姓名看各项目的人天" : "各项目人天在资源运营监控中查看（需要该菜单权限）"].filter(Boolean).join("；")}。</p></div>
+          <p>{[!extras.overtime && !extras.gap ? "本期没有加班和审批中的工时，相关列已隐藏" : "", canSeeProjects ? "点姓名看各项目的人天" : "各项目人天在资源运营监控中查看（需要该菜单权限）"].filter(Boolean).join("；")}。</p></div>
         <div className="wt-list-tools">
           <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索员工姓名" aria-label="搜索员工姓名" />
           <div className="wt-seg" role="group" aria-label="排序">
@@ -145,7 +145,7 @@ export function EmployeeWorktimePage(props: {
       </div>
       <div className="table-wrap"><table className="wt-table">
         <thead><tr><th>员工</th><th className="wt-bar-col">项目工时利用率</th><th className="num">填报人天</th>
-          {extras.overtime && <th className="num">加班人天</th>}{extras.gap && <th className="num">待确认人天</th>}
+          {extras.overtime && <th className="num">加班人天</th>}{extras.gap && <th className="num">审批中人天</th>}
           <th className="num">项目</th><th className="num">记录</th><th>评价</th></tr></thead>
         <tbody>
           {props.loading && !rows.length ? <tr><td colSpan={columns} className="wt-muted">正在加载…</td></tr> : shown.map(row => {

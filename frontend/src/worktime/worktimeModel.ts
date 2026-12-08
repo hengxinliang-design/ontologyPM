@@ -1,4 +1,4 @@
-import type { EmployeeWorktimeRow, ResourceOperationRow, WorktimeBaseline } from "../types";
+import type { EmployeeWorktimeRow, ResourceOperationRow, TimeEntryStatusChange, TimesheetImportResult, WorktimeBaseline } from "../types";
 
 // 员工工时数据 (v1.58): who filled in how much of their capacity. The rating itself comes from the server
 // (resources.worktime_status); these helpers only count, order and explain it. No model call happens here.
@@ -63,3 +63,24 @@ export function internalTime(rows: ResourceOperationRow[]): Array<{ name: string
 
 export const days = (hours: string | number | null | undefined) => (Number(hours ?? 0) / 8);
 export const fixed = (value: number) => value.toFixed(2);
+
+const APPROVAL_LABEL: Record<string, string> = { approved: "已审批", submitted: "审批中", rejected: "已驳回" };
+export const approvalLabel = (status: string) => APPROVAL_LABEL[status] ?? status;
+
+// D88: the OA 流程状态 follows the latest export. The notice says what the upload changed, in plain counts.
+export function importSummary(result: TimesheetImportResult): string {
+  const parts = [`新增 ${result.imported} 条记录`];
+  const statusTotal = Object.values(result.status_changes ?? {}).reduce((sum, n) => sum + n, 0);
+  if (statusTotal > 0) parts.push(`${statusTotal} 条审批状态有变化（${Object.entries(result.status_changes ?? {}).filter(([, n]) => n > 0).map(([status, n]) => `${n} 条变为${approvalLabel(status)}`).join("、")}）`);
+  if (result.reappeared) parts.push(`${result.reappeared} 条重新出现，恢复计入`);
+  if (result.missing) parts.push(`${result.missing} 条审批中的记录在这份导出中不再出现，暂不计入`);
+  if (result.unchanged > 0) parts.push(`${result.unchanged} 条已存在保持不变`);
+  return parts.join("，") + (result.date_range ? `；数据范围 ${result.date_range.start} 至 ${result.date_range.end}` : "");
+}
+
+export function changeLine(change: TimeEntryStatusChange): string {
+  const who = `${change.work_date} ${change.employee_name} · ${change.project_number}`;
+  if (change.kind === "missing") return `${who}：${approvalLabel(change.from_status)}，最新导出中不再出现`;
+  const from = change.kind === "reappeared" ? "不再出现" : (change.from_text || approvalLabel(change.from_status));
+  return `${who}：${from} → ${change.to_text || approvalLabel(change.to_status)}`;
+}

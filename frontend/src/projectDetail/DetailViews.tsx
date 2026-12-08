@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { ProjectDetail } from "../types";
 import { agingLabel } from "../finance/FinanceViews";
 import { projectChange } from "../finance/weekModel";
-import { effortMonths, timeProgress } from "./detailModel";
+import { effortMonths, pendingWording, timeProgress } from "./detailModel";
 import "./projectDetail.css";
 
 export type DetailTab = "overview" | "plan" | "effort";
@@ -94,8 +94,8 @@ export function EffortCard({ project, openEffort }: { project: ProjectDetail; op
     </div>}
     <dl className="detail-pairs">
       {used != null && <div><dt>占预算</dt><dd className={used > 100 ? "danger" : ""}>{used.toFixed(0)}%</dd></div>}
-      <div><dt>客户已确认</dt><dd>{days(actual - gap)} 人天</dd></div>
-      {gap > 0 && <div><dt>待客户确认</dt><dd className="warning">{days(gap)} 人天</dd></div>}
+      <div><dt>已审批</dt><dd>{days(actual - gap)} 人天</dd></div>
+      {gap > 0 && <div><dt>审批中</dt><dd className="warning">{days(gap)} 人天</dd></div>}
       <div><dt>参与人员</dt><dd>{project.pmo_resource_summary?.participant_count ?? 0} 人{overtime > 0 ? ` · 加班 ${days(overtime)} 人天` : " · 无加班"}</dd></div>
     </dl>
     {recent.length > 1 && peak > 0 && <>
@@ -132,15 +132,15 @@ export function EffortTab({ project, hoursToDays, entryDays, excludedLabel }: {
   return <>
     <section className="detail-card" aria-labelledby="effort-months-title">
       <div className="detail-card-head wrap"><div><h3 id="effort-months-title">每月投入</h3>
-        <small>累计 {days(actual)} 人天{budget > 0 ? `，预算 ${days(budget)} 人天${budgetSpentIn ? `在 ${Number(budgetSpentIn.slice(5))} 月用完` : ""}` : ""}；客户已确认 {days(actual - gap)} 人天</small></div>
-        {anyGap && <div className="chart-legend"><span><i className="confirmed" />客户已确认</span><span><i className="gap" />待客户确认</span></div>}</div>
+        <small>累计 {days(actual)} 人天{budget > 0 ? `，预算 ${days(budget)} 人天${budgetSpentIn ? `在 ${Number(budgetSpentIn.slice(5))} 月用完` : ""}` : ""}；已审批 {days(actual - gap)} 人天（OA 流转完成）</small></div>
+        {anyGap && <div className="chart-legend"><span><i className="confirmed" />已审批</span><span><i className="gap" />审批中</span></div>}</div>
       {months.length > 0 && peak > 0 ? <>
         <div className="month-chart" role="img" aria-label={`每月投入人天：${months.map(month => `${month.month} ${month.reported_person_days}`).join("，")}`}
           style={{ gridTemplateColumns: `repeat(${months.length}, minmax(0, 1fr))` }}>
           {months.map(month => {
             const reported = Number(month.reported_person_days || 0);
             const monthGap = Math.max(0, Number(month.confirmation_gap_person_days || 0));
-            return <div key={month.month} className="month-col" title={`${month.month}：填报 ${month.reported_person_days} 人天，确认 ${month.approved_person_days} 人天`}>
+            return <div key={month.month} className="month-col" title={`${month.month}：填报 ${month.reported_person_days} 人天，已审批 ${month.approved_person_days} 人天`}>
               <span className={reported === peak ? "top" : ""}>{reported >= 100 ? reported.toFixed(0) : reported.toFixed(1).replace(/\.0$/, "")}</span>
               {monthGap > 0 && <i className="gap" style={{ height: `${pct(monthGap, peak) * 0.85}%` }} />}
               <i className="confirmed" style={{ height: `${pct(reported - monthGap, peak) * 0.85}%` }} />
@@ -156,14 +156,14 @@ export function EffortTab({ project, hoursToDays, entryDays, excludedLabel }: {
     <section className="detail-card flush" aria-labelledby="effort-people-title">
       <div className="detail-card-head padded"><div><h3 id="effort-people-title">参与人员 {project.pmo_resource_summary?.participant_count ?? people.length} 人</h3>
         <small>按投入人天排序；{overtime ? "含加班投入" : "全员无加班"}。未配置成本单价，成本以人天计</small></div></div>
-      {people.length > 0 ? <div className="table-wrap"><table className="people-table"><thead><tr><th>人员</th><th>参与月份</th><th className="num">投入</th>{overtime && <th className="num">其中加班</th>}<th className="share">占项目投入</th><th className="num">待客户确认</th></tr></thead><tbody>
+      {people.length > 0 ? <div className="table-wrap"><table className="people-table"><thead><tr><th>人员</th><th>参与月份</th><th className="num">投入</th>{overtime && <th className="num">其中加班</th>}<th className="share">占项目投入</th><th className="num">审批中</th></tr></thead><tbody>
         {shown.map(row => <tr key={`${row.employee_id ?? "name"}-${row.employee_name}`}>
           <td><strong>{row.employee_name}</strong>{row.employee_name === project.project_manager && <small> 项目经理</small>}</td>
           <td>{row.active_month_count} 个月</td>
           <td className="num">{row.reported_person_days} 人天</td>
           {overtime && <td className="num">{Number(row.overtime_person_days) > 0 ? `${row.overtime_person_days} 人天` : "—"}</td>}
           <td className="share"><div className="share-cell"><span className="people-share"><i style={{ width: `${Math.min(100, row.project_effort_share_percent)}%` }} /></span><span>{row.project_effort_share_percent}%</span></div></td>
-          <td className={`num ${Number(row.confirmation_gap_person_days) > 0 ? "warning" : "muted"}`}>{Number(row.confirmation_gap_person_days) > 0 ? `${row.confirmation_gap_person_days} 人天` : "—"}</td>
+          <PendingCell row={row} />
         </tr>)}
         {rest.length > 0 && <tr><td colSpan={overtime ? 6 : 5} className="fold-cell"><button type="button" className="link-button" onClick={() => setAllPeople(!allPeople)}>
           {allPeople ? "只看前 8 人" : `其余 ${rest.length} 人，共 ${days(restDays)} 人天（${restShare.toFixed(1)}%）· 展开`}</button></td></tr>}
@@ -171,28 +171,44 @@ export function EffortTab({ project, hoursToDays, entryDays, excludedLabel }: {
     </section>
 
     <section className="detail-card flush" aria-labelledby="effort-entries-title">
-      <div className="detail-card-head padded"><div><h3 id="effort-entries-title">工时填报明细</h3><small>默认收起；有待确认或不计入工时的月份会标出来</small></div></div>
+      <div className="detail-card-head padded"><div><h3 id="effort-entries-title">工时填报明细</h3><small>默认收起；有审批中或不计入工时的月份会标出来</small></div></div>
       {[...months].reverse().map(month => {
         const monthGap = Number(month.confirmation_gap_person_days || 0);
         const flagged = monthGap > 0 || month.excluded_entry_count > 0;
         return <div key={month.month} className={`entry-month ${flagged ? "flagged" : ""}`}>
           <button type="button" aria-expanded={open === month.month} onClick={() => setOpen(open === month.month ? "" : month.month)}>
             <span><b>{month.month}</b><small>{month.entry_count} 条 · {month.reported_person_days} 人天{Number(month.overtime_person_days) > 0 ? `（含加班 ${month.overtime_person_days}）` : ""}
-              {monthGap > 0 ? <em className="warning"> · {days(monthGap)} 人天待客户确认</em> : " · 已全部确认"}
+              {monthGap > 0 ? <em className="warning"> · {days(monthGap)} 人天审批中</em> : " · 已全部审批"}
               {month.excluded_entry_count > 0 ? ` · 不计入 ${month.excluded_entry_count} 条（${month.excluded_person_days} 人天）` : ""}</small></span>
             <span className="entry-toggle">{open === month.month ? "收起" : "展开"}</span>
           </button>
           {open === month.month && <ul className="entry-list">{month.entries.map(item => <li key={item.external_id}>
             <time>{item.work_date}</time>
-            <strong>{item.employee_name}{excludedLabel(item.approval_status) && <small className="mini-state excluded"> {excludedLabel(item.approval_status)} · 不计入</small>}</strong>
+            <strong>{item.employee_name}<EntryState item={item} excludedLabel={excludedLabel} /></strong>
             <span className="entry-content" title={item.work_content ?? ""}>{item.work_content}</span>
-            <span className="num">{entryDays(item)}{hoursToDays(item.approved_hours) !== entryDays(item) ? ` / 确认 ${hoursToDays(item.approved_hours)}` : ""}</span>
+            <span className="num">{entryDays(item)}{hoursToDays(item.approved_hours) !== entryDays(item) ? ` / 已审批 ${hoursToDays(item.approved_hours)}` : ""}</span>
           </li>)}</ul>}
         </div>;
       })}
       {months.length === 0 && <p className="detail-empty padded">暂无月度工时数据</p>}
     </section>
   </>;
+}
+
+/** D88: a person's 审批中 days with the 流程状态 wording behind them. */
+function PendingCell({ row }: { row: ProjectDetail["pmo_resource_rows"][number] }) {
+  if (!(Number(row.confirmation_gap_person_days) > 0)) return <td className="num muted">—</td>;
+  const wording = pendingWording(row.pending_statuses);
+  return <td className="num warning" title={wording?.title}>{row.confirmation_gap_person_days} 人天{wording && <small className="pending-wording">{wording.text}</small>}</td>;
+}
+
+/** D88: why an entry does not count, or the 流程状态 of one still in approval. */
+function EntryState({ item, excludedLabel }: { item: ProjectDetail["monthly_time_entries"][number]["entries"][number]; excludedLabel: (status: string) => string | undefined }) {
+  if (item.missing_since) return <small className="mini-state excluded" title={`${item.missing_since.slice(0, 10)} 导入的工时 Excel 中不再出现；之后的文件又列出时恢复计入`}> 最新导出中不再出现 · 不计入</small>;
+  const excluded = excludedLabel(item.approval_status);
+  if (excluded) return <small className="mini-state excluded"> {excluded} · 不计入</small>;
+  if (item.approval_status === "submitted") return <small className="mini-state pending"> 审批中{item.source_status && item.source_status !== "审批中" ? `：${item.source_status}` : ""}</small>;
+  return null;
 }
 
 function Tick() {

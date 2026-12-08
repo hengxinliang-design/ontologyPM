@@ -84,9 +84,9 @@ ERP 软件代理销售的佣金不需要交付管理，单独成为主数据类�
 | 工时记录按月查看 | 本体浏览器的工时记录页按工作日期所在月份筛选，打开时默认显示最近有工时的月份，可切换为全部月份；接口不带月份时仍返回全部记录（本体 7.3.0） | `TimeEntry` 的 period（dateProperty = workDate） |
 | 里程碑按月份跨度查看 | 选择起始月份（可再选结束月份），列出计划开始至计划完成与该区间有重叠的里程碑；开始日为空按结束日计；不看完成状态（本体 7.4.0） | `Milestone` 的 period（startProperty / endProperty，range） |
 | 实际工时 | 有效工时的正常填报工时加加班工时；不以审批通过为前提 | `Project.reportedPersonDays` |
-| 客户确认工时 | 只汇总审批状态为 approved 的 approved_hours；Excel 流转完成记录的确认工时等于正常工时加加班 | `Project.customerConfirmedPersonDays` |
+| 已审批工时 | 只汇总审批状态为 approved（OA 流转完成，内部审批，不是客户确认）的 approved_hours；Excel 流转完成记录的已审批工时等于正常工时加加班 | `Project.customerConfirmedPersonDays` |
 | 实际人天 | 实际工时除以项目每人天小时数（默认 8，可在项目配置中修改）；员工统计用 `OperatingPolicy.standardHoursPerDay` | `Project.hoursPerPersonDay` |
-| 待确认缺口 | max（实际工时 − 客户确认工时，0），人天缺口再除以适用的每日小时数；已驳回和草稿不在实际工时中，缺口只剩已提交待确认的部分 | `Project.confirmationGapPersonDays` |
+| 审批中 | max（实际工时 − 已审批工时，0），人天再除以适用的每日小时数；已驳回、草稿和「最新导出中不再出现」的不在实际工时中，只剩 OA 审批中的部分 | `Project.confirmationGapPersonDays` |
 | 工作日 | 周一至周五为基础，扣除落在工作日的法定节假日，加上落在周末的调休补班日，起止日期都计入 | `workingCalendar()` |
 | 周期基线工时 | 周期工作日乘以标准每日小时数。节假日订阅不可用且没有缓存时，只按周一至周五计算；有旧缓存时用旧缓存并标记过期 | `workingCalendar()` 的 `available`、`stale` |
 
@@ -423,6 +423,16 @@ ERP 软件代理销售的佣金不需要交付管理，单独成为主数据类�
 | 项目的变化 | 项目的全部 CRM 记录都是新增为「新增」，否则为「更新」；导入时间取改动它的那次上传（两次都改动取较晚的）；变化说明按合同、商机写「新增合同」与字段名，不写金额；改前改后的金额受 FINANCE 标记约束 | `Project.crmLatestChange`、`crmChangedAt`、`crmChangeSummary` |
 | 清单排序 | 缺省「最近更新优先」：有变化的项目在前，导入越晚越前；同一次导入内与其余项目按需处理优先（11.6），再按签约 / 预计签单日期；需处理优先、签约日期、合同额仍可选 | 函数 `portfolioHealth` 的 `sort=updated` |
 | 快速筛选 | 「CRM 有更新」：只看最近一次上传改动过的项目，按钮显示数量 | `quickFilter=crm_updated` |
+
+### 11.10 员工工时 · 审批状态随每次导入更新（本体 10.3.0，D88–D89）
+
+| 规则 | 口径 | 本体位置 |
+| --- | --- | --- |
+| 流程状态原文 | 旧版工时 Excel 每行的「流程状态」原样保存；流转完成为已审批，含驳回 / 拒绝为已驳回，其余为审批中。导出明细格式没有这一列，按流转完成处理，原文为空 | `TimeEntry.sourceStatus`、`approvalStatus` |
+| 以最新文件为准 | 同一条工时（员工、项目、日期、工时、加班、内容相同）重新导入时按这份文件的状态更新，两个方向都更新；已审批工时随之重算；只有原文变化不算状态变化 | `TimeEntry.approvalStatus`、`approvedHours` |
+| 变化留痕 | 每处状态变化写入 `time_entry_status_changes`；导入结果给出按新状态的计数、重新出现数、不再出现数和逐条变化（员工工时数据页的导入提示可展开查看） | 数据表 `time_entry_status_changes` |
+| 不再出现 | 文件日期范围内、文件列出的员工名下，审批中的 Excel 工时这份文件没有列出：标记「最新导出中不再出现」，不计入投入；之后的文件再次列出时恢复。已审批、已驳回和非 Excel 工时不做这个判断 | `TimeEntry.missingSince`、`countsAsEffort` |
+| 名称 | 「客户确认人天 / 待客户确认 / 确认缺口」改称「已审批人天 / 审批中」，口径与 apiName 不变；项目投入标签写出审批中的工时卡在哪个流程步骤 | `Project.customerConfirmedPersonDays`、`confirmationGapPersonDays` 的显示名 |
 
 ## 12. 角色与数据范围（本体 7.7.0）
 

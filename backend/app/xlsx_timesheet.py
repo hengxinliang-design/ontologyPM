@@ -106,6 +106,8 @@ def parse_timesheet_xlsx(workbook_bytes: bytes) -> list[dict[str, Any]]:
                 "approval_status": approval_status,
                 "work_content": work_content,
                 "source_updated_at": f"{work_date}T00:00:00+08:00",
+                # D88: the 流程状态 as written in the file; the 导出明细 format has no such column.
+                "source_status": (str(raw_status).strip() or None) if source_kind == "legacy" and raw_status is not None else None,
                 "_case": str(raw_case).strip() if raw_case not in (None, "") else "",
             }
         )

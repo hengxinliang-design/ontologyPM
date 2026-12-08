@@ -8,6 +8,7 @@
 .wt-notice { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 12px; font-size: var(--fs-sm); }
 .wt-notice.success { background: #e6f4ef; color: #0d6e59; }
 .wt-notice.error { background: #fdecea; color: #9a3412; }
+.wt-changes { margin-top: 6px; }.wt-changes summary { cursor: pointer; font-weight: 600; }.wt-changes ul { max-height: 220px; overflow: auto; margin: 6px 0 0; padding-left: 18px; font-size: var(--fs-xs); line-height: 1.6; }
 .wt-notice > div { flex: 1; }
 .wt-notice p { margin: 2px 0 0; }
 .wt-notice button { width: 28px; height: 28px; border: 0; border-radius: 7px; background: none; color: inherit; cursor: pointer; font-size: var(--fs-md); }

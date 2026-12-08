@@ -4,6 +4,7 @@
 
 | 产品版本 | 本体版本 | 日期 | 构建包 |
 | --- | --- | --- | --- |
+| v1.62.0 | 10.3.0 | 2026-12-08 | [2026-12-08-timesheet-status-sync](docs/ontology-builds/2026-12-08-timesheet-status-sync.yaml) |
 | v1.61.0 | 10.2.0 | 2026-12-07 | [2026-12-07-crm-latest-changes](docs/ontology-builds/2026-12-07-crm-latest-changes.yaml) |
 | v1.60.0 | 10.1.0 | 2026-12-07 | [2026-12-07-finance-week-changes](docs/ontology-builds/2026-12-07-finance-week-changes.yaml) |
 | v1.59.1 | 10.0.0 | 2026-11-30 | —（只改界面） |
@@ -65,6 +66,18 @@
 | v1.22.0 | 7.6.0 | 2026-10-30 | [2026-10-29-logical-delete](docs/ontology-builds/2026-10-29-logical-delete.yaml) |
 | v1.21.0 | 7.5.0 | 2026-10-29 | [2026-10-29-rule-homes-and-linkages](docs/ontology-builds/2026-10-29-rule-homes-and-linkages.yaml) |
 | v1.20.0 | 7.4.0 | 2026-10-29 | [2026-10-29-milestone-span-period](docs/ontology-builds/2026-10-29-milestone-span-period.yaml) |
+
+## v1.62.0 — 员工工时 · 审批状态随每次导入更新（本体 10.3.0）
+
+检查：后端 459 个测试（断开外网运行，不调用模型）、前端类型检查与未使用代码检查、前端 189 个测试、前端构建、本体诊断（通过），以及项目详情「投入」标签的浏览器检查（preview 库）。
+
+依据：需求基线 D88–D89，构建包 [2026-12-08-timesheet-status-sync](docs/ontology-builds/2026-12-08-timesheet-status-sync.yaml)。用户查 SEY101 张静翔 3 人天「待客户确认」的来源后指出：「流转完成」是内部 OA 审批，会随时间变化，每次导入要按全量数据迭代更新。
+
+- **以最新文件为准**：重新导入时同一条工时按这份文件的状态更新，两个方向都更新（取消「已审批不会退回」）；保存 OA 流程状态原文（如「部门经理审批」），每处状态变化留痕。
+- **不再出现的记录**：文件日期范围内、文件中出现的员工名下，审批中的记录这份文件没有列出时标记「最新导出中不再出现」，不计入投入；之后再次列出时恢复。已审批、已驳回的不做这个判断。
+- **导入提示**：员工工时数据页导入后写出审批状态变化、重新出现、不再出现的条数，可展开查看每一条（日期、员工、项目、改前 → 改后）。
+- **改名**：「客户确认人天 / 待客户确认 / 确认缺口」全部改称「已审批人天 / 审批中」，口径不变；项目「投入」标签的人员行写出审批中的工时卡在哪个流程步骤，此前导入的写「流程状态未记录」，下次导入后补上。
+- **本体 10.3.0**：TimeEntry 新增 sourceStatus、missingSince；ApprovalStatus 与相关属性只改显示名，apiName 不变；新数据表 time_entry_status_changes。
 
 ## v1.61.0 — 项目管理 · 有更新的排在前面（本体 10.2.0）
 

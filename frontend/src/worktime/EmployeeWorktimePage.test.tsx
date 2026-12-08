@@ -40,7 +40,7 @@ describe("员工工时数据 (v1.58)", () => {
     const html = page();
     expect(html.indexOf("程伟")).toBeLessThan(html.indexOf("孔伟"));
     expect(html).not.toContain("加班人天");
-    expect(html).toContain("本期没有加班和待确认工时");
+    expect(html).toContain("本期没有加班和审批中的工时");
   });
 
   it("without the 资源运营监控 menu, names are not expandable and the page says where the split is", () => {

@@ -18,14 +18,14 @@ definition:
     - {apiName: employeeId, displayName: 员工编号, type: string, sourceKind: system, source: time_entries.employee_id, searchable: true}
     - {apiName: employeeName, displayName: 姓名, type: string, sourceKind: system, source: time_entries.employee_name, searchable: true}
     - {apiName: entryCount, displayName: 工时条数, type: integer, sourceKind: derived, source: count(time_entries), unit: count}
-    - {apiName: reportedHours, displayName: 累计填报工时, type: decimal, sourceKind: derived, source: Σ(hours + overtime_hours)，只计有效工时（已提交、已确认；已驳回和草稿不计入）, marking: PERSONNEL, unit: hour}
-    - {apiName: approvedHours, displayName: 累计确认工时, type: decimal, sourceKind: derived, source: Σ approved_hours(approved), marking: PERSONNEL, unit: hour}
+    - {apiName: reportedHours, displayName: 累计填报工时, type: decimal, sourceKind: derived, source: Σ(hours + overtime_hours)，只计有效工时（审批中、已审批；已驳回、草稿和最新导出中不再出现的审批中工时不计入）, marking: PERSONNEL, unit: hour}
+    - {apiName: approvedHours, displayName: 累计已审批工时, type: decimal, sourceKind: derived, source: Σ approved_hours(approved), marking: PERSONNEL, unit: hour}
     - {apiName: projectCount, displayName: 参与项目数, type: integer, sourceKind: derived, source: count(distinct project_number)（含 TSG999 等内部代码）, unit: count}
-    - {apiName: projectEffortShares, displayName: 项目投入占比, type: json, sourceKind: derived, source: 按项目代码的有效工时（正常 + 加班，只计已提交和已确认）及占该员工全部有效工时的百分比，从多到少；内部代码标为内部，名称取 CRM 主题, marking: PERSONNEL}
+    - {apiName: projectEffortShares, displayName: 项目投入占比, type: json, sourceKind: derived, source: 按项目代码的有效工时（正常 + 加班，只计审批中和已审批）及占该员工全部有效工时的百分比，从多到少；内部代码标为内部，名称取 CRM 主题, marking: PERSONNEL}
     - {apiName: statMonth, displayName: 统计月份, type: string, sourceKind: derived, source: 所选月份（YYYY-MM）；未选时为最近有工时的月份, periodic: true}
     - {apiName: monthEntryCount, displayName: 当月工时条数, type: integer, sourceKind: derived, source: count(当月 time_entries), unit: count, periodic: true}
     - {apiName: monthReportedHours, displayName: 当月填报工时, type: decimal, sourceKind: derived, source: 当月 Σ(hours + overtime_hours)，只计有效工时, marking: PERSONNEL, unit: hour, periodic: true}
-    - {apiName: monthApprovedHours, displayName: 当月确认工时, type: decimal, sourceKind: derived, source: 当月 Σ approved_hours(approved), marking: PERSONNEL, unit: hour, periodic: true}
+    - {apiName: monthApprovedHours, displayName: 当月已审批工时, type: decimal, sourceKind: derived, source: 当月 Σ approved_hours(approved), marking: PERSONNEL, unit: hour, periodic: true}
     - {apiName: monthProjectCount, displayName: 当月参与项目数, type: integer, sourceKind: derived, source: 当月有有效工时的项目代码数（含 TSG999 等内部代码）, unit: count, periodic: true}
     - {apiName: monthProjectEffortShares, displayName: 当月项目投入占比, type: json, sourceKind: derived, source: 当月按项目代码的有效工时及占当月全部有效工时的百分比，口径同项目投入占比, marking: PERSONNEL, periodic: true}
     - {apiName: firstWorkDate, displayName: 首次填报, type: date, sourceKind: derived, source: min(work_date)}
@@ -61,10 +61,12 @@ definition:
     - {apiName: workDate, displayName: 工作日期, type: date, sourceKind: system, source: time_entries.work_date}
     - {apiName: hours, displayName: 填报工时, type: decimal, sourceKind: system, source: time_entries.hours, marking: PERSONNEL, unit: hour}
     - {apiName: overtimeHours, displayName: 加班工时, type: decimal, sourceKind: system, source: time_entries.overtime_hours, marking: PERSONNEL, unit: hour}
-    - {apiName: approvedHours, displayName: 确认工时, type: decimal, sourceKind: system, source: time_entries.approved_hours, marking: PERSONNEL, unit: hour}
-    - {apiName: approvalStatus, displayName: 审批状态, type: enum, valueType: ApprovalStatus, sourceKind: system, source: time_entries.approval_status}
-    - {apiName: countsAsEffort, displayName: 计入有效工时, type: boolean, sourceKind: derived, source: 审批状态为已提交或已确认时为是；已驳回和草稿为否，不计入项目实际人天、预算使用率、员工利用率和投入成本}
+    - {apiName: approvedHours, displayName: 已审批工时, type: decimal, sourceKind: system, source: time_entries.approved_hours, marking: PERSONNEL, unit: hour}
+    - {apiName: approvalStatus, displayName: 审批状态, type: enum, valueType: ApprovalStatus, sourceKind: system, source: time_entries.approval_status；每次导入工时 Excel 以文件中的流程状态为准更新（D88）}
+    - {apiName: sourceStatus, displayName: 流程状态（原文）, type: string, sourceKind: system, source: time_entries.source_status；工时 Excel「流程状态」列的原文。审批状态由它换算：流转完成（内部 OA 审批完成）为已审批，含驳回或拒绝为已驳回，其余为审批中；每次导入以最新文件为准，状态可以前进也可以倒回，每次变化记入 time_entry_status_changes；导出明细格式没有这一列，按流转完成处理、原文为空；2026-12-08 之前导入的工时没有保存原文，重新导入同一文件后补上（D88）}
+    - {apiName: countsAsEffort, displayName: 计入有效工时, type: boolean, sourceKind: derived, source: 审批状态为审批中或已审批、且没有被标为最新导出中不再出现时为是；已驳回、草稿和不再出现的为否，不计入项目实际人天、预算使用率、员工利用率和投入成本}
     - {apiName: costPhase, displayName: 成本类别, type: enum, valueType: CostPhase, sourceKind: derived, source: 按项目代码的商机结论与签约日划分, derivedFrom: costObjectInvestment}
+    - {apiName: missingSince, displayName: 最新导出中不再出现, type: datetime, sourceKind: system, source: time_entries.missing_since；审批中的工时在之后导入的工时 Excel 中找不到（只看该文件覆盖的日期范围和其中出现的员工）时记下导入时间，不再计入有效工时；之后的文件又列出时清空、恢复计入（D88）}
     - {apiName: workContent, displayName: 工作内容, type: string, sourceKind: system, source: time_entries.work_content, searchable: true}
     - {apiName: sourceUpdatedAt, displayName: 源更新时间, type: datetime, sourceKind: system, source: time_entries.source_updated_at}
 ---

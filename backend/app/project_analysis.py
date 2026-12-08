@@ -82,8 +82,8 @@ def fact_sheet(project: dict[str, Any], enum_labels: dict[str, dict[str, str]]) 
             + (f"，使用率 {Decimal(str(usage)).quantize(Decimal('0.1'))}%" if usage not in (None, "") else ""))
     else:
         add(f"预算：未设置预算人天（{'开口合同按工作量结算，不设上限' if project.get('contract_type') == 'open_ended' else '尚未维护'}）")
-    add(f"工时：已填报 {_days(actual)} 人天，客户确认 {_days(project.get('customer_confirmed_person_days'))} 人天，"
-        f"确认缺口 {_days(project.get('confirmation_gap_person_days'))} 人天")
+    add(f"工时：已填报 {_days(actual)} 人天，已审批 {_days(project.get('customer_confirmed_person_days'))} 人天，"
+        f"审批中 {_days(project.get('confirmation_gap_person_days'))} 人天")
     months = [m for m in project.get("monthly_time_entries", []) if m.get("month")][:3]
     if months:
         add("近 3 个月填报：" + "，".join(f"{m['month']} {_days(m.get('reported_person_days'))} 人天" for m in months))

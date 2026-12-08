@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aboveOverload, internalTime, projectSplit, shownExtras, statusCounts, statusRules, visibleRows } from "./worktimeModel";
+import { aboveOverload, changeLine, importSummary, internalTime, projectSplit, shownExtras, statusCounts, statusRules, visibleRows } from "./worktimeModel";
 import type { EmployeeWorktimeRow, ResourceOperationRow } from "../types";
 
 const row = (employee_name: string, utilization_percent: string, status: EmployeeWorktimeRow["status"], extra: Partial<EmployeeWorktimeRow> = {}): EmployeeWorktimeRow => ({
@@ -52,5 +52,20 @@ describe("project split", () => {
     expect(split.internalDays).toBe(5);
     expect(internalTime([resource])).toEqual([{ name: "程伟", days: 5, entries: 6 }]);
     expect(projectSplit(undefined, 18).projects).toEqual([]);
+  });
+});
+
+describe("timesheet import notice", () => {
+  it("says how many statuses changed, which reappeared and which the export no longer lists", () => {
+    const text = importSummary({ imported: 2, unchanged: 5, parsed: 9, status_changes: { approved: 3, submitted: 1 }, missing: 1, reappeared: 1, date_range: { start: "2026-11-01", end: "2026-11-30" } });
+    expect(text).toBe("新增 2 条记录，4 条审批状态有变化（3 条变为已审批、1 条变为审批中），1 条重新出现，恢复计入，1 条审批中的记录在这份导出中不再出现，暂不计入，5 条已存在保持不变；数据范围 2026-11-01 至 2026-11-30");
+    expect(importSummary({ imported: 0, unchanged: 0, parsed: 0 })).toBe("新增 0 条记录");
+  });
+  it("shows each change with the OA wording when the file had it", () => {
+    const base = { project_number: "SEY101", employee_name: "张静翔", work_date: "2026-11-03" };
+    expect(changeLine({ ...base, kind: "status", from_status: "submitted", to_status: "approved", from_text: "部门经理审批", to_text: "流转完成" })).toBe("2026-11-03 张静翔 · SEY101：部门经理审批 → 流转完成");
+    expect(changeLine({ ...base, kind: "status", from_status: "submitted", to_status: "approved" })).toBe("2026-11-03 张静翔 · SEY101：审批中 → 已审批");
+    expect(changeLine({ ...base, kind: "missing", from_status: "submitted", to_status: "submitted" })).toBe("2026-11-03 张静翔 · SEY101：审批中，最新导出中不再出现");
+    expect(changeLine({ ...base, kind: "reappeared", from_status: "submitted", to_status: "submitted", to_text: "部门经理审批" })).toBe("2026-11-03 张静翔 · SEY101：不再出现 → 部门经理审批");
   });
 });

@@ -215,6 +215,18 @@ export interface TimeEntry {
   approved_hours: string;
   approval_status: string;
   work_content: string;
+  /** D88: the Excel 流程状态 as written (null: imported before it was kept, or the 导出明细 format). */
+  source_status?: string | null;
+  /** D88: 审批中 but the latest export no longer lists it — not counted until it is listed again. */
+  missing_since?: string | null;
+}
+
+/** D88: the 流程状态 wording behind one person's 审批中 days. */
+export interface PendingStatus {
+  status: string | null;
+  entry_count: number;
+  first_date: string;
+  last_date: string;
 }
 
 export interface MonthlyTimeEntries {
@@ -258,6 +270,7 @@ export interface PmoResourceRow {
   project_effort_share_percent: number;
   overtime_ratio_percent: number;
   monthly_average_person_days: string;
+  pending_statuses?: PendingStatus[];
 }
 
 export type FinanceAgingBucket = "none" | "normal" | "doubtful" | "1_30" | "31_60" | "61_90" | "91_plus";
@@ -777,3 +790,27 @@ export interface ResourceOperationsResponse {
   };
 }
 
+
+export interface TimeEntryStatusChange {
+  project_number: string;
+  employee_name: string;
+  work_date: string;
+  kind: "status" | "missing" | "reappeared";
+  from_status: string;
+  to_status: string;
+  from_text?: string | null;
+  to_text?: string | null;
+}
+
+export interface TimesheetImportResult {
+  imported: number;
+  updated?: number;
+  unchanged: number;
+  parsed: number;
+  filename?: string;
+  date_range?: { start: string; end: string };
+  status_changes?: Record<string, number>;
+  missing?: number;
+  reappeared?: number;
+  changes?: TimeEntryStatusChange[];
+}

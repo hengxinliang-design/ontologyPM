@@ -1,7 +1,7 @@
 """Effective worktime (ontology 5.1.0, build package docs/ontology-builds/2026-10-28-effective-worktime.yaml).
 
-Submitted and approved time is effort; rejected and draft entries stay stored but count nowhere. Excel re-imports may
-move a submitted entry to approved or rejected, never back.
+Submitted and approved time is effort; rejected and draft entries stay stored but count nowhere. Excel re-imports follow
+the latest export in both directions (D88, 10.3.0); before that they only moved a submitted entry forward.
 """
 import base64
 import shutil
@@ -61,7 +61,9 @@ def test_rejected_and_draft_entries_do_not_count_as_effort(tmp_path):
         assert cost_object["total_person_days"] == "41.50"
 
 
-def test_excel_reimport_moves_approval_status_forward_only(tmp_path):
+def test_excel_reimport_follows_the_latest_export_both_ways(tmp_path):
+    """D88 (user 2026-12-08) replaces R4's forward-only rule: 流转完成 is the OA workflow, which keeps moving, so each
+    export's status wins — an approval can be withdrawn, a rejected entry resubmitted and approved."""
     pending = ["王殿忠", "TSG", "2026-01-13", "MKT800", "", "0.5", "返回保定", "进行中"]
     approved = pending[:7] + ["流转完成"]
     rejected = ["王殿忠", "TSG", "2026-01-14", "MKT800", "", "0.5", "现场培训", "驳回"]
@@ -70,19 +72,16 @@ def test_excel_reimport_moves_approval_status_forward_only(tmp_path):
         project = client.get("/api/v1/projects/MKT800").json()["data"]
         assert (project["reported_hours"], project["customer_confirmed_hours"]) == ("4.00", "0.00"), "rejected is not effort"
 
-        # R4: the approval arrives with the next export.
         assert upload(client, approved) == {"imported": 0, "updated": 1, "unchanged": 0}
         project = client.get("/api/v1/projects/MKT800").json()["data"]
-        assert (project["reported_hours"], project["customer_confirmed_hours"]) == ("4.00", "4.00")
-        assert project["confirmation_gap_hours"] == "0.00"
+        assert (project["reported_hours"], project["customer_confirmed_hours"], project["confirmation_gap_hours"]) == ("4.00", "4.00", "0.00")
 
-        # An older export cannot undo the approval, and a rejected entry is not overwritten either.
-        assert upload(client, pending) == {"imported": 0, "updated": 0, "unchanged": 1}
-        assert upload(client, rejected[:7] + ["流转完成"]) == {"imported": 0, "updated": 0, "unchanged": 1}
+        assert upload(client, pending) == {"imported": 0, "updated": 1, "unchanged": 0}, "withdrawn in OA: back to 审批中"
+        assert upload(client, rejected[:7] + ["流转完成"]) == {"imported": 0, "updated": 1, "unchanged": 0}, "resubmitted and approved"
         project = client.get("/api/v1/projects/MKT800").json()["data"]
-        assert (project["reported_hours"], project["customer_confirmed_hours"]) == ("4.00", "4.00")
+        assert (project["reported_hours"], project["customer_confirmed_hours"]) == ("8.00", "4.00")
         statuses = sorted(e["approval_status"] for m in project["monthly_time_entries"] for e in m["entries"])
-        assert statuses == ["approved", "rejected"]
+        assert statuses == ["approved", "submitted"]
 
 
 def test_employee_project_effort_shares(tmp_path):

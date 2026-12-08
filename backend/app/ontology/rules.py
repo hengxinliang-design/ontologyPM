@@ -609,6 +609,8 @@ def load_time_entries(ctx: OntologyContext) -> list[dict[str, Any]]:
             "overtimeHours": row.get("overtime_hours") or "0.00",
             "approvedHours": row["approved_hours"],
             "approvalStatus": row["approval_status"],
+            "sourceStatus": row.get("source_status"),
+            "missingSince": row.get("missing_since"),
             "countsAsEffort": _counts_as_effort(row),
             "costPhase": phase(row),
             "workContent": row["work_content"],
@@ -1601,7 +1603,7 @@ def fn_project_budget(ctx: OntologyContext, params: dict[str, Any]) -> dict[str,
     reported = Decimal(project["reported_person_days"])
     utilization = project.get("budget_utilization")
     if planned is None:
-        status = "无上限（按确认工时结算）" if project["contract_type"] == "open_ended" else "未设置预算"
+        status = "无上限（按已审批工时结算）" if project["contract_type"] == "open_ended" else "未设置预算"
     elif utilization is not None and utilization > 100:
         status = "已超预算"
     elif utilization is not None and utilization >= 80:

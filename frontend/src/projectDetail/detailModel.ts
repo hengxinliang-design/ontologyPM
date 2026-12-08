@@ -1,6 +1,6 @@
 // Project detail drawer (v1.50 redesign): how the drawer arranges what the ontology derives. Nothing here decides a
 // business fact; it only groups the alerts, to-dos, milestones, payment terms and nodes the server already returned.
-import type { ProjectDetail, TodoEvent } from "../types";
+import type { PendingStatus, ProjectDetail, TodoEvent } from "../types";
 
 export type Alert = ProjectDetail["anomaly_alerts"][number];
 export type Milestone = ProjectDetail["milestones"][number];
@@ -204,4 +204,16 @@ export function timeProgress(start: string | null | undefined, end: string | nul
   const now = Date.parse(today);
   if (!(to > from)) return null;
   return Math.max(0, Math.min(100, ((now - from) / (to - from)) * 100));
+}
+
+/** D88: 「审批中 · 3 条」 or 「流转中 2 条、退回修改 1 条」 — the 流程状态 wording behind a person's 审批中 days; the
+ * tooltip adds the dates. Entries imported before the wording was kept say so. */
+export function pendingWording(statuses: PendingStatus[] | undefined): { text: string; title: string } | null {
+  if (!statuses?.length) return null;
+  const name = (status: string | null) => status ?? "流程状态未记录";
+  const text = statuses.length === 1 ? `${name(statuses[0].status)} · ${statuses[0].entry_count} 条`
+    : statuses.map(item => `${name(item.status)} ${item.entry_count} 条`).join("、");
+  const title = statuses.map(item => `${name(item.status)}：${item.entry_count} 条，${item.first_date === item.last_date ? item.first_date : `${item.first_date} 至 ${item.last_date}`}`).join("\n")
+    + (statuses.some(item => item.status == null) ? "\n未记录的是 2026-12-08 前导入的工时，下次导入工时 Excel 后补上" : "");
+  return { text, title };
 }

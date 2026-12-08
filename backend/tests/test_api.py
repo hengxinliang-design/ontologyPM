@@ -1278,11 +1278,12 @@ def test_import_timesheet_xlsx_upload(tmp_path):
         )
         assert reformatted_response.status_code == 200
         assert reformatted_response.json()["imported"] == 0
-        assert reformatted_response.json()["unchanged"] == 1
+        # D88 (user 2026-12-08): the latest export's OA status wins, also backwards (流转完成 → 进行中).
+        assert (reformatted_response.json()["updated"], reformatted_response.json()["status_changes"]) == (1, {"submitted": 1})
 
         project = client.get("/api/v1/projects/JJY117").json()["data"]
-        assert project["reported_hours"] == "8.00"
-        assert project["customer_confirmed_hours"] == "8.00"
+        assert project["reported_hours"] == "8.00", "the same work, not a second row"
+        assert project["customer_confirmed_hours"] == "0.00"
 
         pending = client.get("/api/v1/projects/MKT800").json()["data"]
         assert pending["reported_hours"] == "4.00"

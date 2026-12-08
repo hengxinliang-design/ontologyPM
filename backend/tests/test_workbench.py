@@ -54,7 +54,7 @@ def test_counted_reminders_follow_the_projects_of_their_severity():
     assert [(i["severity"], i["kind"]) for i in result["items"]] == [
         ("critical", "project"), ("warning", "confirmation_gap"), ("info", "crm_difference"), ("info", "operating_cost")]
     gap, crm, costs = result["items"][1:]
-    assert gap["title"] == "2 个项目有客户未确认的工时" and "最大缺口 15.00 人天（B02）" in gap["detail"]
+    assert gap["title"] == "2 个项目有审批中的工时" and "最多 15.00 人天（B02）" in gap["detail"]
     assert crm["detail"] == "C03 CRM 尚未更新，相差 ¥117,979.40" and crm["action"]["filter"] == {"paymentFollowUp": "crm_difference"}
     assert costs["title"] == "2026 年经营成本还没有录入"
     assert result["severity_counts"] == {"critical": 1, "warning": 1, "info": 2} and result["total_items"] == 4

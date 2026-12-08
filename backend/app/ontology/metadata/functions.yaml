@@ -3,7 +3,7 @@ version: v1
 definition:
   apiName: projectRiskAssessment
   displayName: 项目风险评估
-  description: 按风险规则评估项目：预算超支、里程碑/回款逾期、人工维护缺失、客户确认缺口。
+  description: 按风险规则评估项目：预算超支、里程碑/回款逾期、人工维护缺失、审批中工时。
   parameters:
     - {apiName: project, displayName: 项目, type: object_ref, objectType: Project, required: true}
   outputType: RiskAssessment
@@ -16,7 +16,7 @@ version: v1
 definition:
   apiName: projectBudgetStatus
   displayName: 项目预算消耗
-  description: 计算预算人天、已填报人天、剩余人天、使用率与客户确认缺口。
+  description: 计算预算人天、已填报人天、剩余人天、使用率与审批中人天。
   parameters:
     - {apiName: project, displayName: 项目, type: object_ref, objectType: Project, required: true}
   outputType: BudgetStatus
@@ -221,7 +221,7 @@ version: v1
 definition:
   apiName: workbench
   displayName: 工作台
-  description: 首页的数据：今天需要处理的事项（每个有预警的项目一条，以最紧急的预警为题；客户未确认工时、与 CRM 回款不一致、本年经营成本未录入各汇总为一条），按严重、关注、提醒排序；项目建档进度（每条维护要求已维护与待维护的数量，软件佣金项目不计）；回款跟进与待回款合计；CRM 上传与工时数据的更新时间。项目经理只看到本人项目；没有财务金额权限时金额为空（D73）。
+  description: 首页的数据：今天需要处理的事项（每个有预警的项目一条，以最紧急的预警为题；审批中工时、与 CRM 回款不一致、本年经营成本未录入各汇总为一条），按严重、关注、提醒排序；项目建档进度（每条维护要求已维护与待维护的数量，软件佣金项目不计）；回款跟进与待回款合计；CRM 上传与工时数据的更新时间。项目经理只看到本人项目；没有财务金额权限时金额为空（D73）。
   parameters:
     - {apiName: limit, displayName: 事项条数, type: integer, minimum: 1, maximum: 50, description: 缺省 8 条；total_items 给出全部条数}
   outputType: Workbench
@@ -249,7 +249,7 @@ version: v1
 definition:
   apiName: employeeWorktimeAssessment
   displayName: 员工工时评价
-  description: 按月或按年评价每位员工的填报工时、确认工时、确认缺口与利用率（项目工时 ÷ 工作日 × 每日标准小时），分为工时充足、基本达标、需要关注、严重不足。本期有任何工时记录的员工都列出；草稿、驳回与内部代码（投入设置维护）的工时不计入利用率。
+  description: 按月或按年评价每位员工的填报工时、已审批工时、审批中工时与利用率（项目工时 ÷ 工作日 × 每日标准小时），分为工时充足、基本达标、需要关注、严重不足。本期有任何工时记录的员工都列出；草稿、驳回与内部代码（投入设置维护）的工时不计入利用率。
   parameters:
     - {apiName: period, displayName: 统计周期, type: string, description: month 或 year，缺省为 month}
     - {apiName: month, displayName: 月份, type: string, description: YYYY-MM，period=month 时使用，缺省为本月, format: month}

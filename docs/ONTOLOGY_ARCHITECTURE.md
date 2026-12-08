@@ -156,7 +156,7 @@
 | 函数 | 输入 | 输出 |
 |---|---|---|
 | `projectRiskAssessment` | Project | 风险等级、原因、异常告警 |
-| `projectBudgetStatus` | Project | 预算人天、已填报人天、剩余人天、使用率、客户确认缺口 |
+| `projectBudgetStatus` | Project | 预算人天、已填报人天、剩余人天、使用率、审批中人天 |
 | `projectPaymentStatus` | Project | 合同额、开票、CRM 回款、回款节点计划/到账、下一个回款节点 |
 | `projectHealthForPeriod` | Project, startMonth, endMonth | 期间人天、累计人天、趋势、健康状态 |
 | `employeeUtilization` | Employee, month | 期间工时、基线、利用率、状态 |
@@ -734,3 +734,9 @@ frontend/src/ontology/
 需求基线 D86–D87。新增 `app/crm_changes.py` 的 `latest_crm_changes`：取 `crm_import_logs` 中合同、商机各自最新的一次上传，与 `snapshots` 中 id 紧邻的上一份快照比较同类记录，得到 record_id → 新增 / 更新、导入时间与逐字段改前改后（金额字段用 `before_amount` / `after_amount`，由 `_mask_finance` 按 FINANCE 置空）。`ProjectRepository.project_sources` 把属于该项目记录的变化放进来源 `crm_changes`；`derivations/project.py` 的 `crm_latest_change` 汇总为项目的 kind、changed_at、summary 与 fields，清单行带 `crm_latest_change`；`project_health_view` 新增排序 `updated`（缺省：有变化在前、导入越晚越前，再按需处理优先与签约日期）与快速筛选 `crm_updated`。Project 新增属性 crmLatestChange（值类型 CrmLatestChange）、crmChangedAt、crmChangeSummary；backingDatasets 与 `OBJECT_DATASETS` 加入 `crm_import_logs`。均为新增，升次版本 10.2.0。
 
 规模：22 个对象类型、5 个对象类型组、33 种关系、31 个动作、23 个函数、30 个值类型、2 个安全标记。构建包见 [2026-12-07-crm-latest-changes.yaml](./ontology-builds/2026-12-07-crm-latest-changes.yaml)。
+
+### 11.51 员工工时 · 审批状态随每次导入更新（v10.3.0）
+
+需求基线 D88–D89。`time_entries` 新增 `source_status`（OA 流程状态原文）与 `missing_since`，新表 `time_entry_status_changes` 记录每处状态变化（change_kind：status、missing、reappeared）。`xlsx_timesheet` 为旧版格式的每行带上原文；`ProjectRepository.import_time_entries(excel_export=True)` 以最新文件为准双向更新状态（删除 `FINAL_APPROVAL_STATUSES` 的单向规则），记录变化，再由 `_mark_missing_pending` 在文件的日期范围与员工范围内把未出现的审批中 Excel 工时标为不再出现；导入接口返回 `status_changes`、`missing`、`reappeared` 与 `changes`。`_counts_as_effort` 排除 `missing_since` 有值的记录。`_pmo_resource_rows` 给每个人带 `pending_statuses`（原文、条数、起止日期）。TimeEntry 新增属性 sourceStatus、missingSince；ApprovalStatus 的 submitted、approved 与 Project、Employee、TimeEntry 的确认工时属性只改显示名（「审批中」「已审批」），apiName 不变。新增属性，升次版本 10.3.0。
+
+规模：22 个对象类型、5 个对象类型组、33 种关系、31 个动作、23 个函数、30 个值类型、2 个安全标记。构建包见 [2026-12-08-timesheet-status-sync.yaml](./ontology-builds/2026-12-08-timesheet-status-sync.yaml)。

@@ -65,9 +65,9 @@ def confirmation_gap_item(projects: list[dict[str, Any]]) -> dict[str, Any] | No
     largest = max(gaps, key=lambda p: _decimal(p.get("confirmation_gap_person_days")))
     return {
         "severity": "warning", "kind": "confirmation_gap", "project_number": None,
-        "title": f"{len(gaps)} 个项目有客户未确认的工时",
-        "detail": f"最大缺口 {_decimal(largest.get('confirmation_gap_person_days')):.2f} 人天（{largest['project_number']}）；"
-                  "客户确认后才计入可结算工作量",
+        "title": f"{len(gaps)} 个项目有审批中的工时",
+        "detail": f"最多 {_decimal(largest.get('confirmation_gap_person_days')):.2f} 人天（{largest['project_number']}）；"
+                  "OA 流转完成后才计入已审批工时",
         "alert_count": len(gaps),
         "action": {"view": "projects", "filter": {}},
     }

@@ -369,7 +369,7 @@ def derive_project(
     )
     if confirmation_gap_hours > 0:
         risk_reasons.append(
-            f"已填报工时与客户确认工时相差 {_format_decimal(confirmation_gap_days)} 人天"
+            f"有 {_format_decimal(confirmation_gap_days)} 人天工时还在审批中（OA 未流转完成）"
         )
     anomaly_alerts: list[dict[str, Any]] = []
     if budget_monitored and utilization > 100:
@@ -395,10 +395,10 @@ def derive_project(
             {
                 "code": "TIME_CONFIRMATION_GAP",
                 "severity": "warning",
-                "title": "存在客户未确认工时",
+                "title": "存在审批中的工时",
                 "detail": (
-                    f"已填报 {_format_decimal(reported_days)} 人天，客户确认 "
-                    f"{_format_decimal(customer_confirmed_days)} 人天，缺口 "
+                    f"已填报 {_format_decimal(reported_days)} 人天，已审批 "
+                    f"{_format_decimal(customer_confirmed_days)} 人天，审批中 "
                     f"{_format_decimal(confirmation_gap_days)} 人天"
                 ),
             }
@@ -895,6 +895,7 @@ def _pmo_resource_rows(
                 "approved_hours": Decimal("0"),
                 "work_dates": set(),
                 "months": set(),
+                "pending": {},
             },
         )
         normal_hours = Decimal(row["hours"])
@@ -910,6 +911,11 @@ def _pmo_resource_rows(
         item["approved_hours"] += approved_hours
         item["work_dates"].add(row["work_date"])
         item["months"].add(row["work_date"][:7])
+        if row["approval_status"] == "submitted":  # D88: what the Excel 流程状态 said for the pending entries
+            status = (row.get("source_status") or "").strip() or None
+            pending = item["pending"].setdefault(status, {"status": status, "entry_count": 0, "dates": []})
+            pending["entry_count"] += 1
+            pending["dates"].append(row["work_date"])
         total_normal_hours += normal_hours
         total_overtime_hours += overtime_hours
         total_approved_hours += approved_hours
@@ -950,6 +956,12 @@ def _pmo_resource_rows(
                 "monthly_average_person_days": _format_decimal(
                     reported_days / Decimal(month_count) if month_count else Decimal("0")
                 ),
+                # D88: the wording behind 审批中, one entry per status; status null = imported before it was kept.
+                "pending_statuses": [
+                    {"status": p["status"], "entry_count": p["entry_count"],
+                     "first_date": min(p["dates"]), "last_date": max(p["dates"])}
+                    for p in sorted(item["pending"].values(), key=lambda p: (p["status"] is None, p["status"] or ""))
+                ],
             }
         )
     rows.sort(
