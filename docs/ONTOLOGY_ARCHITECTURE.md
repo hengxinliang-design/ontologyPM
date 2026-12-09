@@ -740,3 +740,9 @@ frontend/src/ontology/
 需求基线 D88–D89。`time_entries` 新增 `source_status`（OA 流程状态原文）与 `missing_since`，新表 `time_entry_status_changes` 记录每处状态变化（change_kind：status、missing、reappeared）。`xlsx_timesheet` 为旧版格式的每行带上原文；`ProjectRepository.import_time_entries(excel_export=True)` 以最新文件为准双向更新状态（删除 `FINAL_APPROVAL_STATUSES` 的单向规则），记录变化，再由 `_mark_missing_pending` 在文件的日期范围与员工范围内把未出现的审批中 Excel 工时标为不再出现；导入接口返回 `status_changes`、`missing`、`reappeared` 与 `changes`。`_counts_as_effort` 排除 `missing_since` 有值的记录。`_pmo_resource_rows` 给每个人带 `pending_statuses`（原文、条数、起止日期）。TimeEntry 新增属性 sourceStatus、missingSince；ApprovalStatus 的 submitted、approved 与 Project、Employee、TimeEntry 的确认工时属性只改显示名（「审批中」「已审批」），apiName 不变。新增属性，升次版本 10.3.0。
 
 规模：22 个对象类型、5 个对象类型组、33 种关系、31 个动作、23 个函数、30 个值类型、2 个安全标记。构建包见 [2026-12-08-timesheet-status-sync.yaml](./ontology-builds/2026-12-08-timesheet-status-sync.yaml)。
+
+### 11.52 项目管理 · 全部 / 合同项目 / 商机 / 佣金其他（v10.4.0）
+
+需求基线 D90。`project_kind` 不再把「成功」的商机算作项目：有合同才是「项目」。`derivations/project.py` 新增 `LIST_GROUPS` 与 `list_group(master_category, opportunity_outcome)`：项目 → 合同项目；商机 → 已丢单 / 已放弃为佣金其他，否则为商机；软件佣金 → 佣金其他。商机结论取投入成本分析的成本对象（`_cost_objects`），派生属性 Project.listGroup 由推导规则 projectInvestment 给出；函数 `portfolioHealth` 新增参数 listGroup，清单行带 `list_group`、`opportunity_outcome`，`summary.group_counts` 给出各标签数量。masterCategory 的含义收窄（属性名与类型不变），新增属性与参数，升次版本 10.4.0。
+
+规模：22 个对象类型、5 个对象类型组、33 种关系、31 个动作、23 个函数、30 个值类型、2 个安全标记。构建包见 [2026-12-09-project-list-groups.yaml](./ontology-builds/2026-12-09-project-list-groups.yaml)。

@@ -29,7 +29,7 @@ definition:
     - {apiName: customerName, displayName: 客户, type: string, sourceKind: system, source: records.customer（主合同/商机）, searchable: true}
     - {apiName: crmOwner, displayName: 销售人员, type: string, sourceKind: system, source: records.owner（CRM 我方签约人/所有者）, searchable: true}
     - {apiName: projectManager, displayName: 项目经理, type: string, sourceKind: manual, source: project_settings.project_manager（独立的人工维护字段，不取 CRM 销售人员）, searchable: true}
-    - {apiName: masterCategory, displayName: 主数据类别, type: string, sourceKind: derived, source: 全部合同主题都含「佣金」或人工标记为软件佣金时为“软件佣金”（D70：ERP 代理销售佣金，不维护投入、里程碑与项目管理，金额计入部门收入）；否则有合同或状态为“成功”的商机为“项目”，再否则为“商机”；销售阶段不作为判断依据, derivedFrom: projectKind}
+    - {apiName: masterCategory, displayName: 主数据类别, type: string, sourceKind: derived, source: 全部合同主题都含「佣金」或人工标记为软件佣金时为“软件佣金”（D70：ERP 代理销售佣金，不维护投入、里程碑与项目管理，金额计入部门收入）；否则有合同为“项目”，再否则为“商机”（D90：商机状态为“成功”但 CRM 里还没有合同的仍为“商机”，合同录入后自动成为“项目”）；销售阶段不作为判断依据, derivedFrom: projectKind}
     - {apiName: commissionMark, displayName: 软件佣金标记, type: enum, valueType: CommissionMark, sourceKind: manual, source: project_commission_marks.mark；自动判断（默认）/ 软件佣金 / 普通项目，人工标记优先于主题规则（D70）}
     - {apiName: commissionSource, displayName: 软件佣金依据, type: string, sourceKind: derived, source: 是软件佣金项目时说明依据：合同主题均含「佣金」或人工标记；否则为空（D70）, derivedFrom: projectKind}
     - {apiName: category, displayName: CRM 分类, type: string, sourceKind: system, source: records.category，多份合同的分类去重后以“、”合并；与人工维护的项目类型不是同一字段, searchable: true}
@@ -93,6 +93,7 @@ definition:
     - {apiName: aiAttention, displayName: AI 关注事项, type: json, sourceKind: derived, source: 经批准有效的 AI 风险标记、待批准的 AI 提案、依据涉及本项目或已分解到本项目的部门策略（AI）及本项目落实干预的状态；与规则判定分开，不影响风险等级（D53、D65）, derivedFrom: projectFacts}
     - {apiName: conversionDate, displayName: 签约日, type: date, sourceKind: derived, source: 最早的合同签订日, derivedFrom: projectInvestment}
     - {apiName: opportunityOutcome, displayName: 商机结论, type: enum, valueType: OpportunityOutcome, sourceKind: derived, source: 成本对象的商机结论, derivedFrom: projectInvestment}
+    - {apiName: listGroup, displayName: 清单分组, type: string, sourceKind: derived, source: 项目管理的标签（D90）：主数据类别为“项目”时为“合同项目”；为“商机”时商机结论为已丢单或已放弃（lost、abandoned）为“佣金其他”，否则（跟进中、已赢单待合同）为“商机”；为“软件佣金”时为“佣金其他”。商机结论与投入成本分析同一口径（人工确认优先，其次 CRM 状态）, derivedFrom: projectInvestment}
     - {apiName: costToWinPersonDays, displayName: 获客成本人天, type: decimal, sourceKind: derived, source: 签约日前的投入, derivedFrom: projectInvestment, unit: personDay}
     - {apiName: deliveryPersonDays, displayName: 履约成本人天, type: decimal, sourceKind: derived, source: 签约日及之后的投入, derivedFrom: projectInvestment, unit: personDay}
     - {apiName: atRiskPersonDays, displayName: 在途投入人天, type: decimal, sourceKind: derived, source: 商机进行中的投入, derivedFrom: projectInvestment, unit: personDay}

@@ -4,6 +4,7 @@
 
 | 产品版本 | 本体版本 | 日期 | 构建包 |
 | --- | --- | --- | --- |
+| v1.63.0 | 10.4.0 | 2026-12-09 | [2026-12-09-project-list-groups](docs/ontology-builds/2026-12-09-project-list-groups.yaml) |
 | v1.62.0 | 10.3.0 | 2026-12-08 | [2026-12-08-timesheet-status-sync](docs/ontology-builds/2026-12-08-timesheet-status-sync.yaml) |
 | v1.61.0 | 10.2.0 | 2026-12-07 | [2026-12-07-crm-latest-changes](docs/ontology-builds/2026-12-07-crm-latest-changes.yaml) |
 | v1.60.0 | 10.1.0 | 2026-12-07 | [2026-12-07-finance-week-changes](docs/ontology-builds/2026-12-07-finance-week-changes.yaml) |
@@ -66,6 +67,17 @@
 | v1.22.0 | 7.6.0 | 2026-10-30 | [2026-10-29-logical-delete](docs/ontology-builds/2026-10-29-logical-delete.yaml) |
 | v1.21.0 | 7.5.0 | 2026-10-29 | [2026-10-29-rule-homes-and-linkages](docs/ontology-builds/2026-10-29-rule-homes-and-linkages.yaml) |
 | v1.20.0 | 7.4.0 | 2026-10-29 | [2026-10-29-milestone-span-period](docs/ontology-builds/2026-10-29-milestone-span-period.yaml) |
+
+## v1.63.0 — 项目管理 · 全部 / 合同项目 / 商机 / 佣金其他（本体 10.4.0）
+
+检查：后端 462 个测试（断开外网运行，不调用模型）、前端类型检查与未使用代码检查、前端 191 个测试、前端构建、本体诊断（通过），以及项目管理四个标签的浏览器检查（preview 库）。
+
+依据：需求基线 D90，构建包 [2026-12-09-project-list-groups](docs/ontology-builds/2026-12-09-project-list-groups.yaml)。用户看到「项目」标签里的 JAC10X 只有商机、没有合同，指出分类不清，应分为全部、合同项目、商机、佣金其他。
+
+- **「项目」只指有合同**：商机状态为「成功」但 CRM 里还没有合同的编号（真实数据 131 个）改为商机，合同录入后自动成为合同项目。
+- **四个标签**：全部、合同项目（默认，465）、商机（171：跟进中 40 + 已赢单待合同 131）、佣金其他（202：软件佣金 86 + 已丢单 116）。商机结论与投入成本分析同一口径，人工记为已丢单 / 已放弃的也进佣金其他。
+- **行标记**：不是合同项目的行在编号后标出「已赢单 · 待合同」「商机跟进中」「已丢单」「已放弃」或「软件佣金」。
+- **本体 10.4.0**：Project.masterCategory 含义收窄为有合同；新增派生属性 Project.listGroup；函数 portfolioHealth 新增参数 listGroup 与 summary.group_counts。
 
 ## v1.62.0 — 员工工时 · 审批状态随每次导入更新（本体 10.3.0）
 

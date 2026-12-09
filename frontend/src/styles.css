@@ -619,6 +619,7 @@ tr.clickable:focus-visible { outline: 3px solid rgba(40, 88, 184, .35); outline-
 .project-list-table small.crm-change span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crm-tag { flex: none; padding: 0 6px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-size: var(--fs-xs); font-weight: 700; }
 .crm-tag.new { background: var(--success-soft); color: var(--success); }
+.group-tag { display: inline-block; margin-left: 8px; padding: 0 6px; border-radius: 999px; font-size: var(--fs-xs); font-weight: 700; line-height: 18px; }.group-tag.won { background: var(--success-soft); color: var(--success); }.group-tag.open { background: var(--primary-soft); color: var(--primary); }.group-tag.muted { background: #eef1f5; color: var(--text-tertiary); }
 .bar-line { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 .bar-line b { font-size: var(--fs-xs); }
 .mini-bar { display: inline-block; flex: none; width: 72px; height: 6px; overflow: hidden; border-radius: 3px; background: var(--line-subtle); }

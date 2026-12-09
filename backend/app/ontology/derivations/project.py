@@ -39,6 +39,21 @@ from ...project_repository import (
 COMMISSION_KEYWORD = "佣金"
 COMMISSION_CATEGORY = "软件佣金"
 
+# D90 (user 2026-12-09): the project list's tabs. 合同项目 has a contract; 商机 is still being pursued or won without a
+# contract yet; 佣金其他 holds what needs no delivery management — 软件佣金 and opportunities that were lost.
+LIST_GROUPS = ("合同项目", "商机", "佣金其他")
+ALL_GROUPS = "全部"
+CLOSED_OUTCOMES = ("lost", "abandoned")  # 商机结论 已丢单 / 已放弃
+
+
+def list_group(master_category: str | None, opportunity_outcome: str | None) -> str:
+    """清单分组 from 主数据类别 and 商机结论 (the same won / lost / open rule as 投入成本分析)."""
+    if master_category == COMMISSION_CATEGORY:
+        return "佣金其他"
+    if master_category == "商机":
+        return "佣金其他" if opportunity_outcome in CLOSED_OUTCOMES else "商机"
+    return "合同项目"
+
 
 def is_commission_contract(record: dict[str, Any]) -> bool:
     """A contract whose CRM subject names a commission, e.g. 「HJA213-……LN软件许可增加-100佣金」."""
@@ -47,7 +62,8 @@ def is_commission_contract(record: dict[str, Any]) -> bool:
 
 def project_kind(crm_records: list[dict[str, Any]], commission_mark: str | None = None) -> dict[str, Any]:
     """主数据类别 of a project: 软件佣金 when every contract is a commission contract (a code that also has a normal
-    contract stays a project) or when marked by hand; otherwise 项目 with contracts or a won opportunity, else 商机.
+    contract stays a project) or when marked by hand; otherwise 项目 when it has a contract, else 商机 — a won
+    opportunity without a contract is still 商机 until the contract is in the CRM (D90, user 2026-12-09).
     A hand mark (commission / normal) overrides the subject rule both ways."""
     contracts = [r for r in crm_records if r["data_type"] == "contract_order"]
     opportunities = [r for r in crm_records if r["data_type"] == "sales_opportunity"]
@@ -58,8 +74,7 @@ def project_kind(crm_records: list[dict[str, Any]], commission_mark: str | None 
         source = "subject" if commission else None
     if commission:
         category = COMMISSION_CATEGORY
-    elif contracts or any(r.get("status") == "成功" for r in opportunities):
-        # “阶段”是销售过程的描述，不作为项目转换依据；CRM 明确状态为“成功”即表示商机已签约并进入项目管理范围。
+    elif contracts:
         category = "项目"
     else:
         category = "商机" if opportunities else "项目"
@@ -1116,6 +1131,8 @@ def _project_health_row(
         "signing_date": signing_date,
         "signing_date_kind": signing_date_kind,
         "master_category": project.get("master_category"),
+        "list_group": project.get("list_group"),
+        "opportunity_outcome": project.get("opportunity_outcome"),
         "category": project.get("category"),
         "contract_type": project.get("contract_type"),
         "risk_level": project.get("risk_level"),
@@ -1422,6 +1439,7 @@ def project_health_view(
     contract_type: str | None = None,
     risk_level: str | None = None,
     master_category: str | None = None,
+    list_group_filter: str | None = None,
     category: str | None = None,
     query: str | None = None,
     cursor: str | None = None,
@@ -1432,6 +1450,8 @@ def project_health_view(
 ) -> dict[str, Any]:
     if sort and sort not in PROJECT_SORTS:
         raise ValueError(f"未知的排序 {sort}，可选：{'、'.join(PROJECT_SORTS)}")
+    if list_group_filter and list_group_filter != ALL_GROUPS and list_group_filter not in LIST_GROUPS:
+        raise ValueError(f"未知的清单分组 {list_group_filter}，可选：{ALL_GROUPS}、{'、'.join(LIST_GROUPS)}")
     # D74: with no period chosen, the latest month that has work hours (the current month is often still empty).
     if not (month or start_month or end_month) and default_month:
         month = default_month
@@ -1444,11 +1464,15 @@ def project_health_view(
     crm_terms_by_project = crm_terms() if query else {}
     hidden_commission = 0
     category_counts: dict[str, int] = {}
+    group_counts: dict[str, int] = {ALL_GROUPS: 0, **{group: 0 for group in LIST_GROUPS}}
     for project in projects:
         if project_number and project["project_number"] != project_number:
             continue
         if not project_number and (not query or matches_project_query(project, query, crm_terms_by_project)):
             category_counts[project["master_category"]] = category_counts.get(project["master_category"], 0) + 1
+            group_counts[ALL_GROUPS] += 1
+            if project.get("list_group") in group_counts:
+                group_counts[project["list_group"]] += 1
         if lifecycle_status and project["lifecycle_status"] != lifecycle_status:
             continue
         if contract_type and project["contract_type"] != contract_type:
@@ -1457,7 +1481,9 @@ def project_health_view(
             continue
         if master_category and project["master_category"] != master_category:
             continue
-        if not master_category and not project_number and project["master_category"] == COMMISSION_CATEGORY:
+        if list_group_filter and list_group_filter != ALL_GROUPS and project.get("list_group") != list_group_filter:
+            continue
+        if not master_category and not list_group_filter and not project_number and project["master_category"] == COMMISSION_CATEGORY:
             hidden_commission += 1  # D70: shown only when 主数据类别 = 软件佣金
             continue
         if category and category not in _project_category_values(project.get("category")):
@@ -1547,6 +1573,7 @@ def project_health_view(
             "no_baseline_projects": sum(row["health_status"] == "无基线" for row in rows),
             # D74: the tabs (主数据类别) and the one-click filters, counted before the filter is applied.
             "category_counts": category_counts,
+            "group_counts": group_counts,
             "quick_counts": quick_counts,
             "listed_before_quick": listed_before_quick,
             "maintenance_complete_projects": sum(1 for p in included if p.get("maintenance_complete")),

@@ -56,7 +56,7 @@ ERP 软件代理销售的佣金不需要交付管理，单独成为主数据类�
 | 识别 | 合同主题含「佣金」为佣金合同；项目代码有合同且全部是佣金合同时为软件佣金（有任一普通合同仍为项目，只有商机仍为商机） | `Contract.commissionContract`；推导规则 `projectKind`；`Project.masterCategory`、`commissionSource` |
 | 人工标记 | 自动判断 / 软件佣金 / 普通项目，人工标记优先、两个方向都可改；不创建项目配置 | `Project.commissionMark`；动作 `setCommissionMark`；表 `project_commission_marks` |
 | 不维护 | 不适用任何维护要求，不出现「合同类型尚未设置」「预算人天尚未设置」「尚未设置里程碑」风险原因；已录内容保留 | `Project.maintenanceRequirements` 的 `when`（`masterCategory notIn [软件佣金]`） |
-| 列表 | 项目管理默认不显示，汇总给出隐藏数量；主数据类别选「软件佣金」查看；按项目代码查询不受影响 | 函数 `portfolioHealth`（`hidden_commission_projects`） |
+| 列表 | 项目管理在「佣金其他」标签中（D90，此前为单独的「软件佣金」标签）；不选标签时默认不显示，汇总给出隐藏数量；按项目代码查询不受影响 | 函数 `portfolioHealth`（`hidden_commission_projects`） |
 | 经营 | 金额照常计入合同额、回款（含税）与经营收入·不含税，三行给出其中软件佣金的金额 | `departmentOperatingReview()` 的 `commission_amount` |
 
 ## 2. 导入与去重
@@ -433,6 +433,14 @@ ERP 软件代理销售的佣金不需要交付管理，单独成为主数据类�
 | 变化留痕 | 每处状态变化写入 `time_entry_status_changes`；导入结果给出按新状态的计数、重新出现数、不再出现数和逐条变化（员工工时数据页的导入提示可展开查看） | 数据表 `time_entry_status_changes` |
 | 不再出现 | 文件日期范围内、文件列出的员工名下，审批中的 Excel 工时这份文件没有列出：标记「最新导出中不再出现」，不计入投入；之后的文件再次列出时恢复。已审批、已驳回和非 Excel 工时不做这个判断 | `TimeEntry.missingSince`、`countsAsEffort` |
 | 名称 | 「客户确认人天 / 待客户确认 / 确认缺口」改称「已审批人天 / 审批中」，口径与 apiName 不变；项目投入标签写出审批中的工时卡在哪个流程步骤 | `Project.customerConfirmedPersonDays`、`confirmationGapPersonDays` 的显示名 |
+
+### 11.11 项目管理 · 全部 / 合同项目 / 商机 / 佣金其他（本体 10.4.0，D90）
+
+| 规则 | 口径 | 本体位置 |
+| --- | --- | --- |
+| 主数据类别 | 全部合同主题含「佣金」或人工标记为「软件佣金」；否则有合同为「项目」；再否则为「商机」。商机状态为「成功」但 CRM 里没有合同的仍为「商机」，合同录入后自动成为「项目」 | `Project.masterCategory` |
+| 清单分组 | 项目 → 合同项目；商机 → 商机结论为已丢单 / 已放弃时为佣金其他，否则（跟进中、已赢单待合同）为商机；软件佣金 → 佣金其他。商机结论与投入成本分析同一口径（人工确认优先，其次 CRM 状态与运营口径的丢单状态） | `Project.listGroup`、`opportunityOutcome` |
+| 标签 | 全部、合同项目（默认）、商机、佣金其他，数量只受搜索影响；不是合同项目的行标出已赢单 · 待合同、商机跟进中、已丢单、已放弃或软件佣金 | 函数 `portfolioHealth` 的 `listGroup`、`summary.group_counts` |
 
 ## 12. 角色与数据范围（本体 7.7.0）
 

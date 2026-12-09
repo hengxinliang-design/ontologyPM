@@ -28,6 +28,7 @@ from .derivations.project import (
     _budget_thresholds,
     derive_project,
     is_commission_contract,
+    list_group,
     project_kind,
     project_base,
     project_health_view,
@@ -200,7 +201,7 @@ COMMISSION_SOURCE_LABELS = {"subject": "合同主题均含「佣金」", "manual
 
 @RULES.derivation("projectKind")
 def derive_project_kind(ctx: OntologyContext, objects: list[dict[str, Any]], object_type: str) -> dict[Any, dict[str, Any]]:
-    """D70: 主数据类别 (项目 / 商机 / 软件佣金) before the maintenance checklist, which skips 软件佣金 projects."""
+    """D70 / D90: 主数据类别 (项目 = has a contract / 商机 / 软件佣金) before the maintenance checklist, which skips 软件佣金."""
     result = {}
     for item in objects:
         bundle = item["__sources"]
@@ -331,6 +332,7 @@ def derive_project_investment(ctx: OntologyContext, objects: list[dict[str, Any]
         result[item["projectNumber"]] = {
             "conversionDate": investment.get("conversion_date"),
             "opportunityOutcome": investment.get("outcome"),
+            "listGroup": list_group(item.get("masterCategory"), investment.get("outcome")),
             "costToWinPersonDays": investment.get("presales_converted_person_days"),
             "deliveryPersonDays": investment.get("delivery_person_days"),
             "atRiskPersonDays": investment.get("at_risk_person_days"),
@@ -1985,12 +1987,17 @@ def fn_portfolio_health(ctx: OntologyContext, params: dict[str, Any]) -> dict[st
         facts = [p for p in facts if p.get("payment_shortfall_nodes")]
     elif follow_up == "crm_difference":
         facts = [p for p in facts if p.get("crm_receipt_check") in ("crm_behind", "system_behind")]
+    outcomes = _cost_objects(ctx)  # D90: 清单分组 needs 商机结论, the same won / lost / open rule as 投入成本分析
+    facts = [{**p, "opportunity_outcome": outcomes.get(p["project_number"], {}).get("outcome"),
+              "list_group": list_group(p.get("master_category"), outcomes.get(p["project_number"], {}).get("outcome"))}
+             for p in facts]
     result = project_health_view(
         facts, ctx.projects._crm_search_terms_by_project, ctx.projects.get_worktime_baseline(), ctx.projects._now(),
         month=params.get("month"), start_month=params.get("startMonth"), end_month=params.get("endMonth"),
         project_number=params.get("projectNumber"), lifecycle_status=params.get("lifecycleStatus"),
         contract_type=params.get("contractType"), risk_level=params.get("riskLevel"),
-        master_category=params.get("masterCategory"), category=params.get("category"), query=params.get("query"),
+        master_category=params.get("masterCategory"), list_group_filter=params.get("listGroup"),
+        category=params.get("category"), query=params.get("query"),
         cursor=params.get("cursor"), page_size=_page_size(params),
         quick_filter=params.get("quickFilter"), sort=params.get("sort"), default_month=_latest_work_month(ctx),
     )

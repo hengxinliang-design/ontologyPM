@@ -516,6 +516,8 @@ export interface PortfolioResponse {
   };
 }
 
+export type ListGroup = "合同项目" | "商机" | "佣金其他";
+
 export interface ProjectHealthRow {
   project_number: string;
   project_name: string;
@@ -524,6 +526,9 @@ export interface ProjectHealthRow {
   signing_date?: string | null;
   signing_date_kind?: "签约" | "预计签单" | null;
   master_category: ProjectSummary["master_category"];
+  /** D90: the 项目管理 tab the row belongs to, and the 商机结论 (投入成本分析 rule) behind it. */
+  list_group?: ListGroup | null;
+  opportunity_outcome?: "won" | "open" | "lost" | "abandoned" | "na" | null;
   category: string | null;
   contract_type: ContractType;
   risk_level: ProjectSummary["risk_level"];
@@ -641,6 +646,8 @@ export interface ProjectHealthResponse {
     no_baseline_projects: number;
     /** D74: per 主数据类别 (the tabs) and per quick filter, counted before that filter applies. */
     category_counts?: Record<string, number>;
+    /** D90: rows per tab (全部 / 合同项目 / 商机 / 佣金其他), counted before filters other than the search. */
+    group_counts?: Record<string, number>;
     quick_counts?: Record<QuickFilter, number>;
     listed_before_quick?: number;
   };

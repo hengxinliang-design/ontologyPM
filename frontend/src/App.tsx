@@ -61,6 +61,7 @@ import { attentionItems, planRows, planTotals, type NodeGroup, type PlanRow } fr
 import { FinanceReceivableSection, agingLabel } from "./finance/FinanceViews";
 import { SettingsPage } from "./settings/SettingsPage";
 import { DataMaintenancePage } from "./sync/DataMaintenancePage";
+import { groupTag, LIST_TABS, TAB_HINTS } from "./projectGroups";
 import { crmChangeLine } from "./sync/crmChange";
 import { EmployeeWorktimePage } from "./worktime/EmployeeWorktimePage";
 import type {
@@ -116,7 +117,7 @@ export function App() {
   const [riskLevel, setRiskLevel] = useState("");
   const [maintenanceFilter, setMaintenanceFilter] = useState("");
   const [paymentFollowUp, setPaymentFollowUp] = useState("");
-  const [masterCategory, setMasterCategory] = useState("项目");
+  const [listGroup, setListGroup] = useState("合同项目");
   // D74: one-click filter, order and view of the 项目管理 list.
   const [quickFilter, setQuickFilter] = useState<QuickFilter | "">("");
   const [projectSort, setProjectSort] = useState<ProjectSort>("updated");
@@ -182,7 +183,7 @@ export function App() {
       paymentFollowUp: paymentFollowUp || undefined,
       quickFilter: quickFilter || undefined,
       sort: projectListView === "monitor" ? "period_effort" : projectSort,
-      masterCategory: masterCategory || undefined,
+      listGroup: listGroup || undefined,
       category: projectCategory || undefined,
       query: query || undefined,
       pageSize: ANALYTICS_PAGE_SIZE
@@ -246,7 +247,7 @@ export function App() {
     } finally {
       if (current()) setLoading(false);
     }
-  }, [authUser, canAccess, view, query, contractType, riskLevel, maintenanceFilter, paymentFollowUp, quickFilter, projectSort, projectListView, masterCategory, page, healthMode, healthMonth, healthStartMonth, healthEndMonth, worktimePeriod, worktimeMonth, worktimeYear, resourceMonth, resourcePeriodMode, resourceStartMonth, resourceEndMonth, resourceEmployeeName, lifecycleStatus, projectCategory]);
+  }, [authUser, canAccess, view, query, contractType, riskLevel, maintenanceFilter, paymentFollowUp, quickFilter, projectSort, projectListView, listGroup, page, healthMode, healthMonth, healthStartMonth, healthEndMonth, worktimePeriod, worktimeMonth, worktimeYear, resourceMonth, resourcePeriodMode, resourceStartMonth, resourceEndMonth, resourceEmployeeName, lifecycleStatus, projectCategory]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -372,7 +373,7 @@ export function App() {
           <Home canDepartment={canAccess("department")} canResource={canAccess("resource")}
             onOpenProject={code => { if (canMaintainProjects) void openProject(code); else { switchView("projects"); setQueryInput(code); setQuery(code); } }}
             onOpenProjects={filter => {
-              switchView("projects"); setMasterCategory("项目"); setProjectListView("ledger"); setMaintenanceFilter("");
+              switchView("projects"); setListGroup("合同项目"); setProjectListView("ledger"); setMaintenanceFilter("");
               setPaymentFollowUp(filter.paymentFollowUp === "shortfall" ? "shortfall" : "");
               setQuickFilter(filter.maintenance === "missing" ? "setup_pending" : filter.paymentFollowUp === "crm_difference" ? "crm_difference" : "");
             }}
@@ -392,7 +393,7 @@ export function App() {
             sort={projectSort} setSort={setProjectSort}
             listView={projectListView} setListView={setProjectListView}
             reload={() => void load()}
-            masterCategory={masterCategory} setMasterCategory={setMasterCategory}
+            listGroup={listGroup} setListGroup={setListGroup}
             mode={healthMode} setMode={setHealthMode}
             month={healthMonth} setMonth={setHealthMonth}
             startMonth={healthStartMonth} setStartMonth={setHealthStartMonth}
@@ -534,7 +535,6 @@ function ProjectReviewCard({ analysis }: { analysis: Pick<PmAssistantResponse, "
 
 const QUICK_LEDGER: Array<[QuickFilter, string]> = [["crm_updated", "CRM 有更新"], ["critical", "严重"], ["over_budget", "超预算"], ["crm_difference", "与 CRM 不一致"], ["setup_pending", "待建档"]];
 const QUICK_MONITOR: Array<[QuickFilter, string]> = [["active", "本期有投入"], ["over_budget", "超预算"], ["extra_investment", "额外投入"]];
-const CATEGORY_TABS = ["项目", "商机", "软件佣金"] as const;
 
 function wanYuan(value: string | null | undefined) {
   if (value == null) return "—";
@@ -561,7 +561,7 @@ function ProjectWorkspace(props: {
   riskLevel: string; setRiskLevel: (value: string) => void;
   maintenance: string; setMaintenance: (value: string) => void;
   paymentFollowUp: string; setPaymentFollowUp: (value: string) => void;
-  masterCategory: string; setMasterCategory: (value: string) => void;
+  listGroup: string; setListGroup: (value: string) => void;
   lifecycleStatus: string; setLifecycleStatus: (value: string) => void;
   category: string; setCategory: (value: string) => void;
   quickFilter: QuickFilter | ""; setQuickFilter: (value: QuickFilter | "") => void;
@@ -591,7 +591,7 @@ function ProjectWorkspace(props: {
   const rows = health?.data ?? [];
   const columns = monitor ? 8 : bulkMode ? 6 : 8;
 
-  useEffect(() => { setSelected([]); }, [props.quickFilter, props.masterCategory, props.listView]);
+  useEffect(() => { setSelected([]); }, [props.quickFilter, props.listGroup, props.listView]);
 
   function switchView(next: "ledger" | "monitor") {
     props.setListView(next);
@@ -628,14 +628,14 @@ function ProjectWorkspace(props: {
       <Search value={props.queryInput} setValue={props.setQueryInput} submit={props.submitSearch} placeholder="搜索项目名称、客户、项目编号或项目经理" />
     </div>
 
-    <div className="project-tabs" role="tablist" aria-label="主数据类别">
-      {CATEGORY_TABS.map(tab => <button key={tab} type="button" role="tab" aria-selected={props.masterCategory === tab}
-        className={props.masterCategory === tab ? "active" : ""} onClick={() => { props.setMasterCategory(tab); props.setQuickFilter(""); }}>
-        {tab} <span>{summary?.category_counts?.[tab] ?? "—"}</span></button>)}
+    <div className="project-tabs" role="tablist" aria-label="项目分组">
+      {LIST_TABS.map(tab => <button key={tab} type="button" role="tab" aria-selected={props.listGroup === tab} aria-label={`${tab} ${summary?.group_counts?.[tab] ?? ""}`.trim()} title={TAB_HINTS[tab]}
+        className={props.listGroup === tab ? "active" : ""} onClick={() => { props.setListGroup(tab); props.setQuickFilter(""); }}>
+        {tab} <span>{summary?.group_counts?.[tab] ?? "—"}</span></button>)}
     </div>
 
     {!monitor && summary && <div className="project-summary">
-      <div><span>合同额（CRM）</span><strong>{wanYuan(summary.contract_value)}</strong><small>{summary.total_projects} 个{props.masterCategory || "项目"}</small></div>
+      <div><span>合同额（CRM）</span><strong>{wanYuan(summary.contract_value)}</strong><small>{summary.total_projects} 个{props.listGroup === "合同项目" ? "合同项目" : "项目编号"}</small></div>
       <div><span>应收账款（CRM）</span><strong>{wanYuan(summary.receivable_amount)}</strong><small>已开票、客户尚未支付；另有未开票 {wanYuan(summary.unbilled_amount)}</small></div>
       <button type="button" className={`critical ${props.quickFilter === "critical" ? "on" : ""}`} onClick={() => props.setQuickFilter(props.quickFilter === "critical" ? "" : "critical")}>
         <span>严重</span><strong>{counts?.critical ?? 0} <em>个</em></strong><small>逾期或已超预算，点击筛选</small></button>
@@ -706,7 +706,7 @@ function ProjectWorkspace(props: {
         </tbody>
       </table></div>
       <div className="project-list-foot">
-        <span>显示 {rows.length} 个，共 {summary?.total_projects ?? 0} 个{props.masterCategory === "项目" && summary?.category_counts?.["软件佣金"] ? `；软件佣金项目在「软件佣金」标签下` : ""}</span>
+        <span>显示 {rows.length} 个，共 {summary?.total_projects ?? 0} 个</span>
         {health?.meta.next_cursor && <button type="button" className="button secondary" onClick={() => void props.loadMore()}>加载更多</button>}
       </div>
     </div>
@@ -717,7 +717,7 @@ function ProjectCell({ row }: { row: ProjectHealthRow }) {
   const kind = row.signing_date ? ` · ${row.signing_date_kind ?? "签约"} ${row.signing_date}` : "";
   const change = row.crm_latest_change ? crmChangeLine(row.crm_latest_change) : null;
   return <><strong className="project-name">{displayProjectName(row.project_number, row.project_name)}</strong>
-    <small>{row.project_number}{kind}{row.contract_type === "open_ended" ? " · 开口合同" : ""}</small>
+    <small>{row.project_number}{kind}{row.contract_type === "open_ended" ? " · 开口合同" : ""}{groupTag(row) && <b className={`group-tag ${groupTag(row)!.tone}`}>{groupTag(row)!.text}</b>}</small>
     {change && <small className="crm-change" title={change.full}>
       <b className={`crm-tag ${row.crm_latest_change!.kind}`}>{change.tag}</b><span>{change.time} · {change.short}</span></small>}</>;
 }

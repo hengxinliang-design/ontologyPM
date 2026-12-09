@@ -1,0 +1,67 @@
+# 本体构建包（发布稿）：项目管理的标签改为「全部 / 合同项目 / 商机 / 佣金其他」。本体 10.4.0（新增属性与函数参数，升次版本）：
+# Project.masterCategory 收窄为「有合同才是项目」（商机成功但没有合同的仍为商机）；新增派生属性 Project.listGroup（清单分组）；
+# 函数 portfolioHealth 新增参数 listGroup 与 summary.group_counts，清单行带 list_group、opportunity_outcome。
+# 依据：用户 2026-12-09 看着项目管理「项目」标签里的 JAC10X（只有商机：跟踪 ×2、成功 ×1，没有合同）指出：
+# 「截图红框的数据是商机数据，但是我选择的是『项目』页签，同时我们还有一个『商机』页签……应该是分全部、合同项目、商机、佣金其他」。
+kind: OntologyBuild
+stage: release
+topic: 项目管理按「全部 / 合同项目 / 商机 / 佣金其他」分标签：有合同才是合同项目；跟进中与已赢单待合同的在商机；软件佣金与已丢单、已放弃的商机在佣金其他
+ontologyVersion: 10.4.0
+date: 2026-12-09
+scope:
+  - CQ-P6 哪些项目编号已经有合同、需要交付管理？哪些还只是商机（跟进中或已赢单但合同没录入）？哪些不需要交付管理（软件佣金、已丢单或放弃的商机）？
+  - CQ-P1 项目的风险、预算消耗、回款进度、待办是什么？（「合同项目」标签只含有合同的项目）
+
+rules:
+  - id: R1
+    statement: 主数据类别（Project.masterCategory）：全部合同主题含「佣金」或人工标记为软件佣金时为「软件佣金」（D70，不变）；否则 CRM 里有合同为「项目」；再否则为「商机」。商机状态为「成功」但 CRM 里还没有合同的不再算「项目」，合同录入后自动成为「项目」。
+    basis: 用户 2026-12-09 指出 JAC10X 这样只有商机的编号出现在「项目」标签里，分类不清；原则 5（一个名字一个含义：「项目」= 有合同）。
+    acceptance: 只上传 GRP101 的成功商机：masterCategory 为「商机」；之后上传 GRP101 的合同：变为「项目」；test_api 中 SUC901（成功商机、没有合同）为「商机」。
+    verifiedBy: [test_a_won_opportunity_without_a_contract_is_an_opportunity_until_the_contract_arrives, test_successful_opportunity_without_contract_stays_an_opportunity]
+    ontology: [Project.masterCategory]
+  - id: R2
+    statement: 清单分组（Project.listGroup）：主数据类别为「项目」时为「合同项目」；为「商机」时商机结论为已丢单或已放弃为「佣金其他」，否则（跟进中、已赢单待合同）为「商机」；为「软件佣金」时为「佣金其他」。商机结论直接取 Project.opportunityOutcome（投入成本分析的口径：人工确认优先，其次 CRM 状态，丢单状态取运营口径的丢单状态列表），不另立一套。
+    basis: 用户 2026-12-09「应该是分全部、合同项目、商机、佣金其他」；原则 5（复用已有的商机结论，不再造第二个口径，经验 L69）。
+    acceptance: GRP102（跟踪）为「商机」；GRP103（失败）为「佣金其他」；夹具 WDR101 原为「商机」，执行动作「记录商机结论」为已放弃后为「佣金其他」；GRP105（合同主题含佣金）为「佣金其他」。真实数据（preview 库）：合同项目 465、商机 171（跟进 40 + 已赢单待合同 131）、佣金其他 202（软件佣金 86 + 已丢单 116），没有一个编号既有跟进中又有丢单的商机。
+    verifiedBy: [test_lost_or_abandoned_opportunities_and_commission_projects_are_under_other]
+    ontology: [Project.listGroup, Project.opportunityOutcome, Project.masterCategory]
+  - id: R3
+    statement: 项目管理（函数 portfolioHealth）按清单分组提供标签「全部 / 合同项目 / 商机 / 佣金其他」：参数 listGroup，summary.group_counts 给出每个标签的数量（只受搜索影响，与主数据类别计数同口径）；「全部」包含软件佣金；缺省打开「合同项目」。不是合同项目的行标出它是什么：「已赢单 · 待合同」「商机跟进中」「已丢单」「已放弃」「软件佣金」。参数 masterCategory 保留，供接口与 PM Assistant 继续使用。
+    basis: 用户 2026-12-09 的四个标签；D74 的标签计数方式。
+    acceptance: 全部 = 合同项目 + 商机 + 佣金其他 = total_projects = 行数；每个标签的行数等于它的计数；listGroup 传「项目」报错并写明「清单分组」；前端 groupTag 对五种情况给出上述文字、合同项目不标。
+    verifiedBy: [test_the_tabs_count_every_group_and_all_shows_everything, test_a_won_opportunity_without_a_contract_is_an_opportunity_until_the_contract_arrives]
+    ontology: [portfolioHealth, Project.listGroup]
+
+exceptions:
+  - rule: R1
+    case: 已有合同、同一编号还有已丢单或跟进中的商机（真实数据 358 个编号有合同也有商机）。
+    handling: 有合同即为「项目」，在合同项目标签；商机的状态不影响。
+    basis: 合同是交付管理的起点；商机是签约前的过程记录。
+  - rule: R1
+    case: 外部调用或 PM Assistant 用 masterCategory=项目 取数。
+    handling: 结果少了 131 个已赢单待合同的编号；它们用 masterCategory=商机 或 listGroup=商机 取到。属性名与类型不变，只是「项目」的含义收窄为有合同，按次版本发布并在此登记。
+    basis: 原则 8：删除、改名、改类型才是破坏性变更；含义收窄在构建包中写明，供调用方核对。
+  - rule: R1
+    case: 部门经营「人员可陆续释放」信号只看主数据类别为「项目」的编号。
+    handling: 已赢单待合同的编号不再出现在这个信号里；它们没有合同，计划结束日期一般也没有维护，影响很小。
+    basis: economics.py 的 release 条件；与「项目 = 有合同」一致。
+  - rule: R2
+    case: 同一编号既有跟进中的商机，又有已丢单的商机。
+    handling: 按投入成本分析的口径判为丢单（佣金其他）；真实数据目前没有这种编号。若出现并且不对，改共用的商机结论口径，两个页面一起变。
+    basis: 一个概念一个口径（原则 5）；不在列表里另写一套。
+  - rule: R2
+    case: 人工在投入成本分析里「重新打开」一个丢单的商机，或把跟进中的商机记为已丢单 / 已放弃。
+    handling: 清单分组随商机结论立即变化（佣金其他 ↔ 商机）。
+    basis: 人工确认优先于 CRM 状态，是投入成本分析的既有规则。
+  - rule: R2
+    case: 既没有合同也没有商机、只出现在工时里的编号（未建档）。
+    handling: 主数据类别仍为「项目」（既有规则），在合同项目标签；这类编号由待建档与投入成本分析的「未登记」处理。
+    basis: 不在本次范围；改变它会影响工时归集与建档提醒。
+  - rule: R3
+    case: CRM 中 36 条没有项目编号的记录。
+    handling: 仍不在任何标签中；它们不是项目编号对象，在 CRM 数据查询中查看。
+    basis: Project 以项目编号为主键；无编号记录没有对应对象。
+  - rule: R3
+    case: 待建档、严重等快速筛选与「CRM 有更新」排序在商机、佣金其他标签中。
+    handling: 照常可用，口径不变；维护要求的适用范围不在本次修改（软件佣金仍不要求建档）。
+    basis: 标签只是分组，不改变每个项目的事实。

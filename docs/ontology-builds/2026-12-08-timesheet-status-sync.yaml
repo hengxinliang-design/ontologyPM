@@ -10,6 +10,7 @@ stage: release
 topic: 每次导入员工工时 Excel，按这份全量导出更新每条工时的 OA 流程状态（双向、逐条列出变化），审批中却不再出现的记录标记并暂不计入投入；「客户确认」改称「已审批 / 审批中」
 ontologyVersion: 10.3.0
 date: 2026-12-08
+supersededBy: 2026-12-09-project-list-groups.yaml
 scope:
   - CQ-T1 这次导入改变了哪些工时的审批状态？从什么变成什么（OA 原文）？
   - CQ-T2 某个项目「审批中」的工时卡在 OA 的哪一步？是谁、哪几天？

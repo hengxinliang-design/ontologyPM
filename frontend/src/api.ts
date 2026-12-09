@@ -174,6 +174,7 @@ export function fetchProjectHealth(filters: {
   quickFilter?: string;
   sort?: string;
   masterCategory?: string;
+  listGroup?: string;
   category?: string;
   query?: string;
   cursor?: string;
@@ -184,7 +185,7 @@ export function fetchProjectHealth(filters: {
     month: filters.month, startMonth: filters.startMonth, endMonth: filters.endMonth, projectNumber: filters.projectNumber,
     lifecycleStatus: filters.lifecycleStatus, contractType: filters.contractType, riskLevel: filters.riskLevel,
     maintenance: filters.maintenance, paymentFollowUp: filters.paymentFollowUp, quickFilter: filters.quickFilter, sort: filters.sort,
-    masterCategory: filters.masterCategory,
+    masterCategory: filters.masterCategory, listGroup: filters.listGroup,
     category: filters.category, query: filters.query, cursor: filters.cursor, pageSize: filters.pageSize
   });
 }

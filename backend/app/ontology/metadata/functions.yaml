@@ -186,7 +186,8 @@ definition:
     - {apiName: startMonth, displayName: 开始月份, type: string, description: YYYY-MM, format: month}
     - {apiName: endMonth, displayName: 结束月份, type: string, description: YYYY-MM, format: month}
     - {apiName: projectNumber, displayName: 项目编号, type: string}
-    - {apiName: masterCategory, displayName: 主数据类别, type: string, description: 项目、商机或软件佣金；不填时不含软件佣金项目（D70）}
+    - {apiName: masterCategory, displayName: 主数据类别, type: string, description: 项目（有合同）、商机或软件佣金；不填时不含软件佣金项目（D70、D90）}
+    - {apiName: listGroup, displayName: 清单分组, type: string, description: 全部、合同项目、商机或佣金其他（D90，项目管理的标签）；不填时按主数据类别筛选；summary.group_counts 给出每个分组的数量}
     - {apiName: maintenance, displayName: 维护状态, type: string, description: missing（待维护）或 complete（已维护）}
     - {apiName: paymentFollowUp, displayName: 回款跟进, type: string, description: shortfall（有部分到账缺口，D71）或 crm_difference（系统确认与 CRM 回款不一致，D72）}
     - {apiName: quickFilter, displayName: 快速筛选, type: string, description: critical（严重）、over_budget（已超预算）、crm_difference（与 CRM 不一致）、setup_pending（待建档）、active（本期有投入）、extra_investment（额外投入）、crm_updated（最近一次合同 / 商机上传改动过，D86）；summary.quick_counts 给出各自数量（D74）}

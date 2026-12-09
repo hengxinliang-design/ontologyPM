@@ -1107,7 +1107,8 @@ def test_manual_crm_upload_preserves_project_maintenance_fields(tmp_path):
         assert project["project_manager"] == "Manual Manager"
 
 
-def test_successful_opportunity_is_a_project_without_contract_row(tmp_path):
+def test_successful_opportunity_without_contract_stays_an_opportunity(tmp_path):
+    """D90 (user 2026-12-09): a won opportunity is 商机 until its contract is in the CRM (was 项目 before 10.4.0)."""
     with TestClient(create_app(settings(tmp_path))) as client:
         csv_text = (
             "ID,机会主题,负责人,可能性,状态,阶段\n"
@@ -1125,7 +1126,7 @@ def test_successful_opportunity_is_a_project_without_contract_row(tmp_path):
         project = client.get("/api/v1/projects/SUC901").json()["data"]
         assert project["contract_count"] == 0
         assert project["opportunity_count"] == 1
-        assert project["master_category"] == "项目"
+        assert project["master_category"] == "商机"
 
 
 def test_work_time_budget_and_customer_confirmation_gap_alerts(tmp_path):
