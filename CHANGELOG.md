@@ -4,6 +4,7 @@
 
 | 产品版本 | 本体版本 | 日期 | 构建包 |
 | --- | --- | --- | --- |
+| v1.64.0 | 10.4.0 | 2026-12-09 | —（只改界面） |
 | v1.63.0 | 10.4.0 | 2026-12-09 | [2026-12-09-project-list-groups](docs/ontology-builds/2026-12-09-project-list-groups.yaml) |
 | v1.62.0 | 10.3.0 | 2026-12-08 | [2026-12-08-timesheet-status-sync](docs/ontology-builds/2026-12-08-timesheet-status-sync.yaml) |
 | v1.61.0 | 10.2.0 | 2026-12-07 | [2026-12-07-crm-latest-changes](docs/ontology-builds/2026-12-07-crm-latest-changes.yaml) |
@@ -67,6 +68,16 @@
 | v1.22.0 | 7.6.0 | 2026-10-30 | [2026-10-29-logical-delete](docs/ontology-builds/2026-10-29-logical-delete.yaml) |
 | v1.21.0 | 7.5.0 | 2026-10-29 | [2026-10-29-rule-homes-and-linkages](docs/ontology-builds/2026-10-29-rule-homes-and-linkages.yaml) |
 | v1.20.0 | 7.4.0 | 2026-10-29 | [2026-10-29-milestone-span-period](docs/ontology-builds/2026-10-29-milestone-span-period.yaml) |
+
+## v1.64.0 — 项目详情 · AI 分析之后的「需要处理」（本体 10.4.0 不变，只改界面）
+
+- AI 项目研判从事项列表底部移到上方：先看结论和规则看不到的关联发现，再看各件事项。卡片底部一行写出「N 条处理建议已放在下面对应的事项里」和已隐藏的不符事实建议条数。
+- 每件事项的处理建议收进一个「AI 建议 · N 条」小框，字号与事实同级；同一节点（例如上线的里程碑与回款）的两条在同一框内。原来每条建议各占一行、下面再单独一行居中的「提交为干预建议」，留出大片空白。
+- 「提交为干预建议」改为建议行右侧的小按钮，表单（事项、截止日期、类型、负责人）在该行下方展开。
+- 可以勾选多条，在研判卡片上点「提交选中的 N 条为干预建议」，按缺省（14 天后截止、负责人为项目经理）逐条提交审批。已提交的建议标「已提交 · 等待批准」，批准后标「已批准 · 已成为管理干预」，不再显示勾选框和按钮；按项目与建议文字和已有的 AI 提案对应。
+- 干预类型按提醒给缺省值：回款与财务提醒为「回款」、里程碑为「进度」、预算为「资源」，其他为「其他」（原来一律为「其他」）。
+- 提交审批之前称「AI 建议」，提交后才是「AI 提案」，与审批对象区分。没有项目维护权限的人只看到建议文字。
+- 代码：新增 frontend/src/aiWriteback/AiSuggestions.tsx 及测试；App.tsx 的 ProjectReviewCard 移到事项上方并加批量提交；AiWriteback.tsx 中旧的 InterventionDraft 与 .anomaly-alert-action、.ai-review-hint、.ai-draft 样式移除。
 
 ## v1.63.0 — 项目管理 · 全部 / 合同项目 / 商机 / 佣金其他（本体 10.4.0）
 

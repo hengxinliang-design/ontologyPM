@@ -435,9 +435,9 @@ tr.clickable:focus-visible { outline: 3px solid rgba(40, 88, 184, .35); outline-
 .ai-review-findings li { padding: 10px 12px; border: 1px solid #dfe8f4; border-left: 3px solid #6f8fd0; border-radius: 0 8px 8px 0; background: #fff; }
 .ai-review-findings strong { display: block; color: var(--text); font-size: var(--fs-sm); font-weight: 650; line-height: 1.5; }
 .ai-review-findings small { display: inline-block; margin-top: 4px; color: var(--text-tertiary); cursor: help; font-size: var(--fs-xs); }
-.ai-review-hint { margin: 0 0 10px; color: var(--text-tertiary); font-size: var(--fs-xs); }
-.anomaly-alert-action { display: flex; gap: 8px; align-items: baseline; margin-top: 6px !important; color: #244d88 !important; }
-.anomaly-alert-action span { flex: none; padding: 1px 6px; border-radius: 4px; background: #e6efff; color: #2b61ad; font-size: var(--fs-xs); font-weight: 750; }
+.attention > .ai-analysis-result, .attention > .ai-analysis-error { margin: 16px 20px; }
+.ai-review-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 12px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #dce5f0; color: var(--text-secondary); font-size: var(--fs-sm); }
+.ai-review-foot .button { min-height: var(--control-h-sm); }
 
 /* Table tools on the investment page: search, filter, count. */
 .list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 0 22px 12px; color: var(--text-tertiary); font-size: var(--fs-xs); }

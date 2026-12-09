@@ -95,34 +95,6 @@ export function ProjectAiSection({ overview, saving, act }: { overview: AiOvervi
   </section>;
 }
 
-/** Under an alert's AI action in the drawer: submit that action as an intervention suggestion, citing the alert (D52, D55). */
-export function InterventionDraft({ project, code, alertTitle, action, owner, act, saving }: {
-  project: string; code: string; alertTitle: string; action: string; owner: string; act: Act; saving: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState({ title: action, dueDate: addDays(14), interventionType: "management", owner });
-  if (!open) return <button type="button" className="ai-draft-open" onClick={() => setOpen(true)}>提交为干预建议</button>;
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    const ok = await act(() => submitAiProposal({
-      kind: "intervention", project, title: draft.title.trim(), detail: `来自 AI 分析：${alertTitle}`, dueDate: draft.dueDate,
-      interventionType: draft.interventionType, owner: draft.owner.trim() || undefined, source: "projectAnalysis",
-      basis: [{ type: "alert", project, code }]
-    }), "已提交，等待批准");
-    if (ok) setOpen(false);
-  }
-  return <form className="milestone-form inline-form ai-draft" onSubmit={submit}>
-    <div className="inline-form-head"><strong>提交为管理干预建议</strong><span>依据：本项预警；批准后成为一条管理干预</span></div>
-    <label className="span-2">事项<input required maxLength={120} value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })} /></label>
-    <label>截止日期<CalendarDatePicker value={draft.dueDate} onChange={dueDate => setDraft({ ...draft, dueDate })} label="选择干预截止日期" minDate={addDays(0)} /></label>
-    <label>类型<select value={draft.interventionType} onChange={event => setDraft({ ...draft, interventionType: event.target.value })}>
-      {Object.entries(INTERVENTION_TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-    <label className="span-2">负责人<input value={draft.owner} placeholder="不填则为项目经理" onChange={event => setDraft({ ...draft, owner: event.target.value })} /></label>
-    <div className="form-actions span-2"><button type="button" className="button secondary" disabled={saving} onClick={() => setOpen(false)}>取消</button>
-      <button className="button primary" disabled={saving || !draft.title.trim() || !draft.dueDate}>提交审批</button></div>
-  </form>;
-}
-
 /** 部门经营 → 策略信号: AI strategy notes in force and strategy suggestions to approve (D51, D53). */
 export function StrategyAiPanel({ notes, proposals, canApprove, onChanged, gaps = [], history = [] }: {
   notes: AiStrategyNote[]; proposals: AiStrategyProposal[]; canApprove: boolean; onChanged: () => void; gaps?: AiStrategyGap[];

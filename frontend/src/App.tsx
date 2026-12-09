@@ -5,7 +5,9 @@ import { executeFunction } from "./ontology/api";
 import type { LoadForecastResult } from "./loadForecast";
 import { Markdown } from "./AssistantMarkdown";
 import { AssistantLauncher } from "./assistant/AssistantLauncher";
-import { InterventionDraft, ProjectAiSection } from "./aiWriteback/AiWriteback";
+import { ProjectAiSection } from "./aiWriteback/AiWriteback";
+import { AiSuggestionBox, canSubmit, submitSuggestions, suggestionState } from "./aiWriteback/AiSuggestions";
+import type { AiSuggestion } from "./aiWriteback/AiSuggestions";
 import { InterventionTimeline } from "./aiWriteback/history";
 import { MaintenanceArea } from "./commission";
 import { fetchAiOverview } from "./aiWriteback/api";
@@ -514,7 +516,12 @@ function aiActionFor(review: ProjectReview | undefined, alert: { title: string; 
   return review?.items.find(item => item.title === alert.title && item.evidence === alert.detail)?.action ?? null;
 }
 
-function ProjectReviewCard({ analysis }: { analysis: Pick<PmAssistantResponse, "answer" | "sources" | "review" | "facts" | "model"> }) {
+/** AI 项目研判, shown above the pending items (user 2026-12-09): the conclusion first, then how many suggestions sit
+ * under the items, with one button to submit the ticked ones. */
+function ProjectReviewCard({ analysis, suggestions, picked, saving, submitPicked }: {
+  analysis: Pick<PmAssistantResponse, "answer" | "sources" | "review" | "facts" | "model">;
+  suggestions: number; picked: number; saving: boolean; submitPicked?: () => void;
+}) {
   const review = analysis.review;
   const findings = review?.findings ?? [];
   return <article className="ai-analysis-result">
@@ -525,9 +532,11 @@ function ProjectReviewCard({ analysis }: { analysis: Pick<PmAssistantResponse, "
         <strong>{finding.text}</strong>
         <small title={finding.evidence.join("\n")}>依据 {finding.evidence.map(item => item.split(" ", 1)[0]).join("、")}</small>
       </li>)}</ul> : <p className="ai-review-empty">没有发现规则提醒之外的关联问题。</p>}
-      {review.items.some(item => item.action) && <p className="ai-review-hint">各项的处理建议已显示在上方对应的待处理事项下。</p>}
       {!review.formatted && <p className="ai-review-note">模型没有按要求的格式回答，只显示系统给出的结论；可以点「重新分析」再试。</p>}
-      {review.dropped > 0 && <p className="ai-review-note">已隐藏 {review.dropped} 条与系统事实不符的建议。</p>}
+      {(suggestions > 0 || review.dropped > 0) && <div className="ai-review-foot">
+        <span>{[suggestions > 0 ? `${suggestions} 条处理建议已放在下面对应的事项里` : "", review.dropped > 0 ? `已隐藏 ${review.dropped} 条与系统事实不符的建议` : ""].filter(Boolean).join(" · ")}</span>
+        {submitPicked && <button type="button" className="button primary" disabled={saving || picked === 0} onClick={submitPicked}>{picked ? `提交选中的 ${picked} 条为干预建议` : "勾选建议后可一次提交"}</button>}
+      </div>}
       {analysis.facts && analysis.facts.length > 0 && <details className="collapsible ai-review-facts"><summary><span>依据：{analysis.facts.length} 条系统事实（本体函数 projectOverview）· {analysis.model}</span><span className="collapsible-toggle" /></summary><ul>{analysis.facts.map(fact => <li key={fact}>{fact}</li>)}</ul></details>}
     </> : <><Markdown text={analysis.answer} /><footer>{analysis.sources.map(source => <small key={source}>{source}</small>)}</footer></>}
   </article>;
@@ -917,6 +926,7 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
   // 8.6.0 (D51-D54): AI suggestions waiting for approval and the project's AI risk flags. Loaded only for people who
   // may maintain projects (the function needs the 项目管理 menu); for others the section stays hidden.
   const [aiOverview, setAiOverview] = useState<AiOverview | null>(null);
+  const [pickedSuggestions, setPickedSuggestions] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     let live = true;
     fetchAiOverview(project.project_number).then(data => { if (live) setAiOverview(data); }).catch(() => { if (live) setAiOverview(null); });
@@ -1076,6 +1086,7 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
     try {
       const result = await analyzeProjectWithPmAssistant(project.project_number);
       setAiAnalysis({ answer: result.answer, sources: result.sources, review: result.review, facts: result.facts, model: result.model });
+      setPickedSuggestions(new Set());
     } catch (err) {
       setAnalysisError(err instanceof Error ? err.message : "暂时无法生成 AI 项目研判，请稍后重试。");
     } finally {
@@ -1129,14 +1140,22 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
         onCancel={() => setReceiving(null)}
         onSubmit={(date, reason) => void aiAct(() => setShortfallDueDate(event.event_id, date, reason), "缺口预计到账日期已调整").then(ok => { if (ok) setReceiving(null); })} />;
   };
-  const aiFor = (alert: (typeof actionAlerts)[number]) => {
+  // AI 分析之后：每件事项的处理建议收进一个「AI 建议」框（user 2026-12-09）。
+  const suggestionsFor = (alerts: Array<(typeof actionAlerts)[number]>): AiSuggestion[] => alerts.flatMap(alert => {
     const action = aiActionFor(aiAnalysis?.review, alert);
-    return action ? <Fragment key={`ai-${alert.code}-${alert.title}`}>
-      <p className="anomaly-alert-action"><span>AI 提案</span>{action}</p>
-      {aiOverview && alert.code && !alert.code.startsWith("AI_") && <InterventionDraft project={project.project_number} code={alert.code} alertTitle={alert.title}
-        action={action} owner={project.project_manager ?? ""} act={aiAct} saving={saving} />}
-    </Fragment> : null;
-  };
+    return action ? [{ key: `${alert.code ?? "alert"}-${alert.title}`, action, code: alert.code ?? undefined, alertTitle: alert.title }] : [];
+  });
+  const allSuggestions = suggestionsFor(actionAlerts);
+  const pickable = aiOverview ? allSuggestions.filter(item => canSubmit(item) && !suggestionState(item, project.project_number, aiOverview)) : [];
+  const picked = pickable.filter(item => pickedSuggestions.has(item.key));
+  const togglePick = (key: string) => setPickedSuggestions(current => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; });
+  const suggestionBox = (alerts: Array<(typeof actionAlerts)[number]>) => <AiSuggestionBox suggestions={suggestionsFor(alerts)} project={project.project_number}
+    owner={project.project_manager ?? ""} overview={aiOverview} selected={pickedSuggestions} toggle={togglePick} act={aiAct} saving={saving} />;
+  function submitPicked() {
+    const chosen = picked;
+    void aiAct(() => submitSuggestions(project.project_number, chosen, project.project_manager ?? ""), `已提交 ${chosen.length} 条，等待批准`)
+      .then(ok => { if (ok) setPickedSuggestions(new Set()); });
+  }
   const confirmer = <label className="confirmer">确认人<input value={confirmedBy} onChange={e => setConfirmedBy(e.target.value)} placeholder="管理人员姓名" /></label>;
 
   const nodeItem = (group: NodeGroup) => {
@@ -1165,7 +1184,7 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
           {group.milestone && group.milestone.status !== "completed" && <button type="button" className="button secondary" disabled={saving} onClick={() => { setTab("plan"); editMilestone(group.milestone!); }}>调整日期</button>}
         </div>
         {receiptForm(paymentEvent)}
-        {[...group.alerts, ...(group.financeAlert ? [group.financeAlert] : [])].map(aiFor)}
+        {suggestionBox([...group.alerts, ...(group.financeAlert ? [group.financeAlert] : [])])}
       </div>
     </article>;
   };
@@ -1182,7 +1201,7 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
       {alert.code === "TIME_CONFIRMATION_GAP" && <button type="button" className="link-button detail-more" onClick={() => setTab("effort")}>查看哪些月份、哪些人</button>}
       {alert.code === "FINANCE_RECEIVABLE_OVERDUE" && <button type="button" className="link-button detail-more" onClick={() => setTab("plan")}>查看回款节点与财务发票</button>}
       {alert.code === "FINANCE_INVOICE_DROPPED" && <button type="button" className="link-button detail-more" onClick={() => { setTab("plan"); window.setTimeout(() => document.getElementById("finance-dropped")?.scrollIntoView({ block: "center", behavior: "smooth" }), 60); }}>去核对</button>}
-      {aiFor(alert)}
+      {suggestionBox([alert])}
     </div>
   </article>;
 
@@ -1254,8 +1273,9 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
             <button type="button" className="ai-analysis-button" disabled={analyzing} onClick={() => void requestAiAnalysis()}>{analyzing ? "正在分析…" : aiAnalysis ? "重新分析" : "AI 分析"}</button>
           </div>
         </div>
+        {aiAnalysis && <ProjectReviewCard analysis={aiAnalysis} suggestions={allSuggestions.length} picked={picked.length} saving={saving}
+          submitPicked={pickable.length > 0 ? submitPicked : undefined} />}{analysisError && <p className="ai-analysis-error">{analysisError}</p>}
         {items.map((item, index) => item.kind === "node" ? nodeItem(item.group) : alertItem(item.alert, index))}
-        {aiAnalysis && <ProjectReviewCard analysis={aiAnalysis} />}{analysisError && <p className="ai-analysis-error">{analysisError}</p>}
       </section>
 
       <div className="detail-grid">
