@@ -165,6 +165,38 @@ function planRow(key: string, sequence: number | null, name: string, start: stri
   };
 }
 
+// 待关联的回款约定（user 2026-12-10）：排进节点序列、在那里直接关联。关联关系存在里程碑上（payment_term_id），
+// 所以「关联已有里程碑」就是编辑那个里程碑，「添加里程碑并关联」就是新建一个带 payment_term_id 的里程碑。
+
+/** Milestones a payment term can be linked to: not completed, with no payment term and no (legacy) payment node. */
+export function linkCandidates(project: ProjectDetail): Milestone[] {
+  return project.milestones
+    .filter(item => item.status !== "completed" && !item.payment_term_id && !item.payment_node_id)
+    .sort((left, right) => left.planned_end.localeCompare(right.planned_end));
+}
+
+function shiftDate(date: string, days: number): string {
+  const [year, month, day] = date.split("-").map(Number);
+  const value = new Date(Date.UTC(year, month - 1, day + days));
+  return value.toISOString().slice(0, 10);
+}
+
+/** Suggested dates for a milestone added for an unlinked term: the day after the last milestone ends, for 30 days.
+ * Only a suggestion the person can change; without any milestone, the form starts empty. */
+export function nextMilestoneDates(project: ProjectDetail, today = new Date().toLocaleDateString("sv-SE")): { start: string; end: string } {
+  const ends = project.milestones.map(item => item.planned_end).filter(Boolean).sort();
+  if (!ends.length) return { start: "", end: "" };
+  const after = shiftDate(ends[ends.length - 1], 1);
+  const start = after < today ? today : after;
+  return { start, end: shiftDate(start, 30) };
+}
+
+/** Sequence numbers for the unlinked terms, continuing after the last milestone. */
+export function unlinkedSequenceStart(project: ProjectDetail): number {
+  const numbers = project.milestones.map(item => item.sequence_no).filter((value): value is number => value != null);
+  return (numbers.length ? Math.max(...numbers) : project.milestones.length) + 1;
+}
+
 /** 回款约定合计: received from the nodes, outstanding split by whether its to-do is overdue. */
 export function planTotals(project: ProjectDetail) {
   const ratios = project.payment_terms.map(term => term.payment_ratio).filter((value): value is string => value != null && value !== "");
@@ -176,7 +208,10 @@ export function planTotals(project: ProjectDetail) {
     if (event.urgency === "overdue") overdue += Number(event.amount || 0);
     else upcoming += Number(event.amount || 0);
   }
+  const untracked = project.payment_terms.filter(term => !term.linked_milestone_id && !term.payment_node_id)
+    .reduce((sum, term) => sum + Number(term.planned_amount || 0), 0);
   return {
+    untracked,
     termCount: project.payment_terms.length,
     ratioSum: ratios.length ? ratios.reduce((sum, value) => sum + Number(value), 0) : null,
     received, overdue, upcoming,

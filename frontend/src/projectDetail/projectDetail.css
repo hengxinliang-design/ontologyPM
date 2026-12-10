@@ -125,10 +125,23 @@
 .plan-done[open] > summary em::after { content: "收起"; }
 .plan-done:not([open]) > summary em::after { content: "展开"; }
 .plan-done svg { color: var(--success); }
-.plan-unlinked { padding: 14px 20px; border-top: 1px solid var(--line-subtle); background: var(--warning-soft); }
-.plan-unlinked h4 { margin: 0 0 8px; font-size: var(--fs-sm); }
-.plan-unlinked ul { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
-.plan-unlinked li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+/* 待关联的回款约定: a dashed node in the sequence with its link actions (user 2026-12-10). */
+.plan-row.unlinked .plan-seq { box-sizing: border-box; border: 1.5px dashed #c48a2c; background: transparent; color: var(--warning); }
+.unlinked-note { color: var(--warning) !important; font-weight: 700; }
+.unlinked-text-actions { display: flex; gap: 14px; }
+.unlinked-text-actions .link-button { font-size: var(--fs-sm); font-weight: 700; color: var(--text-secondary); }
+.unlinked-text-actions .link-button.danger { color: var(--danger); }
+.plan-cell.pending-link { border: 1.5px dashed #e3c58e; background: #fffaf0; }
+.plan-cell.pending-link span, .plan-cell.pending-link b { color: #8a5200; }
+.unlinked-pick { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: var(--fs-sm); }
+.unlinked-pick select { min-height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-sm); }
+.unlinked-pick select:disabled { background: var(--bg); color: var(--text-tertiary); }
+.unlinked-form .span-2 { grid-column: 1 / -1; }
+.unlinked-form-note { margin: 0; color: var(--text-tertiary); font-size: var(--fs-xs); }
+.unlinked-chip { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 999px; background: var(--warning-soft); color: #8a5200; font-size: var(--fs-sm); font-weight: 700; text-decoration: none; }
+.unlinked-chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
+.unlinked-chip:hover { text-decoration: underline; }
+.plan-totals b.warning { color: #8a5200; }
 .plan-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; font-size: var(--fs-sm); }
 .plan-totals span { display: block; color: var(--text-tertiary); font-size: var(--fs-xs); }
 .plan-totals b { font-weight: 600; font-variant-numeric: tabular-nums; }

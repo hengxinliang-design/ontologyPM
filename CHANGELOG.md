@@ -4,6 +4,7 @@
 
 | 产品版本 | 本体版本 | 日期 | 构建包 |
 | --- | --- | --- | --- |
+| v1.65.0 | 10.4.0 | 2026-12-10 | —（只改界面） |
 | v1.64.0 | 10.4.0 | 2026-12-09 | —（只改界面） |
 | v1.63.0 | 10.4.0 | 2026-12-09 | [2026-12-09-project-list-groups](docs/ontology-builds/2026-12-09-project-list-groups.yaml) |
 | v1.62.0 | 10.3.0 | 2026-12-08 | [2026-12-08-timesheet-status-sync](docs/ontology-builds/2026-12-08-timesheet-status-sync.yaml) |
@@ -68,6 +69,16 @@
 | v1.22.0 | 7.6.0 | 2026-10-30 | [2026-10-29-logical-delete](docs/ontology-builds/2026-10-29-logical-delete.yaml) |
 | v1.21.0 | 7.5.0 | 2026-10-29 | [2026-10-29-rule-homes-and-linkages](docs/ontology-builds/2026-10-29-rule-homes-and-linkages.yaml) |
 | v1.20.0 | 7.4.0 | 2026-10-29 | [2026-10-29-milestone-span-period](docs/ontology-builds/2026-10-29-milestone-span-period.yaml) |
+
+## v1.65.0 — 计划与回款 · 待关联的回款约定（本体 10.4.0 不变，只改界面）
+
+- 还没有关联里程碑的回款约定排进节点序列，作为虚线编号的节点，写明「还没有里程碑，回款不会被跟踪」。原来是节点列表底下一块黄色横幅，只有编辑、删除；要关联得打开某个里程碑的编辑表单，在下拉框里找。
+- 节点上直接「添加「<约定名>」里程碑并关联」：名称取约定名，开始、结束日期建议为最后一个里程碑结束后一天起 30 天（早于今天则从今天起），可改；保存一次完成新建与关联。
+- 「或关联已有里程碑」只列未完成、没有回款约定也没有旧回款节点的里程碑；没有可选时写明「没有未关联回款的里程碑」，添加按钮为主按钮。
+- 编辑约定、删除约定改为节点标题行右侧的文字按钮。
+- 页头加提示「N 条约定未关联 · ¥… 不会被跟踪」，点击滚动到该节点；回款约定合计加一列「未跟踪（未关联里程碑）」，替代底部的说明句。
+- 关联沿用本体动作 createMilestone / editMilestone（paymentTermId），不改本体；已关联其他里程碑的约定由原有校验拒绝（ZMJ179 实测）。
+- 代码：新增 frontend/src/projectDetail/UnlinkedTermRow.tsx 及测试；detailModel.ts 新增 linkCandidates、nextMilestoneDates、unlinkedSequenceStart 与 planTotals.untracked；移除 .plan-unlinked 样式。
 
 ## v1.64.0 — 项目详情 · AI 分析之后的「需要处理」（本体 10.4.0 不变，只改界面）
 

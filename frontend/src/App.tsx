@@ -59,7 +59,9 @@ import {
 } from "./api";
 import { ReceiptForm, ShortfallDateForm } from "./paymentReceipt";
 import { DetailTabs, EffortCard, EffortTab, MoneyCard, type DetailTab } from "./projectDetail/DetailViews";
-import { attentionItems, planRows, planTotals, type NodeGroup, type PlanRow } from "./projectDetail/detailModel";
+import { attentionItems, linkCandidates, nextMilestoneDates, planRows, planTotals, unlinkedSequenceStart, type Milestone, type NodeGroup, type PlanRow } from "./projectDetail/detailModel";
+import { UnlinkedTermRow } from "./projectDetail/UnlinkedTermRow";
+import type { NewLinkedMilestone } from "./projectDetail/UnlinkedTermRow";
 import { FinanceReceivableSection, agingLabel } from "./finance/FinanceViews";
 import { SettingsPage } from "./settings/SettingsPage";
 import { DataMaintenancePage } from "./sync/DataMaintenancePage";
@@ -1073,6 +1075,20 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
     void run(async () => { await deletePaymentTerm(project.project_number, item.payment_term_id); }, "回款约定已删除");
   }
 
+  // 待关联的回款约定：直接在节点上关联（user 2026-12-10）。关联关系存在里程碑上。
+  function createLinkedMilestone(term: ProjectDetail["payment_terms"][number], input: NewLinkedMilestone) {
+    return aiAct(() => createMilestone(project.project_number, {
+      name: input.name, planned_start: input.start, planned_end: input.end, owner: settings.project_manager, deliverable: "",
+      is_payment_node: false, payment_term_id: term.payment_term_id
+    }), `已添加里程碑「${input.name}」并关联回款约定`);
+  }
+  function linkTermTo(term: ProjectDetail["payment_terms"][number], item: Milestone) {
+    return aiAct(() => updateMilestone(project.project_number, item.milestone_id, {
+      name: item.name, planned_start: item.planned_start, planned_end: item.planned_end, owner: item.owner ?? "",
+      deliverable: item.deliverable ?? "", is_payment_node: Boolean(item.is_payment_node), payment_term_id: term.payment_term_id
+    }), `回款约定已关联到里程碑「${item.name}」`);
+  }
+
   function actor(): string | null {
     const value = confirmedBy.trim();
     if (!value) { setMessage("请先填写当前确认人"); return null; }
@@ -1368,6 +1384,9 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
               {!milestoneFormOpen && <button type="button" className="button secondary" disabled={saving} onClick={openNewMilestoneForm}>添加里程碑</button>}
               {!paymentTermFormOpen && <button type="button" className="button secondary" disabled={saving} onClick={() => setPaymentTermFormOpen(true)}>添加回款约定</button>}
             </div>
+            {plan.unlinkedTerms.length > 0 && <a className="unlinked-chip" href={`#unlinked-${plan.unlinkedTerms[0].payment_term_id}`}
+              onClick={event => { event.preventDefault(); document.getElementById(`unlinked-${plan.unlinkedTerms[0].payment_term_id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }); }}>
+              {plan.unlinkedTerms.length} 条约定未关联 · {money(String(totals.untracked))} 不会被跟踪</a>}
           </div>
           <div className="plan-forms" ref={planFormsRef}>{paymentTermFormOpen && <form className={`milestone-form inline-form three ${editingPaymentTermId ? "editing" : ""}`} onSubmit={savePaymentTerm}><div className="inline-form-head"><strong>{editingPaymentTermId ? "编辑回款约定" : "添加回款约定"}</strong><span>金额必填；回款跟踪日期取关联里程碑的结束日期</span></div><label>回款节点内容<input required value={paymentTerm.name} placeholder="如：合同生效首期款、蓝图确认款" onChange={e => setPaymentTerm({ ...paymentTerm, name: e.target.value })} /></label><label>回款比例（%）<input type="number" min="0" max="100" step="0.01" value={paymentTerm.payment_ratio} placeholder="如：30" onChange={e => setPaymentTerm({ ...paymentTerm, payment_ratio: e.target.value })} /></label><label>约定金额（元）<input type="number" required min="0" step="0.01" value={paymentTerm.planned_amount} placeholder="如：206700" onChange={e => setPaymentTerm({ ...paymentTerm, planned_amount: e.target.value })} /></label><label className="span-2">付款条件 / 备注<input value={paymentTerm.notes} placeholder="如：收到等额发票后 30 日内支付" onChange={e => setPaymentTerm({ ...paymentTerm, notes: e.target.value })} /></label><div className="form-actions span-2"><button type="button" className="button secondary" disabled={saving} onClick={resetPaymentTermForm}>取消</button><button className="button primary" disabled={saving}>{editingPaymentTermId ? "保存约定" : "添加回款约定"}</button></div></form>}{milestoneFormOpen && <form className={`milestone-form inline-form ${editingMilestoneId ? "editing" : ""}`} onSubmit={addMilestone}>
         <div className="inline-form-head">{editingMilestoneId ? <><strong>编辑待确认里程碑</strong><span>保存后将重新计算待办日期和关联回款提醒</span></> : <><strong>添加里程碑</strong><span>选择回款约定后，会按该里程碑结束日期生成回款跟踪事件</span></>}</div>
@@ -1384,10 +1403,10 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
             <small>{doneReceived > 0 ? `已到账 ${money(String(doneReceived))}；` : ""}{doneLate ? `其中延期完成 ${doneLate} 个` : "均按期完成"}</small></span><em /></summary>
             {doneRows.map(planRowView)}</details>}
           {plan.open.map(planRowView)}
-          {plan.unlinkedTerms.length > 0 && <div className="plan-unlinked"><h4>待关联里程碑的回款约定 {plan.unlinkedTerms.length} 条</h4><ul>
-            {plan.unlinkedTerms.map(term => <li key={term.payment_term_id}><span>{term.payment_ratio ? `${Number(term.payment_ratio)}% · ` : ""}{term.name} · {money(term.planned_amount)}{term.notes ? ` · ${term.notes}` : ""}</span>
-              <span className="plan-actions"><button type="button" className="button secondary" disabled={saving} onClick={() => editPaymentTerm(term)}>编辑</button><button type="button" className="button secondary" disabled={saving} onClick={() => removePaymentTerm(term)}>删除</button></span></li>)}
-          </ul></div>}
+          {plan.unlinkedTerms.map((term, index) => <UnlinkedTermRow key={term.payment_term_id} term={term} sequence={unlinkedSequenceStart(project) + index}
+            candidates={linkCandidates(project)} suggested={nextMilestoneDates(project)} money={money} saving={saving}
+            onCreate={input => createLinkedMilestone(term, input)} onLink={item => linkTermTo(term, item)}
+            onEdit={() => editPaymentTerm(term)} onRemove={() => removePaymentTerm(term)} />)}
           {plan.open.length + doneRows.length + plan.unlinkedTerms.length === 0 && !milestoneFormOpen && !paymentTermFormOpen && <p className="detail-empty padded">暂无里程碑和回款约定。先添加回款约定（比例、金额），再添加里程碑并关联。</p>}
         </section>
 
@@ -1398,8 +1417,9 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
             <div><span>已到账</span><b>{money(String(totals.received))}</b></div>
             <div><span>逾期未到账</span><b className={totals.overdue > 0 ? "danger" : ""}>{money(String(totals.overdue))}</b></div>
             <div><span>尚未到期</span><b>{money(String(totals.upcoming))}</b></div>
+            {totals.untracked > 0 && <div><span>未跟踪（未关联里程碑）</span><b className="warning">{money(String(totals.untracked))}</b></div>}
           </div>
-          <p className="detail-note">{plan.unlinkedTerms.length ? `${plan.unlinkedTerms.length} 条回款约定还没有关联里程碑，关联后才会跟踪回款。` : "所有回款约定都已关联里程碑。"}</p>
+          {plan.unlinkedTerms.length === 0 && <p className="detail-note">所有回款约定都已关联里程碑。</p>}
         </section>}
       </MaintenanceArea>
       <FinanceReceivableSection project={project} saving={saving}
