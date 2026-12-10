@@ -55,6 +55,7 @@ import {
   updatePaymentTerm,
   updateProjectSettings,
   acceptBudgetOverrun,
+  estimateRemainingEffort,
   ontologyAction,
   setShortfallDueDate
 } from "./api";
@@ -63,6 +64,7 @@ import { DetailTabs, EffortCard, EffortTab, MoneyCard, type DetailTab } from "./
 import { attentionItems, linkCandidates, nextMilestoneDates, planRows, planTotals, unlinkedSequenceStart, type Milestone, type NodeGroup, type PlanRow } from "./projectDetail/detailModel";
 import { UnlinkedTermRow } from "./projectDetail/UnlinkedTermRow";
 import { BaselineHistory, BaselineReasonField, OverrunActions, baselineEdits, needsReason } from "./projectDetail/BaselineHistory";
+import { MarginCard } from "./projectDetail/MarginCard";
 import type { NewLinkedMilestone } from "./projectDetail/UnlinkedTermRow";
 import { FinanceReceivableSection, agingLabel } from "./finance/FinanceViews";
 import { SettingsPage } from "./settings/SettingsPage";
@@ -1310,6 +1312,8 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
         <MoneyCard project={project} openPlan={() => setTab("plan")} />
         <EffortCard project={project} openEffort={() => setTab("effort")} />
       </div>
+      <MarginCard project={project} saving={saving}
+        estimate={(days, reason) => run(() => estimateRemainingEffort(project.project_number, days, reason), days == null ? "已取消估算，恢复系统估算" : "已保存预计剩余人天")} />
 
       {nextRow && <div className="detail-rows"><div className="detail-row-line">
         <span><b>下一个节点</b><span>{nextRow.name} · {nextRow.end}{nextRow.payment && nextRow.payment.status !== "paid" ? ` · 回款 ${money(nextRow.payment.planned_amount)}` : ""} · {nextRow.label}</span></span>

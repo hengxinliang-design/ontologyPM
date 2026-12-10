@@ -109,6 +109,17 @@ describe("project detail drawer model", () => {
     expect(timeProgress("2025-11-01", "2026-12-31", "2026-11-28")).toBeCloseTo(92.2, 1);
     expect(timeProgress(null, "2026-12-31")).toBeNull();
   });
+
+  it("counts only the hours against the stage's budget when finding the month it ran out (D94)", () => {
+    const month = (m: string, reported: string, budget: string) => ({ month: m, reported_person_days: reported, budget_person_days: budget });
+    const base = { planned_person_days: "10.00", monthly_time_entries: [month("2026-02", "8.00", "0.00"), month("2026-03", "6.00", "6.00"), month("2026-04", "4.00", "4.00")] };
+    // A contract signed on 2026-03-01: February's 8 days were before it. 6 + 4 = 10 is not above the budget.
+    expect(effortMonths({ ...base, budget_stage: "contract" } as unknown as ProjectDetail).budgetSpentIn).toBeNull();
+    // An opportunity is spent at exactly 100% (D92).
+    expect(effortMonths({ ...base, budget_stage: "opportunity" } as unknown as ProjectDetail).budgetSpentIn).toBe("2026-04");
+    // While the contract baseline is still the opportunity's there is no budget to run out.
+    expect(effortMonths({ ...base, budget_stage: "contract", contract_baseline_pending: true, planned_person_days: "1.00" } as unknown as ProjectDetail).budgetSpentIn).toBeNull();
+  });
 });
 
 describe("pendingWording", () => {

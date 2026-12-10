@@ -243,3 +243,17 @@ definition:
   {apiName: budgetAlertEvents, reverseApiName: project, displayName: 预算预警记录, reverseDisplayName: 所属项目,
    source: Project, target: BudgetAlertEvent, cardinality: one_to_many, description: 这个项目预算预警级别的每次变化（D94），按阶段，新的在前。,
    join: {sourceKey: projectNumber, targetKey: projectNumber}}
+---
+kind: LinkType
+version: v1
+definition:
+  {apiName: projectCosts, reverseApiName: project, displayName: 成本快照, reverseDisplayName: 所属项目,
+   source: Project, target: ProjectCost, cardinality: one_to_many, description: 财务成本表中这个项目的每一期累计成本（D95、D99），新的在前。,
+   join: {sourceKey: projectNumber, targetKey: projectNumber}}
+---
+kind: LinkType
+version: v1
+definition:
+  {apiName: remainingEffortEstimates, reverseApiName: project, displayName: 剩余人天估算, reverseDisplayName: 所属项目,
+   source: Project, target: RemainingEffortEstimate, cardinality: one_to_many, description: 项目经理对这个项目预计剩余人天的每次录入（D97），新的在前。,
+   join: {sourceKey: projectNumber, targetKey: projectNumber}}

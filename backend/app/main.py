@@ -51,6 +51,7 @@ from .pagination import CursorError
 from .source import build_source
 from .sync_service import SyncService
 from .xlsx_timesheet import parse_timesheet_xlsx_base64
+from .project_costs import CostImportError, parse_project_costs, store_cost_snapshot
 from .finance_receivables import FinanceImportError, parse_finance_receivables, store_snapshot as store_finance_snapshot
 from .china_holiday_calendar import ChinaHolidayCalendarService
 
@@ -226,7 +227,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if path.startswith("/api/v1/employee-worktime") or path.startswith("/api/v1/worktime-baseline") or path.startswith("/api/v1/time-entries"):
             return "employeeWorktime"
         if path.startswith("/api/v1/crm-imports") or path.startswith("/api/v1/sync-") or path == "/api/v1/sync-status" \
-                or path.startswith("/api/v1/finance-receivables"):  # D80: uploaded with the CRM lists
+                or path.startswith("/api/v1/finance-receivables") \
+                or path.startswith("/api/v1/project-costs"):  # D80, D95: uploaded with the CRM lists
             return "sync"
         if path.startswith("/api/v1/projects"):
             return "projects"
@@ -997,6 +999,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         result = store_finance_snapshot(database, parsed, filename or None, actor)
         known = {bundle["project_number"] for bundle in project_repository.project_sources()}
         codes = sorted({code for line in parsed["lines"] for code in line["project_numbers"]})
+        result.update({"filename": filename, "codes": len(codes), "matched_codes": len([c for c in codes if c in known]),
+                       "unmatched_codes": [c for c in codes if c not in known]})
+        background.add_task(ontology_service.warm_index)
+        return {"data": result}
+
+    @app.get("/api/v1/project-costs", dependencies=[auth], tags=["Project Costs"])
+    def list_project_cost_imports() -> dict[str, Any]:
+        """D95, D99: the uploaded monthly cost sheets, newest cutoff first."""
+        with database.connect() as connection:
+            rows = [dict(row) for row in connection.execute(
+                "SELECT * FROM project_cost_imports ORDER BY cutoff_date DESC, imported_at DESC LIMIT 60")]
+        return {"data": rows}
+
+    @app.post("/api/v1/project-costs", dependencies=[auth], tags=["Project Costs"])
+    def import_project_costs(
+        request: Request, background: BackgroundTasks, payload: dict[str, Any] = Body(...)
+    ) -> dict[str, Any]:
+        """D95: finance's per-project cost sheet, kept as the snapshot of its cutoff date (D99); the result lists the
+        codes that match no project and the subtotals that differ from their categories."""
+        filename = str(payload.get("filename") or "")
+        try:
+            parsed = parse_project_costs(base64.b64decode(str(payload.get("content_base64") or ""), validate=False))
+        except (CostImportError, ValueError, KeyError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        actor = (getattr(request.state, "user", None) or {}).get("username")
+        result = store_cost_snapshot(database, parsed, filename or None, actor)
+        known = {bundle["project_number"] for bundle in project_repository.project_sources()}
+        codes = sorted(line["project_number"] for line in parsed["lines"])
         result.update({"filename": filename, "codes": len(codes), "matched_codes": len([c for c in codes if c in known]),
                        "unmatched_codes": [c for c in codes if c not in known]})
         background.add_task(ontology_service.warm_index)

@@ -6,7 +6,7 @@ version: v1
 definition:
   apiName: tsg-pm
   displayName: TSG PM 项目运营本体
-  version: 10.5.0
+  version: 10.6.0
   description: 把 CRM、工时与人工维护数据统一为项目运营语义模型：对象、关系、动作、函数与安全策略。
 ---
 kind: Marking
@@ -24,6 +24,34 @@ definition:
   displayName: 人员工时
   description: 员工个人工时与利用率，仅工时数据、资源运营与部门经营人员可见。
   permissions: [employeeWorktime, resource, department]
+---
+kind: Marking
+version: v1
+definition:
+  apiName: COST_DETAIL
+  displayName: 成本明细
+  description: 项目成本的分类明细（工资及社保公积金、差旅、外包等）、人工成本单价与每期成本，仅部门经营人员可见；项目经理只看成本合计与毛利率（D98）。
+  permissions: [department]
+---
+kind: ValueType
+version: v1
+definition:
+  apiName: MarginRateBasis
+  displayName: 人工成本单价口径
+  values:
+    - {value: project, label: 本项目}
+    - {value: department, label: 部门平均（工时不全）}
+---
+kind: ValueType
+version: v1
+definition:
+  apiName: CostEntryStatus
+  displayName: 成本录入状态
+  values:
+    - {value: entered, label: 已录入}
+    - {value: stale, label: 最新一期未录入（用上一期）}
+    - {value: notEntered, label: 已列出未录入}
+    - {value: notListed, label: 成本表未列出}
 ---
 kind: ValueType
 version: v1

@@ -492,6 +492,30 @@ export async function fetchFinanceImports(): Promise<Array<{ import_id: string; 
   return (await request<{ data: Array<{ import_id: string; report_date: string; filename: string | null; imported_at: string; imported_by: string | null; line_count: number; outstanding_total: string | null }> }>("/api/v1/finance-receivables")).data;
 }
 
+/** D95: the result of uploading finance's per-project cost sheet. */
+export interface CostImportResult {
+  cutoff_date: string; replaced: boolean; lines: number; cost_total: string; filename: string; codes: number; matched_codes: number;
+  unmatched_codes: string[]; skipped_codes: string[]; warnings: string[]; not_entered_codes?: string[];
+}
+export interface CostImport { import_id: string; cutoff_date: string; filename: string | null; imported_at: string; imported_by: string | null; line_count: number; cost_total: string | null }
+
+export async function importProjectCosts(file: File): Promise<CostImportResult> {
+  const content_base64 = await fileToBase64(file);
+  return (await request<{ data: CostImportResult }>("/api/v1/project-costs", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ filename: file.name, content_base64 })
+  })).data;
+}
+
+export async function fetchCostImports(): Promise<CostImport[]> {
+  return (await request<{ data: CostImport[] }>("/api/v1/project-costs")).data;
+}
+
+/** D97: a project manager's estimate of the person-days still needed (null withdraws it), with a reason. */
+export async function estimateRemainingEffort(projectNumber: string, remainingPersonDays: string | null, reason: string): Promise<void> {
+  await ontologyAction("estimateRemainingEffort", { project: projectNumber, remainingPersonDays, reason });
+}
+
 export async function importCrmFile(dataType: "contract_order" | "sales_opportunity", file: File): Promise<CrmImportResult> {
   const content_base64 = await fileToBase64(file);
   const response = await request<{ data: CrmImportResult }>("/api/v1/crm-imports", {

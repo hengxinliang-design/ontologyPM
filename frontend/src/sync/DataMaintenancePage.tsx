@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ChangeEvent } from "react";
-import { fetchCrmImportLogs, fetchEmployeeWorktime, fetchFinanceImports, importCrmFile, importFinanceReceivables } from "../api";
-import type { FinanceImportResult } from "../api";
+import { fetchCostImports, fetchCrmImportLogs, fetchEmployeeWorktime, fetchFinanceImports, importCrmFile, importFinanceReceivables, importProjectCosts } from "../api";
+import type { CostImportResult, FinanceImportResult } from "../api";
 import type { CrmImportLog, SyncStatus } from "../types";
 import { ageText, daysSince, isStale, latestByType, mergeHistory, shortTime, STALE_DAYS, yuan } from "./syncModel";
-import type { FinanceImport, SourceId } from "./syncModel";
+import type { CostImport, FinanceImport, SourceId } from "./syncModel";
 import "./sync.css";
 
 type CrmResult = Awaited<ReturnType<typeof importCrmFile>>;
@@ -32,14 +32,18 @@ export function DataMaintenancePage({ sync, refresh, reportError, openWorktime, 
   const [busy, setBusy] = useState<SourceId | null>(null);
   const [crmResult, setCrmResult] = useState<{ source: SourceId; value: CrmResult } | null>(null);
   const [financeResult, setFinanceResult] = useState<FinanceImportResult | null>(null);
+  const [costs, setCosts] = useState<CostImport[]>([]);
+  const [costResult, setCostResult] = useState<CostImportResult | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [shown, setShown] = useState(SHOWN);
 
   const loadLogs = useCallback(async () => {
-    const [page, reports] = await Promise.all([
+    const [page, reports, sheets] = await Promise.all([
       fetchCrmImportLogs({ page: 1, pageSize: LOG_PAGE }).catch(() => null),
-      fetchFinanceImports().catch(() => [] as FinanceImport[])
+      fetchFinanceImports().catch(() => [] as FinanceImport[]),
+      fetchCostImports().catch(() => [] as CostImport[])
     ]);
+    setCosts(sheets);
     setCrmLogs(page?.data ?? []);
     setCrmPages({ loaded: page ? 1 : 0, total: page?.meta.total_pages ?? 0 });
     setFinance(reports);
@@ -89,9 +93,23 @@ export function DataMaintenancePage({ sync, refresh, reportError, openWorktime, 
     } finally { setBusy(null); }
   }
 
+  async function uploadCosts(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setBusy("cost"); reportError(null);
+    try {
+      setCostResult(await importProjectCosts(file));
+      await Promise.all([refresh(), loadLogs()]);
+    } catch (err) {
+      reportError(err instanceof Error ? err.message : "项目成本导入失败");
+    } finally { setBusy(null); }
+  }
+
   const latest = latestByType(crmLogs);
+  const sheet = [...costs].sort((a, b) => b.cutoff_date.localeCompare(a.cutoff_date))[0];
   const report = [...finance].sort((a, b) => b.report_date.localeCompare(a.report_date))[0];
-  const history = mergeHistory(crmLogs, finance).filter(row => filter === "all" || row.source === filter);
+  const history = mergeHistory(crmLogs, finance, costs).filter(row => filter === "all" || row.source === filter);
   const merged = sync?.validation.merged_opportunities;
 
   const age = (iso: string | undefined, label?: string) => {
@@ -194,6 +212,34 @@ export function DataMaintenancePage({ sync, refresh, reportError, openWorktime, 
 
       <article className="dm-source">
         <div className="dm-source-main">
+          <div className="dm-source-name"><h3>项目成本</h3><span>财务每月按项目提取的已发生成本表 xlsx</span></div>
+          <div className="dm-feeds"><span>项目详情 · 成本与毛利</span></div>
+        </div>
+        <div className="dm-source-state">
+          {sheet ? age(sheet.cutoff_date, `截至 ${sheet.cutoff_date} · ${ageText(daysSince(sheet.imported_at))}上传`) : age(undefined)}
+          <span>{sheet ? `${sheet.filename ?? "—"} · ${sheet.line_count} 个项目 · 已发生成本 ${yuan(sheet.cost_total)}` : "上传财务按项目提取的成本表"}</span>
+          <small>{costs.length ? `共 ${costs.length} 期 · 同一截止日期重复上传会替换` : ""}</small>
+        </div>
+        <div className="dm-source-actions">{upload("cost", "上传成本表", false, event => void uploadCosts(event), ".xlsx")}</div>
+        {costResult && <div className="dm-result" role="status">
+          <b>已导入 {costResult.filename}（截至 {costResult.cutoff_date}{costResult.replaced ? "，已替换同一截止日期的旧数据" : ""}）</b>
+          <span>{costResult.lines} 个项目，已发生成本 {yuan(costResult.cost_total)}；对上项目 {costResult.matched_codes} 个</span>
+          {costResult.unmatched_codes.length > 0 && <em title={costResult.unmatched_codes.join("、")}>未建档 {costResult.unmatched_codes.length} 个：{costResult.unmatched_codes.slice(0, 8).join("、")}{costResult.unmatched_codes.length > 8 ? " 等" : ""}</em>}
+          {(costResult.not_entered_codes ?? []).length > 0 && <em title={costResult.not_entered_codes!.join("、")}>列出但没有录入成本 {costResult.not_entered_codes!.length} 个（各类成本全空，不算毛利率；没有成本请填 0 或「-」）：{costResult.not_entered_codes!.slice(0, 8).join("、")}{costResult.not_entered_codes!.length > 8 ? " 等" : ""}</em>}
+          {costResult.skipped_codes.length > 0 && <em title={costResult.skipped_codes.join("、")}>多个项目代码写在一行、无法拆分，未导入：{costResult.skipped_codes.join("、")}</em>}
+          {costResult.warnings.map(text => <em key={text}>{text}</em>)}
+          <button type="button" aria-label="关闭导入结果" onClick={() => setCostResult(null)}>×</button>
+        </div>}
+        <Format rows={[
+          ["读取", "表头「截止日期：2026年9月30日」，列 项目代码、合同金额、已开票、已回款，已发生成本下的 工资及社保公积金、差旅费、外包成本、业务招待费、房租费、商务费用、小计；合计行不导入。"],
+          ["未录入", "某个项目各类成本格全部为空（小计为公式 0）记为未录入，不当作 0 成本、不算毛利率；没有发生成本请在任一格填 0 或「-」。最新一期没有某个项目时，沿用它最近一期已录入的成本。"],
+          ["期次", "每月一期、累计到月末；同一截止日期重复上传以最新文件为准，相邻两期之差为当月成本。"],
+          ["金额", "按财务入账金额使用，不换算税额；小计与各类之和不一致时列出，以小计为准。"]
+        ]} />
+      </article>
+
+      <article className="dm-source">
+        <div className="dm-source-main">
           <div className="dm-source-name"><h3>员工工时</h3><span>工时系统导出的每日项目工时 Excel</span></div>
           <div className="dm-feeds"><span>员工工时数据</span><span>资源运营监控</span><span>项目管理 · 预算使用率</span></div>
         </div>
@@ -210,7 +256,7 @@ export function DataMaintenancePage({ sync, refresh, reportError, openWorktime, 
       <div className="dm-history-head">
         <div><h2 id="dm-history-title">上传记录</h2><p>只记录成功保存的文件，最新的在前。员工工时的导入记录在员工工时数据页。</p></div>
         <div className="dm-seg" role="group" aria-label="按来源筛选">
-          {([["all", "全部"], ["contract", "合同"], ["opportunity", "商机"], ["finance", "财务"]] as Array<[Filter, string]>).map(([value, label]) =>
+          {([["all", "全部"], ["contract", "合同"], ["opportunity", "商机"], ["finance", "财务"], ["cost", "成本"]] as Array<[Filter, string]>).map(([value, label]) =>
             <button key={value} type="button" className={filter === value ? "active" : ""} aria-pressed={filter === value} onClick={() => { setFilter(value); setShown(SHOWN); }}>{label}</button>)}
         </div>
       </div>
@@ -218,7 +264,7 @@ export function DataMaintenancePage({ sync, refresh, reportError, openWorktime, 
         <thead><tr><th>上传时间</th><th>来源</th><th>文件</th><th>结果</th></tr></thead>
         <tbody>{history.slice(0, shown).map(row => <tr key={row.key}>
           <td className="dm-time">{shortTime(row.time)}</td>
-          <td><span className={`dm-src ${row.source}`}>{row.source === "contract" ? "合同 / 订单" : row.source === "opportunity" ? "销售机会" : "财务应收"}</span></td>
+          <td><span className={`dm-src ${row.source}`}>{row.source === "contract" ? "合同 / 订单" : row.source === "opportunity" ? "销售机会" : row.source === "cost" ? "项目成本" : "财务应收"}</span></td>
           <td className="dm-file">{row.file}</td>
           <td>{row.result}</td>
         </tr>)}</tbody>

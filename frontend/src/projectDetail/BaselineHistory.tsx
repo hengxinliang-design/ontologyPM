@@ -106,7 +106,8 @@ export function BaselineReasonField({ project, edits, reason, setReason }: {
   </div>;
 }
 
-/** D93: the two ways to handle an opportunity over budget, inside its 需要处理 item. */
+/** D93: the two ways to handle an opportunity over budget, inside its 需要处理 item. The form stays open (with the
+ * reason) until the save succeeds: then the overrun is no longer pending and this item is not shown. */
 export function OverrunActions({ saving, raiseBudget, accept }: {
   saving: boolean; raiseBudget: () => void; accept: (reason: string) => Promise<void>;
 }) {
@@ -117,7 +118,7 @@ export function OverrunActions({ saving, raiseBudget, accept }: {
       <button type="button" className="button primary" disabled={saving} onClick={raiseBudget}>追加预算</button>
       <button type="button" className="button secondary" disabled={saving} aria-expanded={open} onClick={() => setOpen(!open)}>登记接受超支</button>
     </div>
-    {open && <form className="overrun-form" onSubmit={event => { event.preventDefault(); void accept(reason).then(() => { setOpen(false); setReason(""); }); }}>
+    {open && <form className="overrun-form" onSubmit={event => { event.preventDefault(); void accept(reason); }}>
       <label>为什么接受超支<textarea required minLength={2} maxLength={500} rows={2} value={reason} onChange={e => setReason(e.target.value)} placeholder="例如：客户确认先做方案验证，签约后从合同预算中列支" /></label>
       <div className="form-actions"><button className="button primary" disabled={saving || reason.trim().length < 2}>登记</button><button type="button" className="button secondary" onClick={() => setOpen(false)}>取消</button></div>
       <small>工时照常导入；登记后不再是待处理，预算改了之后再超出需要重新处理。</small>
@@ -156,9 +157,13 @@ function eventLine(event: BudgetAlertEventRow): string {
     + `${event.utilization_percent ? `（${Number(event.utilization_percent).toFixed(0)}%）` : ""} · ${event.trigger}`;
 }
 
+/** Records shown when the history is opened; the rest behind 「显示全部」 (build package R8). */
+export const HISTORY_SHOWN = 5;
+
 /** D91, D94: the baseline's history and the budget alert records, collapsed to one line until opened. */
-export function BaselineHistory({ project }: { project: ProjectDetail }) {
-  const [open, setOpen] = useState(false);
+export function BaselineHistory({ project, initiallyOpen = false }: { project: ProjectDetail; initiallyOpen?: boolean }) {
+  const [open, setOpen] = useState(initiallyOpen);
+  const [all, setAll] = useState(false);
   const batches = baselineBatches(project.baseline_changes ?? []);
   const events = project.budget_alert_events ?? [];
   if (!batches.length && !events.length) return null;
@@ -170,26 +175,31 @@ export function BaselineHistory({ project }: { project: ProjectDetail }) {
     events.length ? `预警记录 ${events.length} 条` : null,
   ].filter(Boolean).join(" · ");
   const stages = new Set([...batches.map(b => b.stage), ...events.map(e => e.stage)].filter(Boolean));
+  const hidden = Math.max(batches.length, events.length) - HISTORY_SHOWN;
+  const shownBatches = all ? batches : batches.slice(0, HISTORY_SHOWN);
+  const shownEvents = all ? events : events.slice(0, HISTORY_SHOWN);
   return <section className="detail-section baseline-history" id="baseline-history">
     <div className="section-title"><div><h3>基线与预警记录</h3><small>{summary}</small></div>
       <button type="button" className="link-button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "收起" : "展开"}</button></div>
     {open && <div className="baseline-columns">
       <div>
         <h4>基线变更</h4>
-        <ol className="baseline-list">{batches.map(batch => <li key={batch.id} className={batch.kind}>
+        <ol className="baseline-list">{shownBatches.map(batch => <li key={batch.id} className={batch.kind}>
           <div><b>{KIND_LABELS[batch.kind]}</b>{stages.size > 1 && batch.stage && <span className="stage-tag">{STAGE_LABELS[batch.stage]}</span>}<small>{when(batch.at)} · {batch.actor}</small></div>
           <p>{batchLine(batch)}</p>
           {batch.reason && batch.kind !== "migrated" && <small className="baseline-reason">原因：{batch.reason}</small>}
         </li>)}</ol>
-        {first?.kind === "migrated" && <small className="muted">10.5.0 之前的修改过程没有记录。</small>}
+        {first?.kind === "migrated" && (all || batches.length <= HISTORY_SHOWN) && <small className="muted">10.5.0 之前的修改过程没有记录。</small>}
       </div>
       <div>
         <h4>预算预警记录</h4>
-        {events.length ? <ol className="baseline-list">{events.map(event => <li key={event.event_id} className={`level-${event.level}`}>
+        {events.length ? <ol className="baseline-list">{shownEvents.map(event => <li key={event.event_id} className={`level-${event.level}`}>
           <div><b>{LEVEL_LABELS[event.level]}</b>{stages.size > 1 && <span className="stage-tag">{STAGE_LABELS[event.stage]}</span>}<small>{when(event.recorded_at)}</small></div>
           <p>{eventLine(event)}</p>
         </li>)}</ol> : <p className="muted">还没有越过预算线。</p>}
       </div>
+      {hidden > 0 && <button type="button" className="link-button baseline-more" aria-expanded={all} onClick={() => setAll(!all)}>
+        {all ? `只看最近 ${HISTORY_SHOWN} 条` : `显示全部（基线变更 ${batches.length} 次、预警记录 ${events.length} 条）`}</button>}
     </div>}
   </section>;
 }

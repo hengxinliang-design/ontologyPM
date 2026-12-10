@@ -758,3 +758,16 @@ frontend/src/ontology/
 - 新增对象、关系、动作、属性与参数，升次版本 10.5.0。
 
 规模：24 个对象类型、5 个对象类型组、35 种关系、32 个动作、23 个函数、33 个值类型、2 个安全标记。构建包见 [2026-12-10-baseline-history.yaml](./ontology-builds/2026-12-10-baseline-history.yaml)。
+
+### 11.54 项目已发生成本与动态毛利率（v10.6.0）
+
+需求基线 D95–D102。新表 `project_cost_imports`、`project_costs`（每个项目每个截止日期一行）与 `project_effort_estimates`，对应新对象 ProjectCost（对象类型组「交付与回款」）、RemainingEffortEstimate（「项目与合同」）及关系 Project → projectCosts、remainingEffortEstimates。
+
+- 导入：`app/project_costs.py` 读两行表头（已发生成本跨各类合并），按截止日期整期替换；`POST /api/v1/project-costs`（同步权限，与财务周报相同）。
+- 推导：`derivations/margin.py` 是纯函数（毛利率、三档剩余人天、项目经理估算换算、部门平均单价、走势）；`rules._add_project_margins` 在 `projectFacts` 之后运行，因为部门平均单价要先看全部有成本的项目；结果写入 Project 属性 costCutoffDate、incurredCost、currentMarginPercent、marginCeilingPercent、forecastMarginPercent、marginRateBasis 与明细 `project_margin`（只在项目详情，列表行不带）。
+- 录入状态（D102）：导入时整行成本格为空记 `project_costs.cost_entered = 0`；`margin.cost_entry_status` 给出 entered / stale / notEntered / notListed，写入 `Project.costEntryStatus` 与详情的 `project_cost_status`；毛利率只用已录入的快照。
+- 动作 `estimateRemainingEffort`（提交条件 `remainingEffortValid`，`maintenance_rules.remaining_effort_valid`）。
+- 安全：新标记 COST_DETAIL（权限 department）。ProjectCost 的分类与本期成本带该标记；页面载荷由 `_redact_payload` 去掉 `project_margin.cost_breakdown`；`project_margin` 整体属于 FINANCE。
+- 新增值类型 MarginRateBasis、CostEntryStatus。新增对象、关系、动作、属性与标记，升次版本 10.6.0。
+
+规模：26 个对象类型、5 个对象类型组、37 种关系、33 个动作、23 个函数、35 个值类型、3 个安全标记。构建包见 [2026-12-10-project-margin.yaml](./ontology-builds/2026-12-10-project-margin.yaml)。

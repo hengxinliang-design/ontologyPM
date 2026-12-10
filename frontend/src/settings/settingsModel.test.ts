@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  budgetBands, changedKeys, menuDifference, orderProblems, ownerCounts, plain, POLICY_GROUPS, roleMatrix, sortOwners, utilizationBands
+  budgetBands, changedKeys, opportunityBudgetBands, menuDifference, orderProblems, ownerCounts, plain, POLICY_GROUPS, roleMatrix, sortOwners, utilizationBands
 } from "./settingsModel";
 import type { FinanceOwnerRow, PolicyValues } from "./settingsModel";
 
@@ -71,3 +71,21 @@ describe("accounts", () => {
     expect(row("settings")).toEqual(["default", "none", "none", "none", "none"]);
   });
 });
+
+describe("商机预算线 (D92)", () => {
+  it("must stay 0 < attention < high < 100, and only the opportunity pair is flagged", () => {
+    expect(orderProblems(saved).message).toBeNull();
+    const wrong = orderProblems({ ...saved, opportunity_budget_attention_percent: "95" });
+    expect([...wrong.fields]).toEqual(["opportunity_budget_attention_percent", "opportunity_budget_high_risk_percent"]);
+    expect(wrong.message).toContain("商机预算须满足");
+    expect(orderProblems({ ...saved, opportunity_budget_high_risk_percent: "100" }).fields.has("opportunity_budget_high_risk_percent")).toBe(true);
+  });
+
+  it("draws the opportunity bar with its own lines and 已超预算 from 100%", () => {
+    const { bands, ticks } = opportunityBudgetBands(saved);
+    expect(bands.map(b => b.label)).toEqual(["正常", "需关注", "高风险", "已超预算 · 待处理"]);
+    expect(ticks.map(t => t.text)).toEqual(["70%", "90%", "100%"]);
+    expect(bands.reduce((sum, b) => sum + b.width, 0)).toBeCloseTo(100);
+  });
+});
+

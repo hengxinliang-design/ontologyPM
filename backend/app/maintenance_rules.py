@@ -243,6 +243,20 @@ def overrun_acceptable(stage: Any, overrun_pending: Any, reason: Any) -> str | N
     return None
 
 
+def remaining_effort_valid(value: Any, reason: Any) -> str | None:
+    """D97: a manager's estimate of the person-days still needed — empty withdraws it — always with a reason."""
+    if value not in (None, ""):
+        try:
+            days = Decimal(str(value))
+        except (InvalidOperation, ValueError):
+            return "预计剩余人天须为数字"
+        if not days.is_finite() or days < 0 or days > Decimal("100000"):
+            return "预计剩余人天须在 0 到 100000 之间"
+    if len(str(reason or "").strip()) < MIN_REASON_LENGTH:
+        return f"请写明这样估计的原因（至少 {MIN_REASON_LENGTH} 个字）"
+    return None
+
+
 def ensure(reason: str | None) -> None:
     """Base-program guard: raise the rule's reason (the REST layer turns ValueError into a 422)."""
     if reason:

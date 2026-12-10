@@ -7,7 +7,7 @@ definition:
   displayName: 项目与合同
   description: 项目以及决定它的合同、商机、客户；成本对象按项目编号或商机编号归集投入。
   displayOrder: 1
-  members: [Project, Contract, Opportunity, Customer, CostObject, BaselineChange, BudgetAlertEvent]
+  members: [Project, Contract, Opportunity, Customer, CostObject, BaselineChange, BudgetAlertEvent, RemainingEffortEstimate]
 ---
 kind: ObjectTypeGroup
 version: v1
@@ -16,7 +16,7 @@ definition:
   displayName: 交付与回款
   description: 项目交付的里程碑、回款约定与回款节点、CRM 回款变动，以及针对项目的管理干预。
   displayOrder: 2
-  members: [Milestone, PaymentTerm, PaymentNode, Intervention, CrmReceiptChange, FinanceReceivable, FinanceOwner, FinanceDroppedInvoice]
+  members: [Milestone, PaymentTerm, PaymentNode, Intervention, CrmReceiptChange, FinanceReceivable, FinanceOwner, FinanceDroppedInvoice, ProjectCost]
 ---
 kind: ObjectTypeGroup
 version: v1

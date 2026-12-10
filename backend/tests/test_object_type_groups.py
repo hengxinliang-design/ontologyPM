@@ -19,7 +19,7 @@ def test_the_schema_lists_groups_with_only_the_members_a_user_may_see(tmp_path):
         service = client.app.state.ontology_service
         admin = service.schema({"username": "admin", "is_admin": True, "permissions": []})["objectTypeGroups"]
         assert admin[0] == {"apiName": "projectContract", "displayName": "项目与合同",
-                            "description": admin[0]["description"], "members": ["Project", "Contract", "Opportunity", "Customer", "CostObject", "BaselineChange", "BudgetAlertEvent"]}
+                            "description": admin[0]["description"], "members": ["Project", "Contract", "Opportunity", "Customer", "CostObject", "BaselineChange", "BudgetAlertEvent", "RemainingEffortEstimate"]}
         crm = service.schema({"username": "crm", "is_admin": False, "permissions": ["crm"]})
         visible = {t["apiName"] for t in crm["objectTypes"]}
         groups = {g["apiName"]: g["members"] for g in crm["objectTypeGroups"]}

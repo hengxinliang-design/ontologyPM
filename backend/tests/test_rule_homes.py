@@ -112,6 +112,7 @@ def test_actions_write_only_declared_datasets(tmp_path):
         assert apply(client, "configureProject", {"project": over, "plannedPersonDays": "1"}).status_code == 200
         work(client, over, 1)
         run("acceptBudgetOverrun", {"project": over, "reason": "测试接受超支"})
+        run("estimateRemainingEffort", {"project": "WDR101", "remainingPersonDays": "5", "reason": "测试估算"})  # D97
         from test_finance_receivables import row, workbook, upload as upload_finance  # D80: a finance 责任人 to map
         assert upload_finance(client, workbook([row(1, "TPL149", "74950", "0", owner="李强")])).status_code == 200
         run("setFinanceOwnerMapping", {"owner": "李强", "crmOwner": "Li Qiang"})

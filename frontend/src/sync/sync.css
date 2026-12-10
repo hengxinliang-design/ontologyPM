@@ -52,6 +52,7 @@
 .dm-src.contract { background: #eaf1ff; color: #1d4796; }
 .dm-src.opportunity { background: #ece4fa; color: #5b3aa3; }
 .dm-src.finance { background: #e6f4ef; color: #0d6e59; }
+.dm-src.cost { background: #fdf0e1; color: #8a4b08; }
 .dm-more { display: flex; justify-content: center; }
 .dm-muted { margin: 0; color: var(--text-secondary); font-size: var(--fs-xs); }
 .dm-seg button:focus-visible, .dm-format summary:focus-visible, .dm-upload:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }

@@ -221,12 +221,15 @@ export function planTotals(project: ProjectDetail) {
 /** Months oldest first, with the month in which the cumulative effort passed the budget. */
 export function effortMonths(project: ProjectDetail) {
   const months = [...project.monthly_time_entries].sort((left, right) => left.month.localeCompare(right.month));
-  const budget = Number(project.planned_person_days ?? 0);
+  // D94: only the hours that count against the stage's budget (a contract's from its signing date), and none while the
+  // contract baseline is still the opportunity's; an opportunity is spent at 100%, a contract above it (D92).
+  const budget = project.contract_baseline_pending ? 0 : Number(project.planned_person_days ?? 0);
+  const spent = (used: number) => project.budget_stage === "opportunity" ? used >= budget : used > budget;
   let cumulative = 0;
   let budgetSpentIn: string | null = null;
   for (const month of months) {
-    cumulative += Number(month.reported_person_days || 0);
-    if (budget > 0 && budgetSpentIn == null && cumulative > budget) budgetSpentIn = month.month;
+    cumulative += Number(month.budget_person_days ?? month.reported_person_days ?? 0);
+    if (budget > 0 && budgetSpentIn == null && spent(cumulative)) budgetSpentIn = month.month;
   }
   return { months, budgetSpentIn };
 }

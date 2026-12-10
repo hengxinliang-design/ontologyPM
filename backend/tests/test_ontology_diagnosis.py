@@ -132,4 +132,6 @@ def test_lint_requires_evidence_for_derived_judgements(tmp_path):
     path = metadata / "object-types/project.yaml"
     path.write_text("\n".join(l for l in path.read_text(encoding="utf-8").split("\n") if "apiName: riskReasons," not in l), encoding="utf-8")
     flagged = [f[1] for f in lint.lint(metadata) if f[0] == "依据"]
-    assert flagged == ["Project.riskLevel"], "a looked-up status such as PaymentTerm.nodeStatus is not a judgement"
+    # Project.costEntryStatus (D102) is read from the linked ProjectCost.costEntered rows; the lint only looks for
+    # evidence on the same object, so without riskReasons it is listed too.
+    assert flagged == ["Project.costEntryStatus", "Project.riskLevel"], "a looked-up status such as PaymentTerm.nodeStatus is not a judgement"

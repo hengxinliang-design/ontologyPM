@@ -39,4 +39,9 @@ describe("uploads", () => {
     expect(rows[1].result).toBe("585 行 · 更新 4 · 无变化 581");
     expect(rows[2].result).toBe("700 行 · 新增 700");
   });
+
+  it("lists the monthly cost sheets with the others (D95)", () => {
+    const rows = mergeHistory(crm, [], [{ import_id: "c1", cutoff_date: "2026-09-30", filename: "成本.xlsx", imported_at: "2099-01-01T00:00:00Z", imported_by: "test", line_count: 3, cost_total: "1840077.51" }]);
+    expect(rows[0]).toMatchObject({ source: "cost", file: "成本.xlsx", result: "截至 2026-09-30 · 3 个项目 · 已发生成本 ¥1,840,077.51" });
+  });
 });

@@ -56,7 +56,8 @@ def test_first_save_establishes_the_baseline_and_later_edits_are_recorded_field_
         assert first.status_code == 200, first.text
         recorded = changes(client, code)
         assert {(c["field"], c["kind"], c["oldValue"], c["newValue"]) for c in recorded} == {
-            ("plannedPersonDays", "established", None, "100.00"), ("projectManager", "established", None, "张三")}
+            ("plannedPersonDays", "established", None, "100.00"), ("projectManager", "established", None, "张三"),
+            ("lifecycleStatus", "established", None, "planned")}  # the status shown is kept, not left to the column default
         assert {c["stage"] for c in recorded} == {"opportunity"} and len({c["batchId"] for c in recorded}) == 1
         assert {e["objectType"] for e in first.json()["data"]["edits"]} == {"Project", "BaselineChange"}
 
@@ -65,7 +66,7 @@ def test_first_save_establishes_the_baseline_and_later_edits_are_recorded_field_
         latest = [c for c in changes(client, code) if c["kind"] == "changed"]
         assert [(c["fieldLabel"], c["oldValue"], c["newValue"], c["reason"], c["actor"]) for c in latest] == [
             ("初始预算人天", "100.00", "120.00", "客户追加范围", "test")]
-        assert project(client, code)["baselineChangeCount"] == 3
+        assert project(client, code)["baselineChangeCount"] == 4  # 3 established + 1 changed
 
 
 def test_unchanged_values_and_notes_do_not_write_baseline_changes(tmp_path):
@@ -73,7 +74,7 @@ def test_unchanged_values_and_notes_do_not_write_baseline_changes(tmp_path):
         code = opportunity(client)
         assert configure(client, code, plannedPersonDays="120", hoursPerPersonDay="8").status_code == 200
         before = len(changes(client, code))
-        assert before == 1  # 每人天小时数 8 is the default, not a new value
+        assert before == 2  # budget and the 项目状态 shown; 每人天小时数 8 is the default, not a new value
         assert configure(client, code, plannedPersonDays="120.00", notes="只改备注").status_code == 200
         assert len(changes(client, code)) == before
 

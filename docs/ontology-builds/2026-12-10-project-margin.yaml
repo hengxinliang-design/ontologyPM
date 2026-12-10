@@ -1,0 +1,180 @@
+# 本体构建包（发布稿）：项目已发生成本与动态毛利率。本体 10.6.0（新增对象、关系、动作、属性与安全标记，升次版本）：
+# 新对象 ProjectCost（项目成本快照）、RemainingEffortEstimate（预计剩余人天估算）及其与项目的关系；新动作
+# estimateRemainingEffort（录入预计剩余人天）；新安全标记 COST_DETAIL（成本明细）；Project 新增成本截止日期、已发生成本、
+# 当前毛利率、预计完工毛利率等派生属性。
+# 依据：用户 2026-12-10 给出财务按项目提取的成本表截图（截止 2026-09-30，SEY101 / SEY103 / SEY104），提出用发生成本和回款
+# 计算动态毛利率，并通过回款预估和成本预估得到参考值、预测毛利率趋势。四个口径问题与三个数据问题用户全部「按建议」
+# （需求基线 D95–D101）。用户随后上传实际成本表模板并提醒：成本表是手工导入的，一般项目可能录入也可能没有录入，要区别对待（D102）。
+kind: OntologyBuild
+stage: release
+topic: 项目已发生成本导入（D95、D99、D100）、当前与预计完工毛利率（D96）、剩余成本三档估算与项目经理修正（D97、D101）、成本明细可见范围与 AI 解释（D98）
+ontologyVersion: 10.6.0
+date: 2026-12-10
+scope:
+  - CQ-M1 某个项目截至成本截止日期花了多少钱，按财务六类各是多少？每个月花了多少？
+  - CQ-M2 按已回款口径，这个项目现在的毛利率是多少？
+  - CQ-M3 按合同额和预计总成本，这个项目完工时毛利率预计是多少？乐观、基准、保守各是多少？即使不再发生成本最多能到多少？
+  - CQ-M4 剩余成本是怎么估出来的（人工成本单价、剩余人天、非人工成本比例），项目经理有没有修正、为什么？
+  - CQ-M5 往后几个月，随着回款节点到账和成本继续发生，回款口径的毛利率怎么变？
+  - CQ-M6 哪些项目工时不全，人工成本单价按部门平均？哪些项目预计完工亏损？
+  - CQ-M7 项目经理与部门负责人各能看到哪些成本数字？
+  - CQ-M8 哪些项目财务还没有录入成本（成本表没有列出、列出但为空、最新一期没有录入）？这些项目的毛利率为什么没有或用的是哪一期？
+
+rules:
+  - id: R1
+    statement: 财务按项目提取的成本表（xlsx，表头「截止日期：2026年9月30日」，列 项目代码、合同金额、已开票、已回款、已发生成本下的 工资及社保公积金、差旅费、外包成本、业务招待费、房租费、商务费用、小计）导入为项目成本快照（ProjectCost），每个项目每个截止日期一条；合计行与空行不导入。同一截止日期重新上传以最新文件为准（整期替换）；不同截止日期都保留，相邻两期小计之差为该期间的成本（periodCost）。项目代码未建档的列出。金额按财务入账金额使用，不换算税额（D100）。
+    basis: D95（用户 2026-12-10 提出，按通用做法补全导入方式）、D99（Q-C1 按建议：每月一次，累计到月末）、D100（Q-C2 按建议）。
+    acceptance: 上传截图同样的表（截止 2026-09-30，三个项目）：三条快照，SEY101 小计 1,592,625.54、工资及社保公积金 1,140,239.62，SEY104 为「未录入」（见 R9）；合计行不导入；返回未建档代码；同一截止日期再传一份 SEY101 小计改为 1,600,000：仍只有三条，SEY101 为新值；再传截止 2026-10-31 的一份：SEY101 有两条快照，10 月成本 = 两期之差；没有「项目代码」列或没有截止日期的文件被拒并说明原因。
+    verifiedBy: [test_the_cost_sheet_is_read_with_its_cutoff_and_categories, test_a_cutoff_is_replaced_by_its_newest_upload_and_months_differ, test_a_workbook_that_is_not_the_cost_sheet_is_refused]
+    ontology: [ProjectCost, Project.projectCosts]
+  - id: R2
+    statement: 两个毛利率并列，收入一律 ÷（1 + 税率）去税（项目税率，未设时为运营口径默认税率），收入与成本取同一截止日期。当前毛利率（Project.currentMarginPercent）=（已回款 ÷ (1+税率) − 已发生成本）÷（已回款 ÷ (1+税率)），已回款取成本表本期的「已回款」；没有回款时为空。预计完工毛利率（Project.forecastMarginPercent，基准档）=（合同额 ÷ (1+税率) − 已发生成本 − 预计剩余成本）÷（合同额 ÷ (1+税率)），合同额取 CRM 合同总金额；另给「即使不再发生成本」的上限 =（合同额 ÷ (1+税率) − 已发生成本）÷（合同额 ÷ (1+税率)）。
+    basis: D96（用户选择「回款当前 + 合同完工预测」）；D23、D69 去税口径；D25 同一截止日期。
+    acceptance: 截图数据、税率 6%：SEY101 当前毛利率 −169.2%、上限 −34.6%；SEY103 当前 25.1%、上限 62.5%；SEY104 没有成本：当前 100%（已回款 51,675、成本 0）；已回款为 0 的项目当前毛利率为空并说明「尚无回款」。
+    verifiedBy: [test_current_margin_and_ceiling_follow_the_cost_sheet, test_margin_formulas]
+    ontology: [Project.currentMarginPercent, Project.marginCeilingPercent, Project.forecastMarginPercent, projectOverview]
+  - id: R3
+    statement: 预计剩余成本 = 预计剩余人天 × 人工成本单价 ×（1 + 非人工成本比例）。人工成本单价 = 工资及社保公积金 ÷ 截止日期前已填报人天（含商机阶段，全部工时，按项目每人天小时数）；非人工成本比例 =（小计 − 工资及社保公积金）÷ 工资及社保公积金。预计剩余人天三档，都从截止日期次日算起、且不少于截止日期后已填报的人天：乐观 = 初始预算人天 − 截止日期前的预算口径实耗（没有预算为空）；基准 = 截止日期前 91 天的月均人天 × 截止日期到计划结束的月数（没有计划结束日期为空）；保守 = 基准 × max(1, 预算口径实耗 ÷ 初始预算人天)。三档排序为乐观 ≤ 基准 ≤ 保守。
+    basis: D97（用户选择「系统三档估算，PM 可修正」）。
+    acceptance: SEY103 单价 = 247,451.97 ÷ 截止前已填报人天；一个预算 100、截止前实耗 60、近 3 个月每月 10 人天、计划结束在截止后 3 个月的项目：乐观 40、基准 30 → 乐观取 30、保守 30（未超支）；预算 50 实耗 75 时保守 = 基准 × 1.5；截止日期后已填报 45 人天时三档都不少于 45。
+    verifiedBy: [test_remaining_days_three_cases, test_margin_formulas]
+    ontology: [Project.forecastMarginPercent, projectOverview]
+  - id: R4
+    statement: 项目经理可以录入「预计剩余人天」（从录入当天起还需要多少人天），必须写原因（至少 2 个字），每次录入保存一条记录（RemainingEffortEstimate，留痕，不覆盖）；最新一条有值时作为基准档 = 录入值 + 截止日期到录入日已填报的人天（录入早于截止日期时减去录入日到截止日期已填报的人天）。录入空值表示取消估算、恢复系统基准，同样写原因留痕。
+    basis: D97「项目经理可录入预计剩余人天并写原因，按 D91 的方式留痕；有录入时以录入值为基准档」。
+    acceptance: SEY101 录入 200 人天、原因「客户追加两个模块」：多一条估算记录，基准档 = 200 + 截止日期后已填报人天；不写原因被拒；再录入空值、原因「范围已确认，恢复系统估算」：基准回到系统估算，两条记录都在；项目经理只能为自己的项目录入。
+    verifiedBy: [test_a_manager_estimate_becomes_the_base_case_and_is_kept, test_an_estimate_needs_a_reason_and_the_own_project]
+    ontology: [estimateRemainingEffort, RemainingEffortEstimate, Project.remainingEffortEstimates]
+  - id: R5
+    statement: 工时不全的项目（有人工成本，而截止日期前没有已填报工时，或首个合同签订日早于系统工时数据的起始月份）人工成本单价改用部门平均 = 工时完整的项目的工资及社保公积金合计 ÷ 它们截止日期前已填报人天合计，页面标明「工时不全，按部门平均」；没有可用的部门平均时不出预测。
+    basis: D101（Q-C3 按建议）；系统工时从 2026-01 起（preview 库最早一笔 2026-01-01），SEY101 2025-11-05 签约。
+    acceptance: 截图数据：SEY101 工时不全、单价 = SEY103 的单价（部门平均只有 SEY103）、标「工时不全，按部门平均」；SEY103 用自己的单价；SEY104 没有成本也没有工时，不参与部门平均。
+    verifiedBy: [test_incomplete_hours_use_the_department_rate]
+    ontology: [Project.marginRateBasis, projectOverview]
+  - id: R6
+    statement: 毛利率趋势：已有的每期快照给出当时的当前毛利率（实际）；截止日期之后逐月推算到计划结束或最后一个回款节点（最多 24 个月）——回款 = 成本表已回款 + 截止日期后 CRM 已多回的部分（记在当月）+ 未到账回款节点的剩余金额（按计划日期，部分到账有缺口日期的按缺口日期，已逾期的记在下一个月）；成本 = 已发生成本 + 基准档剩余成本按月平摊到计划结束；累计回款不超过合同额。
+    basis: D96「另按回款节点的计划金额与日期推出往后各月的当前毛利率趋势」。
+    acceptance: SEY101：趋势第一个点是 2026-09 实际 −169.2%；之后各月的回款随节点增加、成本随基准档增加；最后一个月的回款不超过合同额；没有计划结束也没有未到账节点的项目只有实际点。
+    verifiedBy: [test_the_trend_runs_from_the_cutoff_through_the_payment_nodes, test_trend_formulas]
+    ontology: [projectOverview]
+  - id: R7
+    statement: 可见范围：成本明细（六类成本、人工成本单价、每期成本）标记 COST_DETAIL，只有持有部门经营权限的账号（管理员、PMO、部门负责人、分析人员，以及被单独加了部门经营菜单的账号）可见；项目经理只看本人项目的已发生成本合计、两个毛利率、三档预测与趋势。合计、毛利率与预测仍受 FINANCE 标记约束。
+    basis: D98（用户选择「PM 只看合计与毛利率」）；角色与菜单出处 app/auth.py ROLES（项目经理只有 projects 菜单，且只能加 projects、health）。
+    acceptance: 项目经理账号打开本人项目详情：project_margin.cost_breakdown 为空、redacted_markings 含 COST_DETAIL，已发生成本合计与毛利率可见；读 ProjectCost 对象时六类成本为空；PMO 账号的项目详情全部可见；部门负责人（没有项目管理菜单，打不开项目详情）读 ProjectCost 对象时六类成本可见。
+    verifiedBy: [test_a_project_manager_sees_totals_and_margins_but_no_cost_detail]
+    ontology: [ProjectCost, ProjectCost.laborCost, projectOverview]
+  - id: R8
+    statement: 预测数字全部由上面的公式算出，可追溯（页面写明单价、剩余人天、比例的来源）。项目 AI 分析的输入加入成本截止日期、已发生成本、两个毛利率、三档预测、单价口径与系统发现的异常（工时不全、预计完工亏损、成本突增：本期成本超过之前各期平均的 2 倍且至少有 3 期），由豆包解释原因；预计完工毛利率（基准）为负时给出警告「预计完工亏损」。积累约 12 个月快照后的统计修正不在本期。
+    basis: D98（用户选择「公式算数，AI 解释与提示」）；节约 token：只在点击 AI 分析时调用。
+    acceptance: SEY101 有警告「预计完工亏损」；AI 分析的上下文（用假模型检查，不调用真实模型）包含当前毛利率与预计完工毛利率；成本明细不进入项目经理的 AI 上下文。
+    verifiedBy: [test_ai_facts_carry_the_margin_and_the_loss_warning]
+    ontology: [projectOverview, Project.forecastMarginPercent]
+  - id: R9
+    statement: 成本表是手工填的，区分四种录入状态（Project.costEntryStatus）。已录入：最新一期有本项目且至少一格成本有值。已列出未录入：成本表列出了本项目，但各类成本格全部为空、小计为公式 0——记为未录入（ProjectCost.costEntered = 否），不当作 0 成本，不算毛利率、不计入部门平均单价、不出毛利提醒；页面写明「财务成本表列出了本项目，但没有录入成本」。最新一期未录入（用上一期）：最新一期没有列出或没有录入，用最近一期已录入的成本，毛利率说明里写明用的是哪一期。成本表未列出：任何一期都没有本项目；有合同的项目在页面写一行说明。还没有上传过任何成本表时状态为空。本期成本从上一期已录入的小计算起。导入结果列出已列出未录入的项目代码。
+    basis: D102（用户 2026-12-10 上传实际模板并提醒：一般项目可能录入也可能没有录入，要区别对待）；实际模板中 SEY104 各类成本为空、小计为公式 0。
+    acceptance: 用截图同样的表：SEY104 为已列出未录入，没有毛利率（而不是 100%）、没有毛利提醒，导入结果 not_entered_codes 为 SEY104；成本格里填「-」或 0 为已录入的 0；只传 SEY101、SEY103：SEY104 为成本表未列出；10 月一期不列 SEY101、SEY103 为空：两者为最新一期未录入，按 9 月成本计算并在说明首行写明，SEY103 已发生成本仍为 9 月的 247,451.97；11 月 SEY103 录入 300,000：本期成本 52,548.03（从 9 月算起），10 月那条为未录入；还没上传成本表时状态为空。
+    verifiedBy: [test_the_cost_sheet_is_read_with_its_cutoff_and_categories, test_current_margin_and_ceiling_follow_the_cost_sheet, test_entered_not_entered_stale_and_not_listed_are_told_apart]
+    ontology: [Project.costEntryStatus, ProjectCost.costEntered, ProjectCost.periodCost]
+
+exceptions:
+  - rule: R1
+    case: 财务表里的「小计」与六类成本之和不一致（手工表格常见）。
+    handling: 以「小计」为已发生成本，导入结果逐项目列出差额，请财务核对；没有「小计」列时用六类之和。
+    basis: 小计是财务给出的口径；差额可能来自没有列出的类别。
+  - rule: R1
+    case: 表中有截图之外的成本类别列（例如「培训费」「其他」）。
+    handling: 已发生成本下、小计之前的未知列合计为「其他成本」，不丢弃。
+    basis: 小计包含所有类别；不因列名不同漏算。
+  - rule: R1
+    case: 单元格是「-」或空，而同一行别的成本格有值（截图 SEY103 的差旅费、SEY101 的商务费用）。
+    handling: 按 0 计。
+    basis: 财务表用「-」或留空表示该类没有发生；整行都空时另按 R9 处理。
+  - rule: R1
+    case: 新一期的小计比上一期小（冲销、调账）。
+    handling: 该期成本为负数照实显示，不改为 0。
+    basis: 快照以财务为准；负数本身是需要核对的信号。
+  - rule: R1
+    case: 一个项目在某一期出现、下一期没有列出。
+    handling: 该项目的最新成本仍取它最近一期的快照，并标明截止日期；不当作成本归零。
+    basis: 财务只提取部分项目；没有列出不等于没有成本。
+  - rule: R2
+    case: 开口合同（按工作量结算），合同额只是框架额。
+    handling: 只算当前毛利率，不算上限与预计完工毛利率，说明「开口合同按工作量结算，没有完工口径」。
+    basis: D81 开口合同不算未开票与合同未回款，同一理由。
+  - rule: R2
+    case: 成本表的「合同金额」与 CRM 合同总金额不一致。
+    handling: 完工口径用 CRM 合同总金额（含后来的补充协议），并给出提醒写明两边金额，请核对。
+    basis: D95「表内的合同、开票、回款与 CRM 对照，差异作为提醒（同 D72）」；CRM 是合同额的来源（D81）。
+  - rule: R2
+    case: 成本表的「已回款」与 CRM 回款金额不同。
+    handling: 不提醒：成本表是截止日期的数，CRM 是最新的数，截止日期之后到账会造成差异；差额作为截止日期后的回款进入趋势。
+    basis: 两个数的时点不同，不可直接比较。
+  - rule: R2
+    case: 只有商机、还没有合同的项目有成本。
+    handling: 没有合同额，只显示已发生成本；回款为 0 时当前毛利率为空。
+    basis: 有合同才是项目（D90）；商机成本是售前投入。
+  - rule: R3
+    case: 计划结束日期早于或等于截止日期，但截止日期后仍在填报工时。
+    handling: 基准档 = 截止日期后已填报的人天，并说明「计划结束日期已过」。
+    basis: 不凭空延长计划；已填报的人天是确定发生的。
+  - rule: R3
+    case: 截止日期前没有人工成本（只有外包等）。
+    handling: 人工成本单价与非人工成本比例都改用部门平均；没有部门平均时不出预测。
+    basis: 0 不能做除数；与工时不全同样处理。
+  - rule: R3
+    case: 合同基线待录入（D94）或开口合同。
+    handling: 乐观档为空（没有可用的合同预算），基准与保守照常。
+    basis: 商机阶段的预算不是合同的预算。
+  - rule: R4
+    case: 录入日期早于成本截止日期（成本表更新晚于估算）。
+    handling: 基准档 = 录入值 − 录入日到截止日期已填报的人天，最少为 0。
+    basis: 录入的是「从那天起还需要多少」，截止日期前的部分已经在已发生成本里。
+  - rule: R4
+    case: 项目还没有成本快照。
+    handling: 仍可录入并留痕，等成本表导入后参与预测。
+    basis: 估算与成本表各自独立更新。
+  - rule: R5
+    case: 商机阶段的项目（没有合同签订日）。
+    handling: 只按「截止日期前有没有工时」判断是否不全。
+    basis: 没有签订日可以和工时起始月份比较。
+  - rule: R5
+    case: 全部有成本的项目都工时不全。
+    handling: 没有部门平均，所有项目不出预测，只显示已发生成本与当前毛利率。
+    basis: 不用不同期间的成本与工时相除（D101）。
+  - rule: R6
+    case: 回款节点没有维护或全部已到账、也没有计划结束日期。
+    handling: 趋势只有已有快照的实际点。
+    basis: 没有依据就不推算。
+  - rule: R6
+    case: CRM 回款与节点到账之和超过合同额。
+    handling: 累计回款封顶为合同额。
+    basis: 回款不会超过合同额。
+  - rule: R7
+    case: 项目经理以外、没有部门经营菜单但有项目管理菜单的账号（例如只给了项目管理与 CRM 的账号）。
+    handling: 同样看不到成本明细。
+    basis: 标记按菜单权限判断，与角色名无关（经验 L68）。
+  - rule: R8
+    case: 只有一到两期快照。
+    handling: 不判断成本突增。
+    basis: 样本太少，突增没有参照。
+  - rule: R9
+    case: 某个项目整行成本格都为空，但财务其实是想表示「没有发生成本」（例如刚签约的项目）。
+    handling: 仍按未录入处理；要表示 0 成本时，请财务在任一成本格填 0 或「-」，系统即按已录入的 0 计算。
+    basis: 手工表格里空白更常见的含义是「还没填」；把空白当 0 会给出 100% 的毛利率，误导更大。
+  - rule: R9
+    case: 只填了小计、各类成本全部为空。
+    handling: 小计不为 0 即为已录入；各类之和与小计不一致，按 R1 列出差额请财务核对。
+    basis: 小计是财务给出的口径。
+  - rule: R9
+    case: 同一项目在表中出现两行，一行有成本、一行全空。
+    handling: 两行合计，只要有一行录入即为已录入，并提示「在表中出现多次，已合计」。
+    basis: 不因为多出一行空行就丢掉已录入的成本。
+  - rule: R9
+    case: 没有合同的商机（成本表通常不列）。
+    handling: 状态仍记为成本表未列出，但页面不显示这行说明。
+    basis: 商机阶段的投入看投入成本分析；对商机提示「成本表未列出」没有意义。
+  - rule: R9
+    case: 最新一期没有录入，而之前从来没有录入过。
+    handling: 为已列出未录入，不是最新一期未录入（用上一期）。
+    basis: 没有可以沿用的一期。
+

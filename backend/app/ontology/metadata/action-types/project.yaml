@@ -182,3 +182,24 @@ definition:
   handler: acceptBudgetOverrun
   submissionCriteria:
     - {description: 只有商机阶段、超预算尚未处理的项目可以登记，且须写原因（D93）, rule: overrunAcceptable}
+---
+kind: ActionType
+version: v1
+definition:
+  apiName: estimateRemainingEffort
+  displayName: 录入预计剩余人天
+  description: 项目经理录入从今天起项目还需要多少人天，并写原因；每次录入保存一条记录（RemainingEffortEstimate），不覆盖之前的。最新一条有值时作为预计完工毛利率的基准档；留空为取消估算、恢复系统估算（D97）。
+  objectType: Project
+  targetParameter: project
+  tone: confirm
+  parameters:
+    - {apiName: project, displayName: 项目, type: object_ref, objectType: Project, required: true}
+    - {apiName: remainingPersonDays, displayName: 预计剩余人天, type: decimal, description: 从今天起还需要的人天；留空为取消估算}
+    - {apiName: reason, displayName: 原因, type: string, required: true, maxLength: 500, description: 为什么这样估（至少 2 个字）}
+  permissions: [projects]
+  edits: [Project.forecastMarginPercent, RemainingEffortEstimate.*]
+  writeback: [project_effort_estimates]
+  handler: estimateRemainingEffort
+  submissionCriteria:
+    - {description: 预计剩余人天不小于 0、不超过 100000，且须写原因（D97）, rule: remainingEffortValid}
+

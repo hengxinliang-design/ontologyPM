@@ -52,6 +52,10 @@ def test_every_object_type_opens_with_links_and_actions(tmp_path):
         over = opportunity(client)
         apply(client, "configureProject", {"project": over, "plannedPersonDays": "1"})
         work(client, over, 1)
+        # 10.6.0 (D95, D97): a cost sheet lists WDR101; its manager estimates what is left.
+        from test_project_margin import cost_workbook, upload_costs
+        upload_costs(client, cost_workbook(rows=[["WDR101", "1000", "0", "0", None, "100", None, None, None, None, None, "100"]]))
+        apply(client, "estimateRemainingEffort", {"project": "WDR101", "remainingPersonDays": "5", "reason": "测试估算"})
 
         opened = set()
         for definition in ontology.object_types:

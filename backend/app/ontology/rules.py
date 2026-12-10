@@ -14,12 +14,14 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Callable
 
 import json
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from .derivations import ai_basis
 from .derivations.economics import SIGNAL_LABELS, DepartmentAnalysis, payment_follow_up, plan_targets
 from .derivations.workbench import workbench
 from .derivations.finance import department_finance, week_change
+from .derivations import margin as margin_rules
 from ..finance_receivables import BUCKET_LABELS, latest_lines, week_context
 from ..ai_findings import FINDING_TABLES, AiFindingRepository
 from .derivations.resources import ResourceMetrics
@@ -34,7 +36,7 @@ from .derivations.project import (
     project_health_view,
     project_list_view,
 )
-from ..investment import InvestmentService, _phase
+from ..investment import InvestmentService, _phase, contract_conversion_date
 from ..plans import AnnualPlanRepository
 from .. import maintenance_rules
 from ..project_repository import (
@@ -42,6 +44,7 @@ from ..project_repository import (
     POLICY_RANGES,
     _counts_as_effort,
     _project_number_from_subject,
+    _total_entry_hours,
     _signed_year,
 )
 from .runtime import OntologyContext
@@ -247,6 +250,10 @@ def derive_maintenance_status(ctx: OntologyContext, objects: list[dict[str, Any]
     return result
 
 
+def _cost_entered(row: dict[str, Any]) -> bool:
+    return row.get("cost_entered") in (None, 1, "1", True)
+
+
 def _rows_by_project(ctx: OntologyContext, table: str, order_by: str) -> dict[str, list[dict[str, Any]]]:
     grouped: dict[str, list[dict[str, Any]]] = {}
     for row in ctx.table(table, order_by):
@@ -275,6 +282,44 @@ def load_baseline_changes(ctx: OntologyContext) -> list[dict[str, Any]]:
     ]
 
 
+@RULES.datasource("projectCosts")
+def load_project_costs(ctx: OntologyContext) -> list[dict[str, Any]]:
+    """D95, D99: every project's cost snapshots, newest cutoff first, each with the cost of its period."""
+    result = []
+    for project_number, rows in _rows_by_project(ctx, "project_costs", "cutoff_date").items():
+        previous = None  # the period cost runs from the last snapshot with costs entered (D102)
+        for index, row in enumerate(rows):
+            total = margin_rules.dec(row["cost_total"])
+            entered = _cost_entered(row)
+            result.append({
+                "costId": row["cost_id"], "projectNumber": project_number, "cutoffDate": row["cutoff_date"],
+                "isLatest": index == len(rows) - 1, "costEntered": entered,
+                "contractAmount": row.get("contract_amount"), "invoicedAmount": row.get("invoiced_amount"),
+                "receivedAmount": row.get("received_amount"), "costTotal": row["cost_total"],
+                "periodCost": _quantize(total - margin_rules.dec(previous["cost_total"])) if entered and previous else None,
+                "laborCost": row.get("labor_cost"), "travelCost": row.get("travel_cost"),
+                "outsourcingCost": row.get("outsourcing_cost"), "entertainmentCost": row.get("entertainment_cost"),
+                "rentCost": row.get("rent_cost"), "businessCost": row.get("business_cost"), "otherCost": row.get("other_cost"),
+                "categoryDifference": _quantize(total - margin_rules.dec(row.get("category_total") or row["cost_total"])),
+            })
+            previous = row if entered else previous
+    return sorted(result, key=lambda r: (r["cutoffDate"], r["projectNumber"]), reverse=True)
+
+
+@RULES.datasource("remainingEffortEstimates")
+def load_remaining_effort_estimates(ctx: OntologyContext) -> list[dict[str, Any]]:
+    """D97: every estimate a project manager entered, newest first; the newest of a project is the one in use."""
+    rows = ctx.table("project_effort_estimates", "rowid")
+    latest = {row["project_number"]: row["estimate_id"] for row in rows}
+    return [
+        {"estimateId": row["estimate_id"], "projectNumber": row["project_number"],
+         "remainingPersonDays": row.get("remaining_person_days"), "reason": row["reason"],
+         "estimatedBy": row["estimated_by"], "estimatedAt": row["estimated_at"], "estimatedOn": row["estimated_on"],
+         "isCurrent": latest[row["project_number"]] == row["estimate_id"]}
+        for row in reversed(rows)
+    ]
+
+
 @RULES.datasource("budgetAlertEvents")
 def load_budget_alert_events(ctx: OntologyContext) -> list[dict[str, Any]]:
     """D94: each change of a project's budget alert level, newest first."""
@@ -300,6 +345,7 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
     baseline_changes = _rows_by_project(ctx, "project_baseline_changes", "rowid")
     budget_events = _rows_by_project(ctx, "budget_alert_events", "rowid")
     result = {}
+    sources: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = []
     for item in objects:
         bundle = item["__sources"]
         p = derive_project(
@@ -373,9 +419,83 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
             "pendingAiProposals": p["pending_ai_proposals"],
             "riskLevel": p["risk_level"],
             "riskReasons": p["risk_reasons"],
+            # D95–D101: filled in by _add_project_margins for the projects finance's cost sheet lists.
+            "costCutoffDate": None, "incurredCost": None, "currentMarginPercent": None, "marginCeilingPercent": None,
+            "forecastMarginPercent": None, "marginRateBasis": None, "costEntryStatus": None,
             "__facts": p,
         }
+        p["project_margin"] = None
+        p["project_cost_status"] = None
+        sources.append((item, bundle, p))
+    _add_project_margins(ctx, sources, policy, as_of, result)
     return result
+
+
+def _effort_hours(row: dict[str, Any]) -> Decimal:
+    return _total_entry_hours(row) if _counts_as_effort(row) else Decimal("0")
+
+
+def _add_project_margins(ctx: OntologyContext, sources: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]],
+                         policy: dict[str, Any], as_of: Any, result: dict[Any, dict[str, Any]]) -> None:
+    """D95–D101: the margin facts of every project finance's cost sheet lists. The department labour rate (D101) needs
+    every listed project first, so this runs after the project facts."""
+    costs = _rows_by_project(ctx, "project_costs", "cutoff_date")
+    estimates = _rows_by_project(ctx, "project_effort_estimates", "rowid")
+    sheets = [str(row["cutoff_date"])[:10] for row in ctx.table("project_cost_imports", "cutoff_date")]
+    latest_sheet = sheets[-1] if sheets else None
+    days = [str(row.get("work_date"))[:10] for _, bundle, _ in sources for row in bundle["time_entries"] if _counts_as_effort(row)]
+    coverage_start = f"{min(days)[:7]}-01" if days else None
+    prepared = []
+    for item, bundle, p in sources:
+        listed = costs.get(item["projectNumber"], [])
+        snapshots = [row for row in listed if _cost_entered(row)]  # D102: a blank row is 未录入, not a zero cost
+        status = margin_rules.cost_entry_status(listed, snapshots, latest_sheet)
+        if status:
+            p["project_cost_status"] = {
+                "status": status, "latest_sheet_cutoff_date": latest_sheet,
+                "listed_cutoff_date": str(listed[-1]["cutoff_date"])[:10] if listed else None,
+                "entered_cutoff_date": str(snapshots[-1]["cutoff_date"])[:10] if snapshots else None}
+            result[item["projectNumber"]]["costEntryStatus"] = status
+        if not snapshots:
+            continue
+        settings = bundle["settings"] or {}
+        hours_per_day = Decimal(settings.get("hours_per_person_day") or "8")
+        contracts = [r for r in bundle["crm_records"] if r["data_type"] == "contract_order"]
+        signed_at = contract_conversion_date(contracts)
+        latest = snapshots[-1]
+        labor, cost = margin_rules.dec(latest.get("labor_cost")), margin_rules.dec(latest["cost_total"])
+        to_cutoff = margin_rules.person_days(bundle["time_entries"], None, str(latest["cutoff_date"])[:10], hours_per_day, _effort_hours)
+        incomplete = margin_rules.hours_incomplete(labor, to_cutoff, signed_at, coverage_start)
+        prepared.append((item, bundle, p, snapshots, hours_per_day, signed_at, (labor, cost, to_cutoff, incomplete)))
+    department = margin_rules.department_rates(row[-1] for row in prepared)
+    for item, bundle, p, snapshots, hours_per_day, signed_at, _ in prepared:
+        settings = bundle["settings"] or {}
+        tax = Decimal(settings.get("tax_rate_percent") or policy.get("default_tax_rate_percent") or "6")
+        planned = Decimal(p["planned_person_days"]) if p.get("planned_person_days") else None
+        facts = margin_rules.project_margin(
+            snapshots=snapshots, entries=bundle["time_entries"], hours=_effort_hours, hours_per_day=hours_per_day,
+            tax_percent=tax, contract_amount=Decimal(p["contract_value"]) if p.get("contract_count") else None,
+            open_ended=p.get("revenue_settlement_basis") == "workload",
+            crm_received=Decimal(p.get("crm_received_amount") or "0"), budget_days=planned,
+            budget_usable=not p.get("contract_baseline_pending") and p.get("revenue_settlement_basis") != "workload",
+            stage_start=p.get("budget_basis_start"), used_total=Decimal(p.get("stage_reported_person_days") or "0"),
+            planned_end=settings.get("planned_end"), payments=bundle["payment_nodes"],
+            estimates=estimates.get(item["projectNumber"], []), signed_at=signed_at, coverage_start=coverage_start,
+            department=department, as_of=as_of)
+        if p["project_cost_status"]["status"] == "stale":
+            facts["notes"].insert(0, margin_rules.stale_note(p["project_cost_status"]))
+        p["project_margin"] = facts
+        alerts = margin_rules.margin_alerts(facts)
+        p["anomaly_alerts"].extend(alerts)
+        p["anomaly_count"] = len(p["anomaly_alerts"])
+        result[item["projectNumber"]].update({
+            "costCutoffDate": facts["cutoff_date"],
+            "incurredCost": facts["incurred_cost_amount"],
+            "currentMarginPercent": facts["current_margin_percent"],
+            "marginCeilingPercent": facts["margin_ceiling_percent"],
+            "forecastMarginPercent": facts["forecast_margin_percent"],
+            "marginRateBasis": facts["rate_basis"],
+        })
 
 
 @RULES.derivation("projectInvestment")
@@ -1456,8 +1576,13 @@ def baseline_change_reason(ctx, values, target) -> str | None:
 @RULES.handler("configureProject")
 def configure_project(ctx, values, target, actor):
     clearable = frozenset(PROJECT_SETTING_FIELDS) - {"contractType", "lifecycleStatus"}
+    payload = _snake(values, PROJECT_SETTING_FIELDS, clearable)
+    if "lifecycle_status" not in payload and target.get("lifecycleSource") != "manual" and target.get("lifecycleStatus"):
+        # The first saved settings would otherwise default 项目状态 to 计划中 over the CRM status (L62), silently and
+        # without a baseline record; keep the status shown, established in this save (D91).
+        payload["lifecycle_status"] = target["lifecycleStatus"]
     before = _baseline_ids(ctx, target["projectNumber"])
-    ctx.projects.upsert_settings(target["projectNumber"], _snake(values, PROJECT_SETTING_FIELDS, clearable),
+    ctx.projects.upsert_settings(target["projectNumber"], payload,
                                  change=_baseline_change(target, actor, values.get("changeReason")))
     return {"edits": [_edit("Project", target["projectNumber"], "update"),
                       *_baseline_edits(ctx, target["projectNumber"], before)]}
@@ -1479,6 +1604,31 @@ def complete_project_setup(ctx, values, target, actor):
         edits = [_edit("Project", target["projectNumber"], "update"), *_baseline_edits(ctx, target["projectNumber"], before)]
     return {"edits": edits if filled else [],
             "record": {"project_number": target["projectNumber"], "filled": sorted(filled)}}
+
+
+@RULES.criterion("remainingEffortValid")
+def remaining_effort_valid(ctx, values, target) -> str | None:
+    """D97: a number from 0 to 100000 or empty (withdraws the estimate), always with a reason."""
+    return maintenance_rules.remaining_effort_valid(values.get("remainingPersonDays"), values.get("reason"))
+
+
+@RULES.handler("estimateRemainingEffort")
+def estimate_remaining_effort(ctx, values, target, actor):
+    """D97: keep the manager's estimate (never overwrite an earlier one); the newest is the base case."""
+    value = values.get("remainingPersonDays")
+    row = {
+        "estimate_id": f"ree_{uuid.uuid4().hex[:12]}", "project_number": target["projectNumber"],
+        "remaining_person_days": None if value in (None, "") else _quantize(Decimal(str(value))),
+        "reason": str(values["reason"]).strip(), "estimated_by": actor,
+        "estimated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "estimated_on": ctx.projects.today().isoformat(),
+    }
+    with ctx.projects.database.connect() as connection:
+        connection.execute(
+            f"INSERT INTO project_effort_estimates({', '.join(row)}) VALUES ({', '.join('?' for _ in row)})", tuple(row.values()))
+        connection.commit()
+    return {"edits": [_edit("Project", target["projectNumber"], "update"), _edit("RemainingEffortEstimate", row["estimate_id"], "create")],
+            "record": row}
 
 
 @RULES.criterion("overrunAcceptable")
@@ -2011,6 +2161,7 @@ FINANCE_PAYLOAD_KEYS = frozenset({
     "contract_value", "received_amount", "crm_received_amount", "invoiced_amount", "receivable_amount",
     "unbilled_amount", "contract_unpaid_amount", "total_amount", "contract_person_day_rate", "crm_receipt_difference",
     "finance_receivable_difference", "invoiced_amount",
+    "project_margin",  # D96–D98: margins and forecasts are money too
 })
 
 
@@ -2068,12 +2219,22 @@ def _redact_payload(ctx: OntologyContext, payload: dict[str, Any]) -> dict[str, 
         payload, redacted = _mask_finance(payload), redacted + ["FINANCE"]
     if not _can_read(ctx, "PERSONNEL"):
         payload, redacted = _mask_personnel(payload), redacted + ["PERSONNEL"]
+    if not _can_read(ctx, "COST_DETAIL"):
+        payload, redacted = _mask_cost_detail(payload), redacted + ["COST_DETAIL"]
     return {**payload, "redacted_markings": redacted}
+
+
+def _mask_cost_detail(payload: dict[str, Any]) -> dict[str, Any]:
+    """D98: a project manager sees the cost total and the margins, not the categories, the labour rate or each period."""
+    margin = payload.get("project_margin")
+    if not isinstance(margin, dict):
+        return payload
+    return {**payload, "project_margin": {**margin, "cost_breakdown": None}}
 
 
 # D91, D94: a project's baseline history is read on its detail (projectOverview) and through its links, not in every list
 # row — it would multiply the rows' size (and the PM Assistant's tokens) by the number of projects.
-DETAIL_ONLY_FACTS = frozenset({"baseline_changes", "budget_alert_events", "overrun_acceptance"})
+DETAIL_ONLY_FACTS = frozenset({"baseline_changes", "budget_alert_events", "overrun_acceptance", "project_margin", "project_cost_status"})
 
 
 def _public_facts(facts: dict[str, Any], list_row: bool = False) -> dict[str, Any]:

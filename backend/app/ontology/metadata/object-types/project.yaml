@@ -17,7 +17,7 @@ definition:
     - {apiName: setPlannedStart, displayName: 填写计划开始日期, property: plannedStart, when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, notIn: [completed, closed]}, {property: masterCategory, notIn: [软件佣金]}], action: configureProject}
     - {apiName: setPlannedEnd, displayName: 填写计划结束日期, property: plannedEnd, when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, notIn: [completed, closed]}, {property: masterCategory, notIn: [软件佣金]}], action: configureProject}
     - {apiName: planMilestones, displayName: 制定里程碑计划, link: milestones, minCount: 1, when: {property: masterCategory, notIn: [软件佣金]}, action: createMilestone}
-  backingDatasets: [records, project_settings, time_entries, milestones, payment_nodes, payment_terms, interventions, opportunity_outcomes, investment_settings, worktime_baseline_config, ai_proposals, ai_risk_flags, ai_strategy_notes, project_commission_marks, finance_receivables, finance_dropped_reviews, crm_import_logs, project_baseline_changes]
+  backingDatasets: [records, project_settings, time_entries, milestones, payment_nodes, payment_terms, interventions, opportunity_outcomes, investment_settings, worktime_baseline_config, ai_proposals, ai_risk_flags, ai_strategy_notes, project_commission_marks, finance_receivables, finance_dropped_reviews, crm_import_logs, project_baseline_changes, project_costs, project_effort_estimates]
   readPermissions: [projects, health, resource, department]
   projectScope: projectNumber
   icon: briefcase
@@ -79,6 +79,13 @@ definition:
     - {apiName: overrunPending, displayName: 超预算待处理, type: boolean, sourceKind: derived, source: 商机阶段已超预算，且没有针对当前预算人天登记接受超支（D93）；追加预算或登记接受超支后解除, derivedFrom: projectFacts}
     - {apiName: contractBaselinePending, displayName: 合同基线待录入, type: boolean, sourceKind: derived, source: 合同阶段、且最近一条基线记录的阶段为商机：已转为合同但仍沿用商机阶段的基线（D94）；下一次「设置项目」即重新录入, derivedFrom: projectFacts}
     - {apiName: baselineStage, displayName: 基线所属阶段, type: enum, valueType: BudgetStage, sourceKind: derived, source: 最近一条基线记录（不含接受超支）的阶段；没有记录时为空, derivedFrom: projectFacts}
+    - {apiName: costCutoffDate, displayName: 成本截止日期, type: date, sourceKind: derived, source: 财务成本表中列有该项目的最新一期的截止日期；从未列出为空（D95）, derivedFrom: projectFacts}
+    - {apiName: incurredCost, displayName: 已发生成本, type: money, sourceKind: derived, source: 最新一期成本表的「小计」（财务入账金额，不换算税额，D100）, marking: FINANCE, derivedFrom: projectFacts, unit: yuan}
+    - {apiName: currentMarginPercent, displayName: 当前毛利率, type: percent, sourceKind: derived, source: （成本表已回款 ÷ (1 + 税率) − 已发生成本）÷（成本表已回款 ÷ (1 + 税率)），同一截止日期；税率取项目税率，未设为默认税率；没有回款为空（D96）, marking: FINANCE, derivedFrom: projectFacts, unit: percent}
+    - {apiName: marginCeilingPercent, displayName: 毛利率上限, type: percent, sourceKind: derived, source: （CRM 合同额 ÷ (1 + 税率) − 已发生成本）÷（合同额 ÷ (1 + 税率)），即使不再发生成本；开口合同与没有合同为空（D96）, marking: FINANCE, derivedFrom: projectFacts, unit: percent}
+    - {apiName: forecastMarginPercent, displayName: 预计完工毛利率, type: percent, sourceKind: derived, source: （合同额 ÷ (1 + 税率) − 已发生成本 − 基准档预计剩余成本）÷（合同额 ÷ (1 + 税率)）；预计剩余成本 = 预计剩余人天 × 人工成本单价 × (1 + 非人工成本比例)，基准档人天按近 3 个月月均推到计划结束，有项目经理估算时用估算（D96、D97）, marking: FINANCE, derivedFrom: projectFacts, unit: percent}
+    - {apiName: marginRateBasis, displayName: 人工成本单价口径, type: enum, valueType: MarginRateBasis, sourceKind: derived, source: 本项目 = 工资及社保公积金 ÷ 截止日期前已填报人天；工时不全（有人工成本无工时，或签约早于系统工时起始月份）为部门平均（D101）, derivedFrom: projectFacts}
+    - {apiName: costEntryStatus, displayName: 成本录入状态, type: enum, valueType: CostEntryStatus, sourceKind: derived, source: 还没有上传过成本表为空；没有任何一期列出本项目为成本表未列出；列出但各类成本格全部为空（小计为公式 0）为已列出未录入，不算毛利率、不计入部门平均；在用的成本早于最新一期为最新一期未录入（用上一期）（D102）, derivedFrom: projectFacts}
     - {apiName: baselineChangeCount, displayName: 基线变更次数, type: integer, sourceKind: derived, source: 基线变更记录数，不含上线时补记的基线（D91）, derivedFrom: projectFacts, unit: count}
     - {apiName: milestoneTotal, displayName: 里程碑数, type: integer, sourceKind: derived, source: count(milestones)，不含已删除（标记失效）的里程碑, derivedFrom: projectFacts, unit: count}
     - {apiName: milestoneCompleted, displayName: 已完成里程碑, type: integer, sourceKind: derived, source: count(milestones where completed), derivedFrom: projectFacts, unit: count}

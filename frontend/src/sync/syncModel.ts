@@ -3,7 +3,8 @@ import type { CrmImportLog } from "../types";
 // 项目/商机数据维护 (v1.59): one row per data source with how old its last upload is, and one upload history for
 // CRM files and the finance weekly report. Pure helpers, so the rules behind the page are testable.
 
-export type SourceId = "contract" | "opportunity" | "finance";
+export type SourceId = "contract" | "opportunity" | "finance" | "cost";
+export interface CostImport { import_id: string; cutoff_date: string; filename: string | null; imported_at: string; imported_by: string | null; line_count: number; cost_total: string | null }
 export interface FinanceImport { import_id: string; report_date: string; filename: string | null; imported_at: string; imported_by: string | null; line_count: number; outstanding_total: string | null }
 
 /** Calendar days from a date (or timestamp) to today, in local time; 0 for today. */
@@ -33,14 +34,16 @@ const yuan = (value: string | null) => value === null ? "—" : `¥${Number(valu
 export { yuan };
 
 /** CRM uploads and finance reports in one list, newest upload first. */
-export function mergeHistory(crm: CrmImportLog[], finance: FinanceImport[]): HistoryRow[] {
+export function mergeHistory(crm: CrmImportLog[], finance: FinanceImport[], costs: CostImport[] = []): HistoryRow[] {
   const rows: HistoryRow[] = [
     ...crm.map(log => {
       const parts = [`${log.parsed_rows} 行`, log.inserted_records && `新增 ${log.inserted_records}`, log.updated_records && `更新 ${log.updated_records}`, log.unchanged_records && `无变化 ${log.unchanged_records}`].filter(Boolean);
       return { key: `crm-${log.log_id}`, time: log.imported_at, source: (log.data_type === "contract_order" ? "contract" : "opportunity") as SourceId, file: log.filename, result: parts.join(" · ") };
     }),
     ...finance.map(item => ({ key: `fin-${item.import_id}`, time: item.imported_at, source: "finance" as SourceId, file: item.filename ?? "—",
-      result: `截至 ${item.report_date.slice(5)} · ${item.line_count} 张发票 · 待收 ${yuan(item.outstanding_total)}` }))
+      result: `截至 ${item.report_date.slice(5)} · ${item.line_count} 张发票 · 待收 ${yuan(item.outstanding_total)}` })),
+    ...costs.map(item => ({ key: `cost-${item.import_id}`, time: item.imported_at, source: "cost" as SourceId, file: item.filename ?? "—",
+      result: `截至 ${item.cutoff_date} · ${item.line_count} 个项目 · 已发生成本 ${yuan(item.cost_total)}` }))
   ];
   return rows.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
 }

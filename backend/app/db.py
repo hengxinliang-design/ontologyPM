@@ -212,6 +212,45 @@ CREATE TABLE IF NOT EXISTS finance_receivables (
 
 CREATE INDEX IF NOT EXISTS idx_finance_receivables_date ON finance_receivables(report_date);
 
+-- D95, D99: finance's per-project cost sheet, one snapshot per cutoff date (a month end); amounts as booked (D100).
+CREATE TABLE IF NOT EXISTS project_cost_imports (
+    import_id TEXT PRIMARY KEY,
+    cutoff_date TEXT NOT NULL,
+    filename TEXT,
+    imported_at TEXT NOT NULL,
+    imported_by TEXT,
+    line_count INTEGER NOT NULL DEFAULT 0,
+    cost_total TEXT
+);
+
+CREATE TABLE IF NOT EXISTS project_costs (
+    cost_id TEXT PRIMARY KEY,
+    import_id TEXT NOT NULL,
+    cutoff_date TEXT NOT NULL,
+    project_number TEXT NOT NULL,
+    seq INTEGER,
+    contract_amount TEXT, invoiced_amount TEXT, received_amount TEXT,
+    labor_cost TEXT, travel_cost TEXT, outsourcing_cost TEXT, entertainment_cost TEXT, rent_cost TEXT, business_cost TEXT,
+    other_cost TEXT,
+    cost_total TEXT NOT NULL,
+    category_total TEXT,
+    cost_entered INTEGER NOT NULL DEFAULT 1,  -- D102: 0 = listed, every cost cell blank (未录入)
+    UNIQUE(cutoff_date, project_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_costs_project ON project_costs(project_number, cutoff_date);
+
+-- D97: a project manager's estimate of the person-days still needed, kept for every entry (an empty value withdraws it).
+CREATE TABLE IF NOT EXISTS project_effort_estimates (
+    estimate_id TEXT PRIMARY KEY,
+    project_number TEXT NOT NULL,
+    remaining_person_days TEXT,
+    reason TEXT NOT NULL,
+    estimated_by TEXT NOT NULL,
+    estimated_at TEXT NOT NULL,
+    estimated_on TEXT NOT NULL
+);
+
 -- D80: finance's Chinese 责任人 mapped to the CRM owner (confirmed by an administrator).
 CREATE TABLE IF NOT EXISTS finance_owner_map (
     owner_name TEXT PRIMARY KEY,
@@ -720,6 +759,9 @@ OBJECT_DATASETS = (
     "finance_receivable_imports",
     "finance_owner_map",
     "finance_dropped_reviews",
+    "project_cost_imports",
+    "project_costs",
+    "project_effort_estimates",
     "project_settings",
     "project_baseline_changes",
     "budget_alert_events",
@@ -954,6 +996,9 @@ class Database:
             for name in ("deleted_at", "deleted_by"):
                 if name not in columns:
                     connection.execute(f"ALTER TABLE {table} ADD COLUMN {name} TEXT")
+        cost_columns = {row["name"] for row in connection.execute("PRAGMA table_info(project_costs)").fetchall()}
+        if "cost_entered" not in cost_columns:  # D102
+            connection.execute("ALTER TABLE project_costs ADD COLUMN cost_entered INTEGER NOT NULL DEFAULT 1")
         # One live payment node per payment term; a deleted node keeps its term id for tracing (7.6.0).
         term_index = (
             "CREATE UNIQUE INDEX idx_payment_nodes_term ON payment_nodes(payment_term_id) "

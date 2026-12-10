@@ -237,6 +237,8 @@ export interface MonthlyTimeEntries {
   approved_hours: string;
   confirmation_gap_hours: string;
   reported_person_days: string;
+  /** D94: the month's person-days that count against the stage's budget (a contract's from its signing date). */
+  budget_person_days?: string;
   overtime_person_days: string;
   approved_person_days: string;
   confirmation_gap_person_days: string;
@@ -442,6 +444,10 @@ export interface ProjectDetail extends ProjectSummary {
   baseline_change_count?: number;
   baseline_changes?: BaselineChangeRow[];
   budget_alert_events?: BudgetAlertEventRow[];
+  /** D95–D101: finance's cost sheet, the two margins and the forecast; null when no cost sheet lists the project. */
+  project_margin?: ProjectMargin | null;
+  /** D102: whether finance has entered this project's costs; null until a cost sheet has been uploaded. */
+  project_cost_status?: ProjectCostStatus | null;
   /** D75: the project's invoice lines in finance's latest weekly report. */
   finance_receivables?: FinanceReceivableLine[];
   /** D83–D85: this project's invoices against the previous report, and invoices that left it still owing. */
@@ -870,4 +876,61 @@ export interface TimesheetImportResult {
   missing?: number;
   reappeared?: number;
   changes?: TimeEntryStatusChange[];
+}
+
+/** D97: one case of the remaining-cost forecast. */
+export interface MarginCase {
+  remaining_person_days: string | null;
+  remaining_cost_amount: string | null;
+  total_cost_amount: string | null;
+  margin_percent: number | null;
+  source?: "system" | "manager";
+}
+
+export interface MarginTrendPoint {
+  month: string;
+  kind: "actual" | "forecast";
+  received_amount: string | null;
+  cost_amount: string | null;
+  margin_percent: number | null;
+}
+
+/** D95–D101 (ontology 10.6.0): a project's cost, margins and forecast. ``cost_breakdown`` is COST_DETAIL (null for a PM). */
+export interface ProjectMargin {
+  cutoff_date: string;
+  snapshot_count: number;
+  incurred_cost_amount: string | null;
+  received_at_cutoff_amount: string | null;
+  contract_amount: string | null;
+  tax_rate_percent: number;
+  current_margin_percent: number | null;
+  margin_ceiling_percent: number | null;
+  forecast_margin_percent: number | null;
+  forecast: { optimistic: MarginCase; base: MarginCase; cautious: MarginCase };
+  rate_basis: "project" | "department" | null;
+  hours_incomplete: boolean;
+  person_days_to_cutoff: string;
+  logged_after_cutoff_person_days: string;
+  monthly_pace_person_days: string;
+  months_to_end: string | null;
+  overrun_factor: string;
+  estimate: { estimate_id: string; remaining_person_days: string | null; reason: string; estimated_by: string; estimated_at: string; estimated_on: string } | null;
+  notes: string[];
+  checks: string[];
+  contract_difference: { finance_contract_amount: string; crm_contract_amount: string } | null;
+  trend: MarginTrendPoint[];
+  cost_breakdown: null | {
+    labor_cost_amount: string | null; travel_cost_amount: string | null; outsourcing_cost_amount: string | null;
+    entertainment_cost_amount: string | null; rent_cost_amount: string | null; business_cost_amount: string | null;
+    other_cost_amount: string | null; labor_rate_amount: string | null; non_labor_ratio_percent: number | null;
+    periods: Array<{ cutoff_date: string; period_cost_amount: string | null }>;
+  };
+}
+
+export type CostEntryStatus = "entered" | "stale" | "notEntered" | "notListed";
+export interface ProjectCostStatus {
+  status: CostEntryStatus;
+  latest_sheet_cutoff_date: string;
+  listed_cutoff_date: string | null;
+  entered_cutoff_date: string | null;
 }

@@ -107,7 +107,7 @@ def test_pages_redact_by_markings(tmp_path):
 
         viewer = user("viewer", ["health"])
         rows = client.get("/api/v1/project-health", params={"month": "2026-07"}, headers=viewer).json()
-        assert rows["redacted_markings"] == ["FINANCE", "PERSONNEL"]
+        assert rows["redacted_markings"] == ["FINANCE", "PERSONNEL", "COST_DETAIL"]
         assert rows["summary"]["contract_value"] is None
         assert all(row["contract_value"] is None and row["payment_summary"]["planned_amount"] is None for row in rows["data"])
         assert rows["data"][0]["health_status"], "monitoring stays visible"
@@ -121,7 +121,7 @@ def test_pages_redact_by_markings(tmp_path):
             "work_content": "实施", "source_updated_at": "2026-07-01T00:00:00+08:00"}]).status_code == 200
         manager = user("manager", ["projects"])
         detail = client.get("/api/v1/projects/TPL149", headers=manager).json()["data"]
-        assert detail["redacted_markings"] == ["PERSONNEL"] and detail["contract_value"] is not None
+        assert detail["redacted_markings"] == ["PERSONNEL", "COST_DETAIL"] and detail["contract_value"] is not None
         entries = [entry for month in detail["monthly_time_entries"] for entry in month["entries"]]
         assert entries and all(entry.get("hours") is None for entry in entries), "per-person hours need PERSONNEL"
         assert client.get("/api/v1/projects/TPL149", headers=viewer).status_code == 403

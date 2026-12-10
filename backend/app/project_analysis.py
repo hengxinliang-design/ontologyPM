@@ -159,6 +159,9 @@ def fact_sheet(project: dict[str, Any], enum_labels: dict[str, dict[str, str]]) 
         add(f"回款（CRM）：合同额 {_money(project.get('contract_value'))}，已开票 {_money(project.get('invoiced_amount'))}，"
             f"已回款 {_money(project.get('crm_received_amount'))}，应收账款（已开票未回款）{_money(project.get('receivable_amount'))}，"
             f"未开票 {_money(project.get('unbilled_amount'))}")
+    margin = project.get("project_margin")
+    if margin and not hidden:
+        add(_margin_text(margin))
     summary = project.get("payment_summary") or {}
     if summary.get("total_nodes"):
         line = f"回款节点：{summary.get('paid_nodes', 0)}/{summary['total_nodes']} 个已到账"
@@ -174,6 +177,34 @@ def fact_sheet(project: dict[str, Any], enum_labels: dict[str, dict[str, str]]) 
         add(f"未关闭的管理干预「{item.get('title')}」：截止 {item.get('due_date') or '未填写'}，负责人 {item.get('owner') or pm}"
             + ("，已逾期" if item.get("overdue") else ""))
     return [f"F{index}. {text}" for index, text in enumerate(facts, start=1)]
+
+
+MARGIN_CASES = (("optimistic", "乐观"), ("base", "基准"), ("cautious", "保守"))
+RATE_BASIS = {"project": "本项目的人工成本单价", "department": "部门平均人工成本单价（工时不全）"}
+
+
+def _percent(value: Any) -> str:
+    return "不出" if value is None else f"{value}%"
+
+
+def _margin_text(margin: dict[str, Any]) -> str:
+    """D96–D98: the margins and how the forecast was made (formulas; the model explains, it does not compute).
+    The cost categories and the labour rate are left out (COST_DETAIL), whoever asks."""
+    forecast = margin.get("forecast") or {}
+    cases = "，".join(
+        f"{name} 剩余 {_days(forecast[key].get('remaining_person_days'))} 人天、完工毛利率 {_percent(forecast[key].get('margin_percent'))}"
+        for key, name in MARGIN_CASES if forecast.get(key) and forecast[key].get("remaining_person_days") is not None)
+    source = "项目经理估算" if (forecast.get("base") or {}).get("source") == "manager" else "近 3 个月填报速度推到计划结束"
+    checks = {"hours_incomplete": "工时不全", "loss_forecast": "预计完工亏损", "cost_jump": "成本突增",
+              "contract_difference": "成本表合同金额与 CRM 不一致"}
+    found = "、".join(checks[c] for c in margin.get("checks") or [] if c in checks)
+    return (f"成本与毛利（财务成本表，截至 {margin.get('cutoff_date')}，收入按 ÷(1+{margin.get('tax_rate_percent')}%) 去税）："
+            f"已发生成本 {_money(margin.get('incurred_cost_amount'))}，成本表已回款 {_money(margin.get('received_at_cutoff_amount'))}，"
+            f"当前毛利率（回款口径）{_percent(margin.get('current_margin_percent'))}，"
+            f"即使不再发生成本的上限 {_percent(margin.get('margin_ceiling_percent'))}；"
+            f"预计完工（合同额口径，基准档来自{source}，单价为{RATE_BASIS.get(margin.get('rate_basis') or '', '无可用单价')}）："
+            + (cases or "不出") + (f"；系统发现：{found}" if found else "")
+            + ("；说明：" + "；".join(margin["notes"]) if margin.get("notes") else ""))
 
 
 def issues(project: dict[str, Any]) -> list[dict[str, str]]:

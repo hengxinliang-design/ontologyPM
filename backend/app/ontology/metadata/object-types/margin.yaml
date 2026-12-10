@@ -1,0 +1,63 @@
+kind: ObjectType
+version: v1
+definition:
+  apiName: ProjectCost
+  displayName: 项目成本
+  pluralDisplayName: 项目成本
+  description: 财务按项目提取的成本表中一个项目在一个截止日期的累计成本（需求基线 D95）。每月一期、累计到月末，同一截止日期重新上传以最新文件为准（D99）；金额为财务入账金额，不换算税额（D100）。相邻两期小计之差为该期间的成本。分类明细只有部门经营人员可见（D98）。
+  primaryKey: costId
+  titleProperty: projectNumber
+  datasource: projectCosts
+  backingDatasets: [project_costs, project_cost_imports]
+  readPermissions: [projects, department]
+  projectScope: projectNumber
+  icon: receipt
+  displayOrder: 25
+  defaultOrder: -cutoffDate
+  listProperties: [projectNumber, cutoffDate, costTotal, periodCost, receivedAmount]
+  properties:
+    - {apiName: costId, displayName: 编号, type: string, sourceKind: system, source: 截止日期 + 项目编号}
+    - {apiName: projectNumber, displayName: 项目编号, type: string, sourceKind: system, source: 成本表的项目代码, searchable: true}
+    - {apiName: cutoffDate, displayName: 截止日期, type: date, sourceKind: system, source: 成本表表头「截止日期」}
+    - {apiName: isLatest, displayName: 最新一期, type: boolean, sourceKind: derived, source: 是该项目截止日期最晚的一期}
+    - {apiName: costEntered, displayName: 已录入成本, type: boolean, sourceKind: system, source: 各类成本格至少一格有值（含 0 或「-」）或小计不为 0；全部为空为未录入，不当作 0 成本（D102）}
+    - {apiName: contractAmount, displayName: 合同金额（成本表）, type: money, sourceKind: system, source: 成本表「合同金额」；与 CRM 不一致时提醒, marking: FINANCE, unit: yuan}
+    - {apiName: invoicedAmount, displayName: 已开票（成本表）, type: money, sourceKind: system, source: 成本表「已开票」, marking: FINANCE, unit: yuan}
+    - {apiName: receivedAmount, displayName: 已回款（成本表）, type: money, sourceKind: system, source: 成本表「已回款」，当前毛利率的收入, marking: FINANCE, unit: yuan}
+    - {apiName: costTotal, displayName: 已发生成本, type: money, sourceKind: system, source: 成本表「小计」；没有小计列时为各类之和, marking: FINANCE, unit: yuan}
+    - {apiName: periodCost, displayName: 本期成本, type: money, sourceKind: derived, source: 本期小计 − 该项目上一期已录入的小计；第一期与未录入的一期为空, marking: COST_DETAIL, unit: yuan}
+    - {apiName: laborCost, displayName: 工资及社保公积金, type: money, sourceKind: system, source: 成本表「工资及社保公积金」, marking: COST_DETAIL, unit: yuan}
+    - {apiName: travelCost, displayName: 差旅费, type: money, sourceKind: system, source: 成本表「差旅费」, marking: COST_DETAIL, unit: yuan}
+    - {apiName: outsourcingCost, displayName: 外包成本, type: money, sourceKind: system, source: 成本表「外包成本」, marking: COST_DETAIL, unit: yuan}
+    - {apiName: entertainmentCost, displayName: 业务招待费, type: money, sourceKind: system, source: 成本表「业务招待费」, marking: COST_DETAIL, unit: yuan}
+    - {apiName: rentCost, displayName: 房租费, type: money, sourceKind: system, source: 成本表「房租费」, marking: COST_DETAIL, unit: yuan}
+    - {apiName: businessCost, displayName: 商务费用, type: money, sourceKind: system, source: 成本表「商务费用」, marking: COST_DETAIL, unit: yuan}
+    - {apiName: otherCost, displayName: 其他成本, type: money, sourceKind: system, source: 已发生成本下、小计之前的其他列合计, marking: COST_DETAIL, unit: yuan}
+    - {apiName: categoryDifference, displayName: 小计差额, type: money, sourceKind: derived, source: 小计 − 各类之和；不为 0 时请财务核对, marking: COST_DETAIL, unit: yuan}
+---
+kind: ObjectType
+version: v1
+definition:
+  apiName: RemainingEffortEstimate
+  displayName: 预计剩余人天估算
+  pluralDisplayName: 预计剩余人天估算
+  description: 项目经理录入的「从录入当天起还需要多少人天」及原因（需求基线 D97）。每次录入一条、不覆盖；最新一条有值时作为预计完工毛利率的基准档，空值表示取消估算、恢复系统估算。由动作「录入预计剩余人天」写入。
+  primaryKey: estimateId
+  titleProperty: projectNumber
+  datasource: remainingEffortEstimates
+  backingDatasets: [project_effort_estimates]
+  readPermissions: [projects, department]
+  projectScope: projectNumber
+  icon: history
+  displayOrder: 26
+  defaultOrder: -estimatedAt
+  listProperties: [projectNumber, remainingPersonDays, reason, estimatedBy, estimatedAt]
+  properties:
+    - {apiName: estimateId, displayName: 编号, type: string, sourceKind: system, source: 写入时生成}
+    - {apiName: projectNumber, displayName: 项目编号, type: string, sourceKind: system, source: 动作的目标项目, searchable: true}
+    - {apiName: remainingPersonDays, displayName: 预计剩余人天, type: decimal, sourceKind: system, source: 动作参数；空为取消估算, unit: personDay}
+    - {apiName: reason, displayName: 原因, type: string, sourceKind: system, source: 动作参数（至少 2 个字）}
+    - {apiName: estimatedBy, displayName: 录入人, type: string, sourceKind: system, source: 执行动作的账号}
+    - {apiName: estimatedAt, displayName: 录入时间, type: datetime, sourceKind: system, source: 写入时间}
+    - {apiName: estimatedOn, displayName: 录入日期, type: date, sourceKind: system, source: 写入当天（项目所在时区），剩余人天从这天算起}
+    - {apiName: isCurrent, displayName: 当前采用, type: boolean, sourceKind: derived, source: 该项目最新的一条估算}

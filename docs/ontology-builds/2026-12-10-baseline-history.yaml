@@ -80,7 +80,7 @@ exceptions:
     basis: 不是人工维护；之后的启动检查会把它当作「上线时的基线」补一批。
   - rule: R1
     case: 项目状态在没有人工设置时由合同来源状态推导（lifecycleSource 不是 manual）。
-    handling: 推导出的状态不是基线；第一次人工保存时记为「建立基线」，改前为空。
+    handling: 推导出的状态不是基线；第一次保存设置时记为「建立基线」，改前为空。保存时没有提交项目状态（批量建档、本体浏览器只改预算）则保留当时显示的状态并一并建立，不再落成数据库缺省的「计划中」（test_r1_a_lifecycle_from_the_crm_is_kept_and_established_by_the_first_save）。
     basis: 基线只记人工录入的值。
   - rule: R2
     case: 商机转合同后的第一次保存（R6 的重新录入）。
@@ -142,3 +142,4 @@ exceptions:
     case: 变更或预警记录很多的项目。
     handling: AI 分析只取最近 10 条，项目详情返回全部，页面先显示最近几条、其余折叠。
     basis: 控制模型输入长度（豆包按 token 计费）。
+supersededBy: 2026-12-10-project-margin.yaml
