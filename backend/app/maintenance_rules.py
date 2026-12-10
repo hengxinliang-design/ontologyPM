@@ -172,6 +172,77 @@ def closing_conclusion(status: Any, conclusion: Any) -> str | None:
     return None
 
 
+# D91: the project's baseline — the fields a manager enters when the project is set up. Column → label.
+BASELINE_FIELDS: dict[str, str] = {
+    "contract_type": "项目类型",
+    "lifecycle_status": "项目状态",
+    "planned_person_days": "初始预算人天",
+    "hours_per_person_day": "每人天小时数",
+    "planned_start": "计划开始",
+    "planned_end": "计划结束",
+    "project_manager": "项目经理",
+}
+BASELINE_NUMBER_FIELDS = frozenset({"planned_person_days", "hours_per_person_day"})
+DEFAULT_HOURS_PER_PERSON_DAY = "8.00"
+MIN_REASON_LENGTH = 2
+
+
+def baseline_value(field: str, value: Any) -> str | None:
+    """A baseline value in one comparable form: numbers by value (88 = 88.00), 项目类型 「未分类」 and blanks as empty."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if text == "" or (field == "contract_type" and text == "unknown"):
+        return None
+    if field in BASELINE_NUMBER_FIELDS:
+        try:
+            return f"{Decimal(text).quantize(Decimal('0.01')):.2f}"
+        except InvalidOperation:
+            return text
+    return text[:10] if field in ("planned_start", "planned_end") else text
+
+
+def baseline_diff(current: dict[str, Any] | None, payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """The baseline fields a save changes, from the stored settings row (``current``, snake_case; None for a project
+    never saved) and the columns being written (``payload``; a column left out keeps its value). Each item is
+    {field, label, old, new}; ``old`` None means the field is being established. 每人天小时数 never saved counts as 8."""
+    current = current or {}
+    changes = []
+    for field, label in BASELINE_FIELDS.items():
+        if field not in payload:
+            continue
+        stored = current.get(field)
+        if field == "hours_per_person_day" and stored in (None, ""):
+            stored = DEFAULT_HOURS_PER_PERSON_DAY
+        old, new = baseline_value(field, stored), baseline_value(field, payload[field])
+        if field == "hours_per_person_day" and new is None:
+            continue  # cleared hours fall back to the default of 8, which is not a change of the plan
+        if old != new:
+            changes.append({"field": field, "label": label, "old": old, "new": new})
+    return changes
+
+
+def baseline_reason(changes: list[dict[str, Any]], reason: Any) -> str | None:
+    """D91: changing a baseline value that was already set needs a reason of at least two characters; establishing an
+    empty field does not."""
+    edited = [c for c in changes if c["old"] is not None]
+    if not edited or len(str(reason or "").strip()) >= MIN_REASON_LENGTH:
+        return None
+    summary = "、".join(f"{c['label']} {c['old']} → {c['new'] if c['new'] is not None else '空'}" for c in edited)
+    return f"修改基线（{summary}）须填写变更原因（至少 {MIN_REASON_LENGTH} 个字）"
+
+
+def overrun_acceptable(stage: Any, overrun_pending: Any, reason: Any) -> str | None:
+    """D93: only an opportunity over its budget and not yet handled can have the overrun accepted, with a reason."""
+    if stage != "opportunity":
+        return "只有商机阶段的超预算需要登记接受超支；合同项目的超支请发起管理干预"
+    if not overrun_pending:
+        return "这个商机没有待处理的超预算"
+    if len(str(reason or "").strip()) < MIN_REASON_LENGTH:
+        return f"请写明接受超支的原因（至少 {MIN_REASON_LENGTH} 个字）"
+    return None
+
+
 def ensure(reason: str | None) -> None:
     """Base-program guard: raise the rule's reason (the REST layer turns ValueError into a 422)."""
     if reason:

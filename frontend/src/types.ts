@@ -394,7 +394,54 @@ export interface ProjectSummary {
   risk_reasons: string[];
 }
 
+/** D91: one baseline entry or change (a row of BaselineChange; raw columns). */
+export interface BaselineChangeRow {
+  change_id: string;
+  batch_id: string;
+  stage: "opportunity" | "contract" | null;
+  kind: "established" | "changed" | "restated" | "overrun_accepted" | "migrated";
+  field: string;
+  old_value: string | null;
+  new_value: string | null;
+  reason: string | null;
+  actor: string;
+  changed_at: string;
+  used_person_days?: string | null;
+  utilization_percent?: string | null;
+}
+
+/** D94: a change of the budget alert level, as recorded. */
+export interface BudgetAlertEventRow {
+  event_id: string;
+  stage: "opportunity" | "contract";
+  level: BudgetAlertLevel;
+  previous_level: BudgetAlertLevel | null;
+  threshold_percent: string | null;
+  used_person_days: string | null;
+  budget_person_days: string | null;
+  utilization_percent: string | null;
+  trigger: string;
+  recorded_at: string;
+}
+
+export type BudgetAlertLevel = "none" | "attention" | "high" | "over";
+
 export interface ProjectDetail extends ProjectSummary {
+  lifecycle_source?: "manual" | "contract_status" | "default" | null;
+  /** D91–D94: budget stage and baseline. */
+  budget_stage?: "opportunity" | "contract" | null;
+  stage_reported_person_days?: string | null;
+  opportunity_stage_person_days?: string | null;
+  budget_basis_start?: string | null;
+  budget_alert_level?: BudgetAlertLevel | null;
+  overrun_pending?: boolean;
+  overrun_accepted?: boolean;
+  overrun_acceptance?: BaselineChangeRow | null;
+  contract_baseline_pending?: boolean;
+  baseline_stage?: "opportunity" | "contract" | null;
+  baseline_change_count?: number;
+  baseline_changes?: BaselineChangeRow[];
+  budget_alert_events?: BudgetAlertEventRow[];
   /** D75: the project's invoice lines in finance's latest weekly report. */
   finance_receivables?: FinanceReceivableLine[];
   /** D83–D85: this project's invoices against the previous report, and invoices that left it still owing. */
@@ -680,6 +727,9 @@ export interface WorktimeBaseline {
   overload_utilization_percent: string;
   budget_attention_percent: string;
   budget_high_risk_percent: string;
+  /** D92: an opportunity's budget lines (default 70 / 90; 100% and above is over budget). */
+  opportunity_budget_attention_percent?: string;
+  opportunity_budget_high_risk_percent?: string;
   // Other operating parameters (OperatingPolicy); the settings page edits them since v1.56.
   default_tax_rate_percent?: string;
   default_target_margin_percent?: string;

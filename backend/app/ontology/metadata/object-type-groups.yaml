@@ -7,7 +7,7 @@ definition:
   displayName: 项目与合同
   description: 项目以及决定它的合同、商机、客户；成本对象按项目编号或商机编号归集投入。
   displayOrder: 1
-  members: [Project, Contract, Opportunity, Customer, CostObject]
+  members: [Project, Contract, Opportunity, Customer, CostObject, BaselineChange, BudgetAlertEvent]
 ---
 kind: ObjectTypeGroup
 version: v1

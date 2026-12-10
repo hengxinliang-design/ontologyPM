@@ -17,7 +17,7 @@ definition:
     - {apiName: setPlannedStart, displayName: 填写计划开始日期, property: plannedStart, when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, notIn: [completed, closed]}, {property: masterCategory, notIn: [软件佣金]}], action: configureProject}
     - {apiName: setPlannedEnd, displayName: 填写计划结束日期, property: plannedEnd, when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, notIn: [completed, closed]}, {property: masterCategory, notIn: [软件佣金]}], action: configureProject}
     - {apiName: planMilestones, displayName: 制定里程碑计划, link: milestones, minCount: 1, when: {property: masterCategory, notIn: [软件佣金]}, action: createMilestone}
-  backingDatasets: [records, project_settings, time_entries, milestones, payment_nodes, payment_terms, interventions, opportunity_outcomes, investment_settings, worktime_baseline_config, ai_proposals, ai_risk_flags, ai_strategy_notes, project_commission_marks, finance_receivables, finance_dropped_reviews, crm_import_logs]
+  backingDatasets: [records, project_settings, time_entries, milestones, payment_nodes, payment_terms, interventions, opportunity_outcomes, investment_settings, worktime_baseline_config, ai_proposals, ai_risk_flags, ai_strategy_notes, project_commission_marks, finance_receivables, finance_dropped_reviews, crm_import_logs, project_baseline_changes]
   readPermissions: [projects, health, resource, department]
   projectScope: projectNumber
   icon: briefcase
@@ -71,7 +71,15 @@ definition:
     - {apiName: reportedPersonDays, displayName: 已填报人天, type: decimal, sourceKind: derived, source: Σ(正常工时 + 加班工时) / 项目每人天小时数（默认 8，可配置）；只计有效工时：审批中和已审批计入（不以审批通过为前提），已驳回、草稿和最新导出中不再出现的审批中工时不计入, derivedFrom: projectFacts, unit: personDay}
     - {apiName: customerConfirmedPersonDays, displayName: 已审批人天, type: decimal, sourceKind: derived, source: 仅审批状态为已审批（工时 Excel 流程状态为流转完成，即内部 OA 审批完成，不是客户确认）的 approved_hours 之和 / 每人天小时数；apiName 沿用旧名（D88）, derivedFrom: projectFacts, unit: personDay}
     - {apiName: confirmationGapPersonDays, displayName: 审批中人天, type: decimal, sourceKind: derived, source: max(已填报 − 已审批，0)；已驳回、草稿和最新导出中不再出现的不在已填报中，只剩 OA 流程尚未流转完成的工时（D88）, derivedFrom: projectFacts, unit: personDay}
-    - {apiName: budgetUtilization, displayName: 预算使用率, type: percent, sourceKind: derived, source: 已填报人天 / 预算人天 × 100%；按工作量结算的项目不参与预算规则, derivedFrom: projectFacts, unit: percent}
+    - {apiName: budgetUtilization, displayName: 预算使用率, type: percent, sourceKind: derived, source: 预算口径实耗人天 / 预算人天 × 100%（10.5.0 起合同阶段只算首个合同签订日及之后的工时，D94）；按工作量结算的项目不参与预算规则；合同基线待录入时为空, derivedFrom: projectFacts, unit: percent}
+    - {apiName: budgetStage, displayName: 预算阶段, type: enum, valueType: BudgetStage, sourceKind: derived, source: 主数据类别为商机时为商机阶段，为项目（有合同）时为合同阶段；软件佣金为空（D94）, derivedFrom: projectFacts}
+    - {apiName: stageReportedPersonDays, displayName: 预算口径实耗人天, type: decimal, sourceKind: derived, source: 计入预算的有效工时 / 每人天小时数：商机阶段为全部工时；合同阶段只算首个合同签订日及之后（与投入成本分析的履约成本分界相同；合同没有签订日期时为全部，D94）, derivedFrom: projectFacts, unit: personDay}
+    - {apiName: opportunityStagePersonDays, displayName: 商机阶段实耗人天, type: decimal, sourceKind: derived, source: 合同阶段的项目在首个合同签订日之前的有效工时 / 每人天小时数，不计入合同预算；商机阶段或合同没有签订日期时为空（D94）, derivedFrom: projectFacts, unit: personDay}
+    - {apiName: budgetAlertLevel, displayName: 预算预警级别, type: enum, valueType: BudgetAlertLevel, sourceKind: derived, source: 预算使用率对照本阶段的线：商机为商机预算关注线（默认 70%）、商机预算高风险线（默认 90%）、达到 100% 为已超预算；合同为预算关注线（80%）、预算高风险线（90%）、超过 100% 为已超预算（D92）；不参与预算规则时为空, derivedFrom: projectFacts}
+    - {apiName: overrunPending, displayName: 超预算待处理, type: boolean, sourceKind: derived, source: 商机阶段已超预算，且没有针对当前预算人天登记接受超支（D93）；追加预算或登记接受超支后解除, derivedFrom: projectFacts}
+    - {apiName: contractBaselinePending, displayName: 合同基线待录入, type: boolean, sourceKind: derived, source: 合同阶段、且最近一条基线记录的阶段为商机：已转为合同但仍沿用商机阶段的基线（D94）；下一次「设置项目」即重新录入, derivedFrom: projectFacts}
+    - {apiName: baselineStage, displayName: 基线所属阶段, type: enum, valueType: BudgetStage, sourceKind: derived, source: 最近一条基线记录（不含接受超支）的阶段；没有记录时为空, derivedFrom: projectFacts}
+    - {apiName: baselineChangeCount, displayName: 基线变更次数, type: integer, sourceKind: derived, source: 基线变更记录数，不含上线时补记的基线（D91）, derivedFrom: projectFacts, unit: count}
     - {apiName: milestoneTotal, displayName: 里程碑数, type: integer, sourceKind: derived, source: count(milestones)，不含已删除（标记失效）的里程碑, derivedFrom: projectFacts, unit: count}
     - {apiName: milestoneCompleted, displayName: 已完成里程碑, type: integer, sourceKind: derived, source: count(milestones where completed), derivedFrom: projectFacts, unit: count}
     - {apiName: overdueMilestones, displayName: 逾期里程碑, type: integer, sourceKind: derived, source: 计划结束日已过且未完成, derivedFrom: projectFacts, unit: count}

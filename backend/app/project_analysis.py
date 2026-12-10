@@ -60,6 +60,34 @@ def _days(value: Any) -> str:
     return f"{Decimal(str(value)).quantize(Decimal('0.01'))}" if value not in (None, "") else "—"
 
 
+BASELINE_KIND_TEXT = {"established": "建立", "changed": "变更", "restated": "商机转合同后重新录入",
+                      "overrun_accepted": "接受超支", "migrated": "上线时的基线"}
+BASELINE_FIELD_TEXT = {"contract_type": "项目类型", "lifecycle_status": "项目状态", "planned_person_days": "初始预算人天",
+                       "hours_per_person_day": "每人天小时数", "planned_start": "计划开始", "planned_end": "计划结束",
+                       "project_manager": "项目经理"}
+ALERT_LEVEL_TEXT = {"none": "未达关注线", "attention": "关注", "high": "高风险", "over": "已超预算"}
+STAGE_TEXT = {"opportunity": "商机", "contract": "合同"}
+
+
+def _baseline_change_text(change: dict[str, Any]) -> str:
+    when = str(change.get("changed_at") or "")[:10]
+    field = BASELINE_FIELD_TEXT.get(change.get("field") or "", change.get("field") or "")
+    stage = STAGE_TEXT.get(change.get("stage") or "", "")
+    if change.get("kind") == "overrun_accepted":
+        text = f"{when} {stage}接受超支（预算 {change.get('new_value')} 人天，当时实耗 {change.get('used_person_days') or '—'} 人天）"
+    else:
+        text = (f"{when} {stage}{BASELINE_KIND_TEXT.get(change.get('kind') or '', '')}{field} "
+                f"{change.get('old_value') or '空'} → {change.get('new_value') or '空'}")
+    return text + (f"，原因：{change['reason']}" if change.get("reason") else "") + f"（{change.get('actor')}）"
+
+
+def _alert_event_text(event: dict[str, Any]) -> str:
+    return (f"{str(event.get('recorded_at') or '')[:10]} {STAGE_TEXT.get(event.get('stage') or '', '')}阶段 "
+            f"{ALERT_LEVEL_TEXT.get(event.get('previous_level') or '', '—')} → {ALERT_LEVEL_TEXT.get(event.get('level') or '', '')}"
+            f"（实耗 {event.get('used_person_days') or '—'} / 预算 {event.get('budget_person_days') or '—'} 人天，"
+            f"使用率 {event.get('utilization_percent') or '—'}%，{event.get('trigger')}）")
+
+
 def fact_sheet(project: dict[str, Any], enum_labels: dict[str, dict[str, str]]) -> list[str]:
     """Numbered facts in plain Chinese. Only what the overview says; amounts the user may not read are stated as such."""
     label = lambda vt, code: enum_labels.get(vt, {}).get(code or "", code or "未设置")  # noqa: E731
@@ -76,12 +104,28 @@ def fact_sheet(project: dict[str, Any], enum_labels: dict[str, dict[str, str]]) 
     add(f"风险等级：{label('RiskLevel', project.get('risk_level'))}（原因：{reasons}）")
 
     planned, actual = project.get("planned_person_days"), project.get("actual_person_days")
+    stage = {"opportunity": "商机阶段", "contract": "合同阶段"}.get(project.get("budget_stage") or "")
     if planned not in (None, ""):
         usage = project.get("budget_utilization")
-        add(f"预算：预算 {_days(planned)} 人天，已填报 {_days(actual)} 人天"
-            + (f"，使用率 {Decimal(str(usage)).quantize(Decimal('0.1'))}%" if usage not in (None, "") else ""))
+        basis = project.get("stage_reported_person_days")
+        line = f"预算（{stage or '预算'}）：预算 {_days(planned)} 人天，计入预算的实耗 {_days(basis)} 人天" + (
+            f"（合同 {project['budget_basis_start']} 签订之后；之前的商机阶段实耗 {_days(project.get('opportunity_stage_person_days'))} 人天不计入）"
+            if project.get("opportunity_stage_person_days") not in (None, "") else "")
+        line += f"，使用率 {Decimal(str(usage)).quantize(Decimal('0.1'))}%" if usage not in (None, "") else ""
+        if project.get("overrun_pending"):
+            line += "；已超预算，尚未追加预算或登记接受超支"
+        if project.get("contract_baseline_pending"):
+            line += "；已转为合同，但基线仍是商机阶段录入的，合同基线待录入"
+        add(line)
     else:
         add(f"预算：未设置预算人天（{'开口合同按工作量结算，不设上限' if project.get('contract_type') == 'open_ended' else '尚未维护'}）")
+    # D91, D94: the baseline's history and when budget lines were crossed, newest first, at most 10 of each.
+    changes = [c for c in project.get("baseline_changes") or [] if c.get("kind") != "migrated"][:10]
+    if changes:
+        add("基线变更（新的在前）：" + "；".join(_baseline_change_text(c) for c in changes))
+    events = (project.get("budget_alert_events") or [])[:10]
+    if events:
+        add("预算预警记录（新的在前）：" + "；".join(_alert_event_text(e) for e in events))
     add(f"工时：已填报 {_days(actual)} 人天，已审批 {_days(project.get('customer_confirmed_person_days'))} 人天，"
         f"审批中 {_days(project.get('confirmation_gap_person_days'))} 人天")
     months = [m for m in project.get("monthly_time_entries", []) if m.get("month")][:3]

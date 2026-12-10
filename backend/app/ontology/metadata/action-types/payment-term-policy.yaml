@@ -71,7 +71,7 @@ version: v1
 definition:
   apiName: updateOperatingPolicy
   displayName: 调整运营口径
-  description: 修改标准工时、年度参考工作日、利用率阈值、预算关注线与高风险线、商机停滞天数、丢单状态、内部代码，以及资源健康与年度计划的阈值（加班占比关注线、连续过载月数、同期项目数上限、年度计划落后容差）和负荷预测的接入门槛（D47）。修改即时作用于风险、健康度、资源与投入分析。
+  description: 修改标准工时、年度参考工作日、利用率阈值、预算关注线与高风险线（合同项目与商机各一组）、商机停滞天数、丢单状态、内部代码，以及资源健康与年度计划的阈值（加班占比关注线、连续过载月数、同期项目数上限、年度计划落后容差）和负荷预测的接入门槛（D47）。修改即时作用于风险、健康度、资源与投入分析。
   objectType: OperatingPolicy
   targetParameter: policy
   tone: danger
@@ -85,6 +85,8 @@ definition:
     - {apiName: overloadUtilizationPercent, displayName: 利用率过载线, type: decimal}
     - {apiName: budgetAttentionPercent, displayName: 预算关注线, type: decimal}
     - {apiName: budgetHighRiskPercent, displayName: 预算高风险线, type: decimal}
+    - {apiName: opportunityBudgetAttentionPercent, displayName: 商机预算关注线, type: decimal, description: 商机阶段实耗达到即「工时预算接近上限」，默认 70（D92）}
+    - {apiName: opportunityBudgetHighRiskPercent, displayName: 商机预算高风险线, type: decimal, description: 默认 90；商机实耗达到 100% 及以上为已超预算（D92）}
     - {apiName: stallDays, displayName: 商机停滞天数, type: integer}
     - {apiName: lostStatuses, displayName: 丢单状态, type: json, description: CRM 中表示丢单的商机状态，多项用「、」分隔}
     - {apiName: internalCodes, displayName: 内部代码, type: json, description: 不计入项目投入的内部代码，多项用「、」分隔}
@@ -102,7 +104,7 @@ definition:
     - {apiName: aiFindingValidDays, displayName: AI 结论有效天数, type: integer, minimum: 1, maximum: 365}
     - {apiName: notes, displayName: 备注, type: string, maxLength: 2000}
   permissions: [settings, employeeWorktime]
-  edits: [OperatingPolicy.standardHoursPerDay, OperatingPolicy.standardWorkDaysPerYear, OperatingPolicy.lostStatuses, OperatingPolicy.internalCodes, OperatingPolicy.attentionUtilizationPercent, OperatingPolicy.minimumUtilizationPercent, OperatingPolicy.excellentUtilizationPercent, OperatingPolicy.overloadUtilizationPercent, OperatingPolicy.budgetAttentionPercent, OperatingPolicy.budgetHighRiskPercent, OperatingPolicy.stallDays, OperatingPolicy.overtimeShareAttentionPercent, OperatingPolicy.overloadConsecutiveMonths, OperatingPolicy.maxConcurrentProjects, OperatingPolicy.planLagTolerancePoints, OperatingPolicy.defaultTaxRatePercent, OperatingPolicy.forecastMinHistoryMonths, OperatingPolicy.forecastMinPersonMonths, OperatingPolicy.forecastMaeImprovementPercent, OperatingPolicy.forecastMinAuc, OperatingPolicy.forecastMaxCalibrationError, OperatingPolicy.aiProposalPendingDays, OperatingPolicy.aiFindingValidDays, OperatingPolicy.notes]
+  edits: [OperatingPolicy.standardHoursPerDay, OperatingPolicy.standardWorkDaysPerYear, OperatingPolicy.lostStatuses, OperatingPolicy.internalCodes, OperatingPolicy.attentionUtilizationPercent, OperatingPolicy.minimumUtilizationPercent, OperatingPolicy.excellentUtilizationPercent, OperatingPolicy.overloadUtilizationPercent, OperatingPolicy.budgetAttentionPercent, OperatingPolicy.budgetHighRiskPercent, OperatingPolicy.opportunityBudgetAttentionPercent, OperatingPolicy.opportunityBudgetHighRiskPercent, OperatingPolicy.stallDays, OperatingPolicy.overtimeShareAttentionPercent, OperatingPolicy.overloadConsecutiveMonths, OperatingPolicy.maxConcurrentProjects, OperatingPolicy.planLagTolerancePoints, OperatingPolicy.defaultTaxRatePercent, OperatingPolicy.forecastMinHistoryMonths, OperatingPolicy.forecastMinPersonMonths, OperatingPolicy.forecastMaeImprovementPercent, OperatingPolicy.forecastMinAuc, OperatingPolicy.forecastMaxCalibrationError, OperatingPolicy.aiProposalPendingDays, OperatingPolicy.aiFindingValidDays, OperatingPolicy.notes]
   writeback: [worktime_baseline_config, investment_settings]
   handler: updateOperatingPolicy
   submissionCriteria:
@@ -112,6 +114,9 @@ definition:
     - description: 预算阈值逐级递增（关注线 < 高风险线 < 100%）
       rule: policyThresholdOrder
       args: {group: budget, upper: "100", inclusive: false}
+    - description: 商机预算阈值逐级递增（商机关注线 < 商机高风险线 < 100%，D92）
+      rule: policyThresholdOrder
+      args: {group: opportunityBudget, upper: "100", inclusive: false}
     - description: 工时、工作日、停滞天数在合理范围内，名单至少一项
       rule: policyValuesValid
     - description: 资源健康与年度计划参数在合理范围内（与系统设置页同一范围）

@@ -130,7 +130,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             project_repository.cleanup_legacy_orphaned_maintenance_once()
         elif settings.source_file.name.endswith(".example.json"):
             project_repository.ensure_demo_data()
-        ontology_service.warm_index()
+        ontology_service.warm_index("启动检查")
         forecast_task = asyncio.create_task(load_forecast_loop()) if settings.load_forecast_auto_train else None
         ai_task = asyncio.create_task(ai_findings_loop()) if settings.ai_findings_auto_refresh else None
         yield
@@ -622,7 +622,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     SETTING_PARAMS = {"contract_type": "contractType", "lifecycle_status": "lifecycleStatus",
                       "planned_person_days": "plannedPersonDays", "hours_per_person_day": "hoursPerPersonDay",
                       "planned_start": "plannedStart", "planned_end": "plannedEnd",
-                      "project_manager": "projectManager", "notes": "notes"}
+                      "project_manager": "projectManager", "notes": "notes", "change_reason": "changeReason"}
     MILESTONE_PARAMS = {"name": "name", "planned_start": "plannedStart", "planned_end": "plannedEnd",
                         "owner": "owner", "deliverable": "deliverable", "status": "status",
                         "notes": "notes", "sequence_no": "sequenceNo",
@@ -773,7 +773,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             result = project_repository.import_time_entries(entries)
         except (KeyError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        background.add_task(ontology_service.warm_index)
+        background.add_task(ontology_service.warm_index, "工时导入")
         return result
 
     @app.post(
@@ -787,7 +787,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             entries = parse_timesheet_xlsx_base64(payload["content_base64"])
             result = project_repository.import_time_entries(entries, excel_export=True)
-            background.add_task(ontology_service.warm_index)
+            background.add_task(ontology_service.warm_index, "工时导入")
             return {
                 **result,
                 "parsed": len(entries),
@@ -971,7 +971,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         except (CrmImportValidationError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        background.add_task(ontology_service.warm_index)
+        background.add_task(ontology_service.warm_index, "合同 / 商机导入")
         return {"data": {**summary, **result}}
 
     @app.get("/api/v1/finance-receivables", dependencies=[auth], tags=["Finance Receivables"])

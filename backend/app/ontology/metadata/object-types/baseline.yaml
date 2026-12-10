@@ -1,0 +1,62 @@
+kind: ObjectType
+version: v1
+definition:
+  apiName: BaselineChange
+  displayName: 基线变更
+  pluralDisplayName: 基线变更
+  description: 项目基线（项目类型、项目状态、初始预算人天、每人天小时数、计划起止、项目经理）的建立与每次变更，一个字段一条，同一次保存共用批次号（需求基线 D91）。由动作「设置项目」「补齐项目基础配置」「登记接受超支」写入，商机转合同后的重新录入也在这里（D94）；只增不改不删，没有修改或删除它的动作。供项目详情查阅和 AI 分析引用。
+  primaryKey: changeId
+  titleProperty: fieldLabel
+  datasource: baselineChanges
+  backingDatasets: [project_baseline_changes]
+  readPermissions: [projects, health, resource, department]
+  projectScope: projectNumber
+  icon: history
+  displayOrder: 23
+  defaultOrder: changedAt
+  listProperties: [projectNumber, fieldLabel, kind, changedAt, actor]
+  properties:
+    - {apiName: changeId, displayName: 编号, type: string, sourceKind: system, source: 写入时生成}
+    - {apiName: batchId, displayName: 批次号, type: string, sourceKind: system, source: 同一次保存的各字段共用}
+    - {apiName: projectNumber, displayName: 项目编号, type: string, sourceKind: system, source: 动作的目标项目, searchable: true}
+    - {apiName: stage, displayName: 所属阶段, type: enum, valueType: BudgetStage, sourceKind: system, source: 写入时项目的预算阶段（商机 / 合同）}
+    - {apiName: kind, displayName: 类型, type: enum, valueType: BaselineChangeKind, sourceKind: system, source: 空 → 有值为建立基线；有值 → 另一个值为变更；商机转合同后的第一次保存为重新录入；登记接受超支；10.5.0 上线时已有的基线补记为上线时的基线}
+    - {apiName: field, displayName: 字段, type: string, sourceKind: system, source: 项目属性名（contractType、plannedPersonDays……）}
+    - {apiName: fieldLabel, displayName: 字段名称, type: string, sourceKind: system, source: 字段的中文名}
+    - {apiName: oldValue, displayName: 改前, type: string, sourceKind: system, source: 保存前的值（数字统一两位小数，空为未设置）}
+    - {apiName: newValue, displayName: 改后, type: string, sourceKind: system, source: 保存后的值；接受超支时为被接受的预算人天}
+    - {apiName: reason, displayName: 原因, type: string, sourceKind: system, source: 执行动作时填写的变更原因（修改已有的值时必填，至少 2 个字）；商机转合同缺省「商机转合同」}
+    - {apiName: actor, displayName: 修改人, type: string, sourceKind: system, source: 执行动作的账号；补记为 system}
+    - {apiName: changedAt, displayName: 时间, type: datetime, sourceKind: system, source: 写入时间}
+    - {apiName: usedPersonDays, displayName: 当时实耗人天, type: decimal, sourceKind: system, source: 接受超支时的预算口径实耗人天, unit: personDay}
+    - {apiName: utilizationPercent, displayName: 当时使用率, type: percent, sourceKind: system, source: 接受超支时的预算使用率, unit: percent}
+---
+kind: ObjectType
+version: v1
+definition:
+  apiName: BudgetAlertEvent
+  displayName: 预算预警记录
+  pluralDisplayName: 预算预警记录
+  description: 项目预算预警级别（未达关注线 / 关注 / 高风险 / 已超预算）的每次变化，按阶段记录当时的实耗、预算与使用率（需求基线 D94）。在工时与 CRM 导入后、修改基线与登记接受超支后、服务启动时检查；与该阶段上一条记录的级别不同才写；只增不改不删。商机阶段的记录在转为合同后保留。
+  primaryKey: eventId
+  titleProperty: projectNumber
+  datasource: budgetAlertEvents
+  backingDatasets: [budget_alert_events]
+  readPermissions: [projects, health, resource, department]
+  projectScope: projectNumber
+  icon: alert
+  displayOrder: 24
+  defaultOrder: recordedAt
+  listProperties: [projectNumber, stage, level, utilizationPercent, recordedAt]
+  properties:
+    - {apiName: eventId, displayName: 编号, type: string, sourceKind: system, source: 写入时生成}
+    - {apiName: projectNumber, displayName: 项目编号, type: string, sourceKind: system, source: 项目编号, searchable: true}
+    - {apiName: stage, displayName: 阶段, type: enum, valueType: BudgetStage, sourceKind: system, source: 记录时项目的预算阶段}
+    - {apiName: level, displayName: 级别, type: enum, valueType: BudgetAlertLevel, sourceKind: system, source: 记录时的预算预警级别}
+    - {apiName: previousLevel, displayName: 之前级别, type: enum, valueType: BudgetAlertLevel, sourceKind: system, source: 该阶段上一条记录的级别；第一条为空}
+    - {apiName: thresholdPercent, displayName: 对应的线, type: percent, sourceKind: system, source: 新级别对应的线（关注线、高风险线或 100%）；回落到未达关注线时为空, unit: percent}
+    - {apiName: usedPersonDays, displayName: 当时实耗人天, type: decimal, sourceKind: system, source: 记录时的预算口径实耗人天, unit: personDay}
+    - {apiName: budgetPersonDays, displayName: 当时预算人天, type: decimal, sourceKind: system, source: 记录时的预算人天, unit: personDay}
+    - {apiName: utilizationPercent, displayName: 当时使用率, type: percent, sourceKind: system, source: 记录时的预算使用率, unit: percent}
+    - {apiName: trigger, displayName: 触发, type: string, sourceKind: system, source: 工时导入、合同 / 商机导入、修改基线、登记接受超支、启动检查或数据更新后检查}
+    - {apiName: recordedAt, displayName: 记录时间, type: datetime, sourceKind: system, source: 写入时间}

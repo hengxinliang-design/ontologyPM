@@ -247,6 +247,49 @@ def derive_maintenance_status(ctx: OntologyContext, objects: list[dict[str, Any]
     return result
 
 
+def _rows_by_project(ctx: OntologyContext, table: str, order_by: str) -> dict[str, list[dict[str, Any]]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for row in ctx.table(table, order_by):
+        grouped.setdefault(row["project_number"], []).append(row)
+    return grouped
+
+
+BASELINE_FIELD_API = {"contract_type": "contractType", "lifecycle_status": "lifecycleStatus",
+                      "planned_person_days": "plannedPersonDays", "hours_per_person_day": "hoursPerPersonDay",
+                      "planned_start": "plannedStart", "planned_end": "plannedEnd", "project_manager": "projectManager"}
+
+
+@RULES.datasource("baselineChanges")
+def load_baseline_changes(ctx: OntologyContext) -> list[dict[str, Any]]:
+    """D91: every recorded baseline entry and change, newest first (rows are only ever added)."""
+    return [
+        {
+            "changeId": row["change_id"], "batchId": row["batch_id"], "projectNumber": row["project_number"],
+            "stage": row.get("stage"), "kind": row["kind"], "field": BASELINE_FIELD_API.get(row["field"], row["field"]),
+            "fieldLabel": maintenance_rules.BASELINE_FIELDS.get(row["field"], row["field"]),
+            "oldValue": row.get("old_value"), "newValue": row.get("new_value"), "reason": row.get("reason"),
+            "actor": row["actor"], "changedAt": row["changed_at"],
+            "usedPersonDays": row.get("used_person_days"), "utilizationPercent": row.get("utilization_percent"),
+        }
+        for row in reversed(ctx.table("project_baseline_changes", "rowid"))
+    ]
+
+
+@RULES.datasource("budgetAlertEvents")
+def load_budget_alert_events(ctx: OntologyContext) -> list[dict[str, Any]]:
+    """D94: each change of a project's budget alert level, newest first."""
+    return [
+        {
+            "eventId": row["event_id"], "projectNumber": row["project_number"], "stage": row["stage"],
+            "level": row["level"], "previousLevel": row.get("previous_level"),
+            "thresholdPercent": row.get("threshold_percent"), "usedPersonDays": row.get("used_person_days"),
+            "budgetPersonDays": row.get("budget_person_days"), "utilizationPercent": row.get("utilization_percent"),
+            "trigger": row["trigger"], "recordedAt": row["recorded_at"],
+        }
+        for row in reversed(ctx.table("budget_alert_events", "rowid"))
+    ]
+
+
 @RULES.derivation("projectFacts")
 def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], object_type: str) -> dict[Any, dict[str, Any]]:
     """Risk, budget, collection, milestone and maintenance facts of every project (derivations/project.py)."""
@@ -254,6 +297,8 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
     thresholds = _budget_thresholds(policy)
     as_of = ctx.projects.today()
     ai_items = _ai_project_items(ctx)
+    baseline_changes = _rows_by_project(ctx, "project_baseline_changes", "rowid")
+    budget_events = _rows_by_project(ctx, "budget_alert_events", "rowid")
     result = {}
     for item in objects:
         bundle = item["__sources"]
@@ -265,6 +310,8 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
             commission_mark=bundle.get("commission_mark"),
             finance_lines=bundle.get("finance_lines"), finance_report_date=bundle.get("finance_report_date"),
             finance_week=bundle.get("finance_week"), crm_changes=bundle.get("crm_changes"),
+            baseline_changes=baseline_changes.get(item["projectNumber"], []),
+            budget_events=budget_events.get(item["projectNumber"], []),
         )
         p["maintenance_checklist"] = item["maintenanceChecklist"]
         _add_ai_alerts(p, ai_items.get(item["projectNumber"], {}))
@@ -303,6 +350,15 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
             "customerConfirmedPersonDays": p["customer_confirmed_person_days"],
             "confirmationGapPersonDays": p["confirmation_gap_person_days"],
             "budgetUtilization": p.get("budget_utilization"),
+            # D91–D94: budget stage, alert level and baseline.
+            "budgetStage": p.get("budget_stage"),
+            "stageReportedPersonDays": p.get("stage_reported_person_days"),
+            "opportunityStagePersonDays": p.get("opportunity_stage_person_days"),
+            "budgetAlertLevel": p.get("budget_alert_level"),
+            "overrunPending": p.get("overrun_pending", False),
+            "contractBaselinePending": p.get("contract_baseline_pending", False),
+            "baselineStage": p.get("baseline_stage"),
+            "baselineChangeCount": p.get("baseline_change_count", 0),
             "milestoneTotal": p["milestone_total"],
             "milestoneCompleted": p["milestone_completed"],
             "overdueMilestones": p["overdue_milestones"],
@@ -727,6 +783,8 @@ OPERATING_POLICY_FIELDS = {
     "overloadUtilizationPercent": "overload_utilization_percent",
     "budgetAttentionPercent": "budget_attention_percent",
     "budgetHighRiskPercent": "budget_high_risk_percent",
+    "opportunityBudgetAttentionPercent": "opportunity_budget_attention_percent",
+    "opportunityBudgetHighRiskPercent": "opportunity_budget_high_risk_percent",
     "overtimeShareAttentionPercent": "overtime_share_attention_percent",
     "overloadConsecutiveMonths": "overload_consecutive_months",
     "maxConcurrentProjects": "max_concurrent_projects",
@@ -1193,6 +1251,10 @@ POLICY_THRESHOLD_GROUPS = {
         ("budgetAttentionPercent", "预算关注线"),
         ("budgetHighRiskPercent", "预算高风险线"),
     ),
+    "opportunityBudget": (
+        ("opportunityBudgetAttentionPercent", "商机预算关注线"),
+        ("opportunityBudgetHighRiskPercent", "商机预算高风险线"),
+    ),
 }
 
 
@@ -1360,11 +1422,45 @@ def _edit(object_type: str, primary_key: str, operation: str) -> dict[str, str]:
     return {"objectType": object_type, "primaryKey": primary_key, "operation": operation}
 
 
+def _baseline_change(target: dict[str, Any], actor: str, reason: Any = None) -> dict[str, Any]:
+    """D91, D94: who changes the baseline, in which stage, why; a contract still on the opportunity's baseline restates it."""
+    return {"actor": actor, "stage": target.get("budgetStage"), "reason": reason,
+            "restate": bool(target.get("contractBaselinePending"))}
+
+
+def _baseline_ids(ctx, project_number: str) -> list[str]:
+    with ctx.projects.database.connect() as connection:
+        return [row["change_id"] for row in connection.execute(
+            "SELECT change_id FROM project_baseline_changes WHERE project_number = ?", (project_number,))]
+
+
+def _baseline_edits(ctx, project_number: str, before: list[str]) -> list[dict[str, str]]:
+    """The BaselineChange rows a save added (edits of the action log)."""
+    known = set(before)
+    return [_edit("BaselineChange", change_id, "create") for change_id in _baseline_ids(ctx, project_number)
+            if change_id not in known]
+
+
+@RULES.criterion("baselineChangeReason")
+def baseline_change_reason(ctx, values, target) -> str | None:
+    """D91: changing a baseline value that was set needs a reason; not when a contract restates its baseline (D94).
+    The same check guards the base program (ProjectRepository.upsert_settings)."""
+    if target is None or target.get("contractBaselinePending"):
+        return None
+    clearable = frozenset(PROJECT_SETTING_FIELDS) - {"contractType", "lifecycleStatus"}
+    payload = _snake(values, PROJECT_SETTING_FIELDS, clearable)
+    changes = maintenance_rules.baseline_diff(ctx.projects.settings_row(target["projectNumber"]), payload)
+    return maintenance_rules.baseline_reason(changes, values.get("changeReason"))
+
+
 @RULES.handler("configureProject")
 def configure_project(ctx, values, target, actor):
     clearable = frozenset(PROJECT_SETTING_FIELDS) - {"contractType", "lifecycleStatus"}
-    ctx.projects.upsert_settings(target["projectNumber"], _snake(values, PROJECT_SETTING_FIELDS, clearable))
-    return {"edits": [_edit("Project", target["projectNumber"], "update")]}
+    before = _baseline_ids(ctx, target["projectNumber"])
+    ctx.projects.upsert_settings(target["projectNumber"], _snake(values, PROJECT_SETTING_FIELDS, clearable),
+                                 change=_baseline_change(target, actor, values.get("changeReason")))
+    return {"edits": [_edit("Project", target["projectNumber"], "update"),
+                      *_baseline_edits(ctx, target["projectNumber"], before)]}
 
 
 @RULES.handler("completeProjectSetup")
@@ -1376,9 +1472,32 @@ def complete_project_setup(ctx, values, target, actor):
         if target.get("lifecycleSource") != "manual" and target.get("lifecycleStatus"):
             # The first saved settings would otherwise default 项目状态 to 计划中 over the CRM status (L62).
             payload["lifecycle_status"] = target["lifecycleStatus"]
-        ctx.projects.upsert_settings(target["projectNumber"], payload)
-    return {"edits": [_edit("Project", target["projectNumber"], "update")] if filled else [],
+        before = _baseline_ids(ctx, target["projectNumber"])
+        # Only empty fields are filled, so this establishes baseline fields and needs no reason (D91).
+        ctx.projects.upsert_settings(target["projectNumber"], payload,
+                                     change={**_baseline_change(target, actor), "restate": False})
+        edits = [_edit("Project", target["projectNumber"], "update"), *_baseline_edits(ctx, target["projectNumber"], before)]
+    return {"edits": edits if filled else [],
             "record": {"project_number": target["projectNumber"], "filled": sorted(filled)}}
+
+
+@RULES.criterion("overrunAcceptable")
+def overrun_acceptable(ctx, values, target) -> str | None:
+    """D93: only an opportunity over its budget and not yet handled, with a reason (maintenance_rules, one rule)."""
+    target = target or {}
+    return maintenance_rules.overrun_acceptable(target.get("budgetStage"), target.get("overrunPending"), values.get("reason"))
+
+
+@RULES.handler("acceptBudgetOverrun")
+def accept_budget_overrun(ctx, values, target, actor):
+    """D93: record that the manager accepts the opportunity's overrun of its current budget."""
+    row = ctx.projects.accept_budget_overrun(
+        target["projectNumber"], stage=target["budgetStage"], budget=target.get("plannedPersonDays"),
+        used_person_days=target.get("stageReportedPersonDays"),
+        utilization_percent=None if target.get("budgetUtilization") is None else str(target["budgetUtilization"]),
+        reason=str(values["reason"]), actor=actor)
+    return {"edits": [_edit("Project", target["projectNumber"], "update"), _edit("BaselineChange", row["change_id"], "create")],
+            "record": row}
 
 
 @RULES.handler("setCommissionMark")
@@ -1952,14 +2071,20 @@ def _redact_payload(ctx: OntologyContext, payload: dict[str, Any]) -> dict[str, 
     return {**payload, "redacted_markings": redacted}
 
 
-def _public_facts(facts: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in facts.items() if not key.startswith("__")}
+# D91, D94: a project's baseline history is read on its detail (projectOverview) and through its links, not in every list
+# row — it would multiply the rows' size (and the PM Assistant's tokens) by the number of projects.
+DETAIL_ONLY_FACTS = frozenset({"baseline_changes", "budget_alert_events", "overrun_acceptance"})
+
+
+def _public_facts(facts: dict[str, Any], list_row: bool = False) -> dict[str, Any]:
+    return {key: value for key, value in facts.items()
+            if not key.startswith("__") and not (list_row and key in DETAIL_ONLY_FACTS)}
 
 
 @RULES.function("projectList")
 def fn_project_list(ctx: OntologyContext, params: dict[str, Any]) -> dict[str, Any]:
     result = project_list_view(
-        [_public_facts(p) for p in ctx.project_facts()], ctx.projects._crm_search_terms_by_project,
+        [_public_facts(p, list_row=True) for p in ctx.project_facts()], ctx.projects._crm_search_terms_by_project,
         contract_type=params.get("contractType"), lifecycle_status=params.get("lifecycleStatus"),
         category=params.get("category"), risk_level=params.get("riskLevel"), query=params.get("query"),
         cursor=params.get("cursor"), page_size=_page_size(params),

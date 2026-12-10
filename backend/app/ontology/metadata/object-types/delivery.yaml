@@ -158,6 +158,8 @@ definition:
     - {apiName: overloadUtilizationPercent, displayName: 利用率过载线, type: percent, sourceKind: manual, source: 默认 100%；> 过载线为负荷过高；须满足 关注 < 最低 < 优秀 < 过载, unit: percent}
     - {apiName: budgetAttentionPercent, displayName: 预算关注线, type: percent, sourceKind: manual, source: 默认 80%；项目风险“关注”与运营监控“需关注”共用, unit: percent}
     - {apiName: budgetHighRiskPercent, displayName: 预算高风险线, type: percent, sourceKind: manual, source: 默认 90%；运营监控“高风险”；超过 100% 为已超预算, unit: percent}
+    - {apiName: opportunityBudgetAttentionPercent, displayName: 商机预算关注线, type: percent, sourceKind: manual, source: worktime_baseline_config.opportunity_budget_attention_percent；默认 70%；商机阶段实耗达到即「工时预算接近上限」（关注，D92）, unit: percent}
+    - {apiName: opportunityBudgetHighRiskPercent, displayName: 商机预算高风险线, type: percent, sourceKind: manual, source: worktime_baseline_config.opportunity_budget_high_risk_percent；默认 90%；商机实耗达到 100% 及以上为已超预算、超预算待处理（D92、D93）；须满足 0 < 关注线 < 高风险线 < 100, unit: percent}
     - {apiName: stallDays, displayName: 商机停滞天数, type: integer, sourceKind: manual, source: investment_settings.stall_days, unit: day}
     - {apiName: lostStatuses, displayName: 丢单状态, type: json, sourceKind: manual, source: investment_settings.lost_statuses_json（默认含失败、失效）}
     - {apiName: internalCodes, displayName: 内部代码, type: json, sourceKind: manual, source: investment_settings.internal_codes_json（默认 TSG999）}

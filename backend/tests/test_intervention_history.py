@@ -23,7 +23,7 @@ def app(tmp_path):
     application = create_app(settings(tmp_path))
     with TestClient(application):
         application.state.ontology_service.apply_action(ADMIN, "configureProject", {
-            "project": "WDR101", "contractType": "construction", "plannedPersonDays": 120, "projectManager": "刘浪"}, channel="business")
+            "project": "WDR101", "contractType": "construction", "plannedPersonDays": 120, "projectManager": "刘浪", "changeReason": "测试调整基线"}, channel="business")
         yield application
 
 
@@ -82,7 +82,7 @@ def test_an_intervention_from_a_suggestion_shows_when_its_facts_stopped_holding(
     proposal = submit(app, kind="intervention", title="追加预算", dueDate=(today(app) + timedelta(days=7)).isoformat())
     approved = act(app, PMO, "approveAiProposal", proposal=proposal)
     intervention = next(e["primaryKey"] for e in approved["edits"] if e["objectType"] == "Intervention")
-    act(app, ADMIN, "configureProject", project="WDR101", plannedPersonDays=80)
+    act(app, ADMIN, "configureProject", project="WDR101", plannedPersonDays=80, changeReason="测试调整基线")
     app.state.ai_findings.refresh()
     result = history(app, intervention)
     assert result["origin"]["type"] == "suggestion"

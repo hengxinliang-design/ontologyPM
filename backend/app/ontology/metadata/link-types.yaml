@@ -229,3 +229,17 @@ definition:
   {apiName: financeDroppedInvoices, reverseApiName: project, displayName: 不再列出的发票, reverseDisplayName: 所属项目,
    source: Project, target: FinanceDroppedInvoice, cardinality: one_to_many, description: 财务周报中不再列出、上期仍有待收的这个项目的发票（D84）。允许悬空：财务表里有系统没有的项目代码,
    join: {sourceKey: projectNumber, targetKey: projectNumber}}
+---
+kind: LinkType
+version: v1
+definition:
+  {apiName: baselineChanges, reverseApiName: project, displayName: 基线变更, reverseDisplayName: 所属项目,
+   source: Project, target: BaselineChange, cardinality: one_to_many, description: 这个项目的基线建立与每次变更（D91），新的在前。,
+   join: {sourceKey: projectNumber, targetKey: projectNumber}}
+---
+kind: LinkType
+version: v1
+definition:
+  {apiName: budgetAlertEvents, reverseApiName: project, displayName: 预算预警记录, reverseDisplayName: 所属项目,
+   source: Project, target: BudgetAlertEvent, cardinality: one_to_many, description: 这个项目预算预警级别的每次变化（D94），按阶段，新的在前。,
+   join: {sourceKey: projectNumber, targetKey: projectNumber}}

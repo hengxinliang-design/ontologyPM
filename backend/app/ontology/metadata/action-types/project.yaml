@@ -3,7 +3,7 @@ version: v1
 definition:
   apiName: configureProject
   displayName: 设置项目
-  description: 维护同步后需要人工确认的管理字段：合同类型、生命周期、预算人天、计划周期与项目经理。
+  description: 维护同步后需要人工确认的管理字段：合同类型、生命周期、预算人天、计划周期与项目经理。这些字段是项目基线，每次保存逐字段记录建立与变更（BaselineChange）；修改已有的值须写原因（D91）；商机转为合同后的第一次保存为重新录入合同基线（D94）。
   objectType: Project
   targetParameter: project
   parameters:
@@ -16,6 +16,7 @@ definition:
     - {apiName: plannedEnd, displayName: 计划结束, type: date}
     - {apiName: projectManager, displayName: 项目经理, type: string}
     - {apiName: notes, displayName: 备注, type: string, maxLength: 2000}
+    - {apiName: changeReason, displayName: 变更原因, type: string, maxLength: 500, description: 修改已有的基线值（项目类型、项目状态、预算人天、每人天小时数、计划起止、项目经理）时必填，至少 2 个字；只建立基线不需要（D91）}
   permissions: [projects]
   edits:
     - Project.contractType
@@ -26,9 +27,11 @@ definition:
     - Project.plannedEnd
     - Project.projectManager
     - Project.notes
-  writeback: [project_settings]
+    - BaselineChange.*
+  writeback: [project_settings, project_baseline_changes]
   handler: configureProject
   submissionCriteria:
+    - {description: 修改已有的基线值须写变更原因（商机转合同后的重新录入除外，D91、D94）, rule: baselineChangeReason}
     - {description: 系统实施、TSnT365 项目必须有预算人天, rule: cappedBudget}
     - {description: 预算人天大于 0, rule: positiveBudget}
     - {description: 每人天小时数大于 0 且不超过 24, rule: hoursPerPersonDayRange}
@@ -119,8 +122,8 @@ definition:
     - {apiName: plannedEnd, displayName: 计划结束, type: date}
     - {apiName: plannedPersonDays, displayName: 初始预算人天, type: decimal}
   permissions: [projects]
-  edits: [Project.contractType, Project.projectManager, Project.plannedStart, Project.plannedEnd, Project.plannedPersonDays]
-  writeback: [project_settings]
+  edits: [Project.contractType, Project.projectManager, Project.plannedStart, Project.plannedEnd, Project.plannedPersonDays, BaselineChange.*]
+  writeback: [project_settings, project_baseline_changes]
   handler: completeProjectSetup
   submissionCriteria:
     - {description: 补齐后仍满足项目设置规则（系统实施、TSnT365 须有预算人天；预算人天大于 0；计划结束不早于计划开始）, rule: setupFill}
@@ -160,3 +163,22 @@ definition:
   handler: reviewFinanceDroppedInvoice
   submissionCriteria:
     - {description: 重新列出的发票不需要核对，「其他」要写说明, rule: droppedReviewValid}
+---
+kind: ActionType
+version: v1
+definition:
+  apiName: acceptBudgetOverrun
+  displayName: 登记接受超支
+  description: 商机阶段实耗已达到预算 100% 及以上时，管理人员确认接受超出当前预算（另一种处理是追加预算，即修改基线）。写一条基线变更「接受超支」，记录当时的实耗与使用率，项目不再是超预算待处理；之后追加预算再超出须重新处理（D93）。工时照常导入，不受影响。
+  objectType: Project
+  targetParameter: project
+  tone: confirm
+  parameters:
+    - {apiName: project, displayName: 项目, type: object_ref, objectType: Project, required: true}
+    - {apiName: reason, displayName: 原因, type: string, required: true, maxLength: 500, description: 为什么接受超支，至少 2 个字}
+  permissions: [projects]
+  edits: [Project.overrunPending, BaselineChange.*]
+  writeback: [project_baseline_changes]
+  handler: acceptBudgetOverrun
+  submissionCriteria:
+    - {description: 只有商机阶段、超预算尚未处理的项目可以登记，且须写原因（D93）, rule: overrunAcceptable}

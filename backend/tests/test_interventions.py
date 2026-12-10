@@ -26,7 +26,7 @@ def project(client, code="WDR101"):
 
 def test_raising_needs_a_due_date_and_fills_the_owner(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
-        assert client.patch("/api/v1/projects/WDR101/settings", json={"project_manager": "刘浪"}).status_code == 200
+        assert client.patch("/api/v1/projects/WDR101/settings", json={"project_manager": "刘浪", "change_reason": "测试调整基线"}).status_code == 200
         missing = open_one(client)
         assert missing.status_code == 422 and "截止日期" in missing.text
 

@@ -4,6 +4,7 @@
 
 | 产品版本 | 本体版本 | 日期 | 构建包 |
 | --- | --- | --- | --- |
+| v1.66.0 | 10.5.0 | 2026-12-10 | [2026-12-10-baseline-history](docs/ontology-builds/2026-12-10-baseline-history.yaml) |
 | v1.65.0 | 10.4.0 | 2026-12-10 | —（只改界面） |
 | v1.64.0 | 10.4.0 | 2026-12-09 | —（只改界面） |
 | v1.63.0 | 10.4.0 | 2026-12-09 | [2026-12-09-project-list-groups](docs/ontology-builds/2026-12-09-project-list-groups.yaml) |
@@ -69,6 +70,19 @@
 | v1.22.0 | 7.6.0 | 2026-10-30 | [2026-10-29-logical-delete](docs/ontology-builds/2026-10-29-logical-delete.yaml) |
 | v1.21.0 | 7.5.0 | 2026-10-29 | [2026-10-29-rule-homes-and-linkages](docs/ontology-builds/2026-10-29-rule-homes-and-linkages.yaml) |
 | v1.20.0 | 7.4.0 | 2026-10-29 | [2026-10-29-milestone-span-period](docs/ontology-builds/2026-10-29-milestone-span-period.yaml) |
+
+## v1.66.0 — 项目基线与变更过程、商机人天预警、商机转合同（本体 10.5.0，D91–D94）
+
+- 项目基线：项目类型、项目状态、初始预算人天、每人天小时数、计划开始、计划结束、项目经理。「设置项目」「补齐项目基础配置」每次保存逐字段记录：空 → 有值为「建立基线」，有值 → 另一个值为「变更」，带改前、改后、修改人、时间、原因，同一次保存一个批次。值相同（88 与 88.00）或只改备注不记。记录只增不改不删。
+- 修改已有的基线值须写变更原因（至少 2 个字），只建立基线不要求；保存即生效、不审批。项目档案的编辑表单列出「将修改基线」的每项改前改后和原因输入框。
+- 商机人天预警：实耗 ÷ 商机预算人天达到商机关注线（默认 70%）、商机高风险线（默认 90%）为「工时预算接近上限」，达到 100% 及以上为「工时已超出初始预算」。两条线是运营口径参数，系统设置可改（须 0 < 关注线 < 高风险线 < 100）。合同项目仍为 80% / 90% / 超过 100%。
+- 商机超预算为「超预算待处理」（严重），「需要处理」给出「追加预算」与「登记接受超支」（写原因）；登记后降为关注，预算改了之后再超出重新待处理。系统不拦截、不拒绝 OA 导入的工时。
+- 商机转合同：编号出现合同、而当前基线是商机阶段录入的，提示「商机已转为合同，合同基线待录入」，合同预算使用率暂不计算；下一次保存记为「重新录入」，原因缺省「商机转合同」。商机阶段的记录全部保留。
+- 合同项目的预算口径实耗只算首个合同签订日及之后的工时（与投入成本分析获客 / 履约的分界同一实现），签约前的工时作为商机阶段实耗在「投入」卡片单列；项目管理清单的累计消耗与剩余人天同一口径。预览库中 4 个有预算、签约前有工时的合同项目使用率下降。
+- 预算预警记录：预警级别每次变化（上升与回落）记一条，带越过的线、当时实耗、预算、使用率与触发（工时导入、合同 / 商机导入、修改基线、登记接受超支、启动检查）。10.5.0 之前已有设置的项目在启动时补一条「上线时的基线」。
+- 项目详情新增「基线与预警记录」，默认折叠为一行摘要；项目 AI 分析带上预算阶段、商机阶段实耗和最近的基线变更、预警记录（各最多 10 条）。项目清单（projectList）不带这些明细，避免放大 PM Assistant 的 token。
+- 本体：新增对象 BaselineChange、BudgetAlertEvent 及关系，动作 acceptBudgetOverrun，configureProject 新增参数 changeReason，运营口径新增 opportunityBudgetAttentionPercent、opportunityBudgetHighRiskPercent，Project 新增 8 个派生属性，值类型 BudgetStage、BudgetAlertLevel、BaselineChangeKind。规模 24 个对象类型、35 种关系、32 个动作。诊断通过（严重 0、重要 0）。
+- 代码：新增 backend/app/ontology/derivations/budget_stage.py、backend/app/ontology/budget_events.py、frontend/src/projectDetail/BaselineHistory.tsx 及测试；新表 project_baseline_changes、budget_alert_events（按写入顺序读取，经验 L72）。
 
 ## v1.65.0 — 计划与回款 · 待关联的回款约定（本体 10.4.0 不变，只改界面）
 

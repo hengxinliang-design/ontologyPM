@@ -70,8 +70,11 @@ export function MoneyCard({ project, openPlan }: { project: ProjectDetail; openP
 
 /** 概览 · 投入: reported against the budget, with the share of the planned period that has passed. */
 export function EffortCard({ project, openEffort }: { project: ProjectDetail; openEffort: () => void }) {
-  const actual = Number(project.actual_person_days ?? 0);
-  const budget = Number(project.planned_person_days ?? 0);
+  // D94: the budget is measured with the stage's hours (a contract's from its signing date); 已审批 / 审批中 stay totals.
+  const total = Number(project.actual_person_days ?? 0);
+  const actual = Number(project.stage_reported_person_days ?? project.actual_person_days ?? 0);
+  const presales = Number(project.opportunity_stage_person_days ?? 0);
+  const budget = project.contract_baseline_pending ? 0 : Number(project.planned_person_days ?? 0);
   const time = timeProgress(project.planned_start, project.planned_end);
   const scale = Math.max(actual, budget);
   const used = budget > 0 ? (actual / budget) * 100 : null;
@@ -83,7 +86,7 @@ export function EffortCard({ project, openEffort }: { project: ProjectDetail; op
   const last = recent[recent.length - 1];
   return <section className="detail-card" aria-labelledby="detail-effort-title">
     <div className="detail-card-head"><h3 id="detail-effort-title">投入</h3>{last && <small>工时截至 {last.month}</small>}</div>
-    <div className="detail-figure"><span>{budget > 0 ? "已填报 / 预算" : "已填报"}</span><strong>{days(actual)} {budget > 0 && <em>/ {days(budget)} 人天</em>}{budget <= 0 && <em>人天</em>}</strong></div>
+    <div className="detail-figure"><span>{budget > 0 ? (presales > 0 ? "签约后实耗 / 合同预算" : project.budget_stage === "opportunity" ? "已填报 / 商机预算" : "已填报 / 预算") : "已填报"}</span><strong>{days(budget > 0 ? actual : total)} {budget > 0 && <em>/ {days(budget)} 人天</em>}{budget <= 0 && <em>人天</em>}</strong></div>
     {budget > 0 && <div className="effort-bar-wrap">
       <div className="effort-bar" role="img" aria-label={`已用预算 ${used?.toFixed(0)}%${time != null ? `，时间进度 ${time.toFixed(0)}%` : ""}`}>
         <i className="within" style={{ width: `${pct(Math.min(actual, budget), scale)}%` }} />
@@ -94,7 +97,9 @@ export function EffortCard({ project, openEffort }: { project: ProjectDetail; op
     </div>}
     <dl className="detail-pairs">
       {used != null && <div><dt>占预算</dt><dd className={used > 100 ? "danger" : ""}>{used.toFixed(0)}%</dd></div>}
-      <div><dt>已审批</dt><dd>{days(actual - gap)} 人天</dd></div>
+      {presales > 0 && <div><dt>商机阶段</dt><dd>{days(presales)} 人天 · 签约前，不计入合同预算</dd></div>}
+      {project.contract_baseline_pending && <div><dt>合同预算</dt><dd className="warning">待确认合同基线</dd></div>}
+      <div><dt>已审批</dt><dd>{days(total - gap)} 人天</dd></div>
       {gap > 0 && <div><dt>审批中</dt><dd className="warning">{days(gap)} 人天</dd></div>}
       <div><dt>参与人员</dt><dd>{project.pmo_resource_summary?.participant_count ?? 0} 人{overtime > 0 ? ` · 加班 ${days(overtime)} 人天` : " · 无加班"}</dd></div>
     </dl>

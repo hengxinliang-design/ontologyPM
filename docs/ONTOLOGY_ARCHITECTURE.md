@@ -746,3 +746,15 @@ frontend/src/ontology/
 需求基线 D90。`project_kind` 不再把「成功」的商机算作项目：有合同才是「项目」。`derivations/project.py` 新增 `LIST_GROUPS` 与 `list_group(master_category, opportunity_outcome)`：项目 → 合同项目；商机 → 已丢单 / 已放弃为佣金其他，否则为商机；软件佣金 → 佣金其他。商机结论取投入成本分析的成本对象（`_cost_objects`），派生属性 Project.listGroup 由推导规则 projectInvestment 给出；函数 `portfolioHealth` 新增参数 listGroup，清单行带 `list_group`、`opportunity_outcome`，`summary.group_counts` 给出各标签数量。masterCategory 的含义收窄（属性名与类型不变），新增属性与参数，升次版本 10.4.0。
 
 规模：22 个对象类型、5 个对象类型组、33 种关系、31 个动作、23 个函数、30 个值类型、2 个安全标记。构建包见 [2026-12-09-project-list-groups.yaml](./ontology-builds/2026-12-09-project-list-groups.yaml)。
+
+### 11.53 项目基线与变更过程、商机人天预警、商机转合同（v10.5.0）
+
+需求基线 D91–D94。新表 `project_baseline_changes`（kind：established、changed、restated、overrun_accepted、migrated；一次保存一个 batch_id）与 `budget_alert_events`，对应新对象 BaselineChange、BudgetAlertEvent（对象类型组「项目与合同」）及关系 Project.baselineChanges、Project.budgetAlertEvents；两张表加入 `OBJECT_DATASETS`。
+
+- 写入：`ProjectRepository.upsert_settings(..., change=)` 在同一连接里用 `maintenance_rules.baseline_diff` 对比保存前后并写变更行，原因由 `baseline_reason` 判定（与提交条件 `baselineChangeReason` 同一份）；`configureProject` 新增参数 changeReason，`completeProjectSetup` 同样写建立基线；新动作 `acceptBudgetOverrun`（提交条件 `overrunAcceptable`）。
+- 推导：`derivations/budget_stage.py` 给出阶段、阶段阈值（商机 70 / 90 / ≥100，合同 80 / 90 / >100）、预警级别、基线所属阶段与当前预算的接受超支；`derive_project` 按阶段取预算口径实耗（合同阶段从 `investment.contract_conversion_date` 起算）、合同基线待录入、超预算待处理，并在明细中带出 baseline_changes 与 budget_alert_events。变更行与事件按写入顺序（rowid）读取：同一秒写入的多行不能靠时间或随机 ID 排序。
+- 预警事件：`ontology/budget_events.sync_budget_records` 在 `warm_index(trigger)`（启动、工时导入、合同 / 商机导入）与 `ACTION_TRIGGERS` 中的三个动作执行后运行，级别与该阶段上一条不同才写；同一次检查为 10.5.0 之前已有设置的项目补一条 migrated 基线。
+- 运营口径新增 opportunityBudgetAttentionPercent、opportunityBudgetHighRiskPercent（「调整运营口径」的 opportunityBudget 阈值组）。新增值类型 BudgetStage、BudgetAlertLevel、BaselineChangeKind。
+- 新增对象、关系、动作、属性与参数，升次版本 10.5.0。
+
+规模：24 个对象类型、5 个对象类型组、35 种关系、32 个动作、23 个函数、33 个值类型、2 个安全标记。构建包见 [2026-12-10-baseline-history.yaml](./ontology-builds/2026-12-10-baseline-history.yaml)。

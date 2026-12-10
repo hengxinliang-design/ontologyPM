@@ -6,7 +6,7 @@ version: v1
 definition:
   apiName: tsg-pm
   displayName: TSG PM 项目运营本体
-  version: 10.4.0
+  version: 10.5.0
   description: 把 CRM、工时与人工维护数据统一为项目运营语义模型：对象、关系、动作、函数与安全策略。
 ---
 kind: Marking
@@ -135,6 +135,38 @@ definition:
     - {value: open, label: 待核对}
     - {value: checked, label: 已核对}
     - {value: reappeared, label: 已重新列出}
+---
+kind: ValueType
+version: v1
+definition:
+  apiName: BudgetStage
+  displayName: 预算阶段
+  values:
+    - {value: opportunity, label: 商机阶段}
+    - {value: contract, label: 合同阶段}
+---
+kind: ValueType
+version: v1
+definition:
+  apiName: BudgetAlertLevel
+  displayName: 预算预警级别
+  values:
+    - {value: none, label: 未达关注线}
+    - {value: attention, label: 关注}
+    - {value: high, label: 高风险}
+    - {value: over, label: 已超预算}
+---
+kind: ValueType
+version: v1
+definition:
+  apiName: BaselineChangeKind
+  displayName: 基线变更类型
+  values:
+    - {value: established, label: 建立基线}
+    - {value: changed, label: 变更}
+    - {value: restated, label: 重新录入（商机转合同）}
+    - {value: overrun_accepted, label: 接受超支}
+    - {value: migrated, label: 上线时的基线}
 ---
 kind: ValueType
 version: v1

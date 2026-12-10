@@ -33,10 +33,12 @@ export const POLICY_GROUPS: PolicyGroup[] = [
   },
   {
     id: "budget", title: "项目预算", usedIn: ["项目管理 · 风险等级", "资源运营监控"],
-    intro: "按项目的预算使用率判定风险，项目管理与资源运营监控共用。按工作量结算的项目不参与预算规则。",
+    intro: "按项目的预算使用率判定风险，项目管理与资源运营监控共用。合同项目与商机各一组线；按工作量结算的项目不参与预算规则。",
     fields: [
-      { key: "budget_attention_percent", label: "预算关注线", unit: "%", help: "≥ 此值：需关注，项目风险同为关注" },
-      { key: "budget_high_risk_percent", label: "预算高风险线", unit: "%", help: "≥ 此值：高风险；超过 100% 为已超预算" }
+      { key: "budget_attention_percent", label: "预算关注线", unit: "%", help: "合同项目 ≥ 此值：需关注，项目风险同为关注" },
+      { key: "budget_high_risk_percent", label: "预算高风险线", unit: "%", help: "合同项目 ≥ 此值：高风险；超过 100% 为已超预算" },
+      { key: "opportunity_budget_attention_percent", label: "商机预算关注线", unit: "%", help: "商机 ≥ 此值：工时预算接近上限（关注）" },
+      { key: "opportunity_budget_high_risk_percent", label: "商机预算高风险线", unit: "%", help: "商机 ≥ 此值：高风险；达到 100% 即已超预算，须追加预算或登记接受超支" }
     ]
   },
   {
@@ -109,6 +111,10 @@ export function orderProblems(values: PolicyValues): { fields: Set<PolicyKey>; m
     fields.add("budget_attention_percent"); fields.add("budget_high_risk_percent");
     message = message ?? "预算须满足：0 < 关注线 < 高风险线 < 100%。";
   }
+  if (!(0 < n("opportunity_budget_attention_percent") && n("opportunity_budget_attention_percent") < n("opportunity_budget_high_risk_percent") && n("opportunity_budget_high_risk_percent") < 100)) {
+    fields.add("opportunity_budget_attention_percent"); fields.add("opportunity_budget_high_risk_percent");
+    message = message ?? "商机预算须满足：0 < 商机关注线 < 商机高风险线 < 100%。";
+  }
   const empty = (Object.keys(values) as PolicyKey[]).filter(key => values[key] === "" || !Number.isFinite(Number(values[key])));
   if (empty.length) { empty.forEach(key => fields.add(key)); message = message ?? "有参数没有填或不是数字。"; }
   return { fields, message };
@@ -134,6 +140,12 @@ export function utilizationBands(values: PolicyValues) {
 export function budgetBands(values: PolicyValues) {
   const cuts = [Number(values.budget_attention_percent) || 0, Number(values.budget_high_risk_percent) || 0, 100];
   return bands(cuts, 110, [["正常", "good"], ["需关注", "warn"], ["高风险", "bad"], ["已超预算", "worst"]]);
+}
+
+/** D92: an opportunity is over budget from 100% (a contract only above it). */
+export function opportunityBudgetBands(values: PolicyValues) {
+  const cuts = [Number(values.opportunity_budget_attention_percent) || 0, Number(values.opportunity_budget_high_risk_percent) || 0, 100];
+  return bands(cuts, 110, [["正常", "good"], ["需关注", "warn"], ["高风险", "bad"], ["已超预算 · 待处理", "worst"]]);
 }
 
 // ------------------------------------------------------------------ finance owners (D80)

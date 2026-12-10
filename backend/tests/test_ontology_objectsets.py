@@ -211,7 +211,7 @@ def test_object_index_caches_until_backing_data_changes(tmp_path):
         assert status["Project"]["hits"] >= 2
 
         applied = client.post("/api/v1/ontology/actions/configureProject/apply", json={
-            "parameters": {"project": "ZMJ113", "projectManager": "缓存验证"}})
+            "parameters": {"project": "ZMJ113", "projectManager": "缓存验证", "changeReason": "测试调整基线"}})
         assert applied.status_code == 200
         manager = client.post("/api/v1/ontology/objectSets/loadObjects", json={
             "objectSet": where({"type": "eq", "field": "projectManager", "value": "缓存验证"})}).json()
@@ -220,7 +220,7 @@ def test_object_index_caches_until_backing_data_changes(tmp_path):
         assert status["Project"]["builds"] > project_builds
         assert status["Employee"]["builds"] == employee_builds, "unrelated object types stay cached"
 
-        client.patch("/api/v1/projects/WDR101/settings", json={"project_manager": "旧接口写入"})
+        client.patch("/api/v1/projects/WDR101/settings", json={"project_manager": "旧接口写入", "change_reason": "测试调整基线"})
         assert keys(client, where({"type": "eq", "field": "projectManager", "value": "旧接口写入"})) == ["WDR101"]
 
         assert client.post("/api/v1/time-entries/import", json=TIME_ENTRIES).status_code == 200

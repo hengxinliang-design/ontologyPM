@@ -442,6 +442,20 @@ ERP 软件代理销售的佣金不需要交付管理，单独成为主数据类�
 | 清单分组 | 项目 → 合同项目；商机 → 商机结论为已丢单 / 已放弃时为佣金其他，否则（跟进中、已赢单待合同）为商机；软件佣金 → 佣金其他。商机结论与投入成本分析同一口径（人工确认优先，其次 CRM 状态与运营口径的丢单状态） | `Project.listGroup`、`opportunityOutcome` |
 | 标签 | 全部、合同项目（默认）、商机、佣金其他，数量只受搜索影响；不是合同项目的行标出已赢单 · 待合同、商机跟进中、已丢单、已放弃或软件佣金 | 函数 `portfolioHealth` 的 `listGroup`、`summary.group_counts` |
 
+### 11.12 项目基线与变更过程、商机人天预警、商机转合同（本体 10.5.0，D91–D94）
+
+| 规则 | 口径 | 本体位置 |
+| --- | --- | --- |
+| 项目基线 | 项目类型、项目状态、初始预算人天、每人天小时数、计划开始、计划结束、项目经理七个字段。「设置项目」「补齐项目基础配置」每次保存逐字段对比：空 → 有值记「建立基线」，有值 → 另一个值（含清空）记「变更」，同一次保存共用批次号；值相同（88 与 88.00 相同、未分类视为空）或只改备注不记。记录只增不改不删 | 对象 `BaselineChange`（表 `project_baseline_changes`），关系 `Project.baselineChanges` |
+| 变更原因 | 修改已有的基线值必须写原因（至少 2 个字），只建立基线不要求；保存即生效、不审批 | 动作 `configureProject` 参数 `changeReason`、提交条件 `baselineChangeReason`（`maintenance_rules.baseline_reason`） |
+| 预算阶段 | 主数据类别为商机时为商机阶段，为项目时为合同阶段，软件佣金没有 | `Project.budgetStage` |
+| 商机预算线 | 实耗 ÷ 商机预算人天：≥ 商机关注线（默认 70%）为关注，≥ 商机高风险线（默认 90%）为高风险，≥ 100% 为已超预算；提醒沿用「工时预算接近上限」「工时已超出初始预算」。合同阶段仍为 80% / 90% / 超过 100%。商机线须 0 < 关注线 < 高风险线 < 100 | 运营口径 `opportunityBudgetAttentionPercent`、`opportunityBudgetHighRiskPercent`；`Project.budgetAlertLevel` |
+| 超预算待处理 | 商机实耗 ≥ 100% 且没有针对当前预算人天登记接受超支时为待处理（严重）；二选一：追加预算（一次基线变更，写原因）或「登记接受超支」（写原因）。登记后降为关注；预算改了之后再超出重新待处理。系统不拦截 OA 工时 | `Project.overrunPending`；动作 `acceptBudgetOverrun`（提交条件 `overrunAcceptable`） |
+| 合同阶段的实耗 | 只算首个合同签订日及之后的工时（与投入成本分析获客 / 履约的分界同一实现），签订日前的为商机阶段实耗，单独显示；已填报人天仍是全部工时；项目管理清单的累计消耗、剩余人天同一口径 | `Project.stageReportedPersonDays`、`opportunityStagePersonDays`；`investment.contract_conversion_date` |
+| 合同基线待录入 | 编号出现合同、而当前基线是商机阶段录入的：提醒「商机已转为合同，合同基线待录入」，合同阶段使用率暂不计算。下一次保存「设置项目」写「重新录入」记录（有值的字段每个一条，原因缺省「商机转合同」），商机阶段的记录保留 | `Project.contractBaselinePending`、`baselineStage`；预警 `CONTRACT_BASELINE_PENDING` |
+| 预警越线记录 | 预算预警级别与该阶段上一条记录不同时记一条：从什么级别到什么级别、越过的线、当时实耗、预算、使用率、触发（工时导入、合同 / 商机导入、修改基线、登记接受超支、启动检查）。上升与回落都记，同级不重复 | 对象 `BudgetAlertEvent`（表 `budget_alert_events`），关系 `Project.budgetAlertEvents` |
+| AI 分析 | 项目 AI 分析的输入带预算阶段、预算口径实耗、商机阶段实耗，以及最近的基线变更与预警记录（各最多 10 条） | `project_analysis.fact_sheet` |
+
 ## 12. 角色与数据范围（本体 7.7.0）
 
 账号有一个角色，角色决定数据范围和默认菜单，管理员可以再逐个账号增减菜单（需求基线 D9）：

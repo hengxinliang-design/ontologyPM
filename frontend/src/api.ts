@@ -311,12 +311,20 @@ export async function updateProjectSettings(projectNumber: string, payload: {
   project_manager: string;
   planned_start?: string;
   planned_end?: string;
+  /** D91: required when a baseline value that was set changes. */
+  change_reason?: string;
 }): Promise<void> {
   await ontologyAction("configureProject", {
     project: projectNumber, contractType: payload.contract_type, lifecycleStatus: payload.lifecycle_status,
     plannedPersonDays: payload.planned_person_days, hoursPerPersonDay: payload.hours_per_person_day,
-    projectManager: payload.project_manager, plannedStart: payload.planned_start, plannedEnd: payload.planned_end
+    projectManager: payload.project_manager, plannedStart: payload.planned_start, plannedEnd: payload.planned_end,
+    ...(payload.change_reason ? { changeReason: payload.change_reason } : {})
   });
+}
+
+/** D93: accept an opportunity's overrun of its current budget, with a reason. */
+export async function acceptBudgetOverrun(projectNumber: string, reason: string): Promise<void> {
+  await ontologyAction("acceptBudgetOverrun", { project: projectNumber, reason });
 }
 
 export interface MilestoneInput {

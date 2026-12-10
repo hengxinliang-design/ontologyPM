@@ -12,7 +12,18 @@ from datetime import date, datetime
 from decimal import ROUND_CEILING, Decimal
 from typing import Any
 
+from ...investment import contract_conversion_date
 from ...maintenance_rules import outstanding_amount
+from .budget_stage import (
+    LEVEL_LABELS,
+    accepted_overrun,
+    alert_level,
+    baseline_stage,
+    budget_basis_hours,
+    budget_stage,
+    level_line,
+    stage_thresholds,
+)
 from .finance import project_finance
 from ...project_repository import (
     CAPPED_TYPES,
@@ -132,6 +143,8 @@ def derive_project(
     finance_report_date: str | None = None,
     finance_week: dict[str, Any] | None = None,
     crm_changes: list[dict[str, Any]] | None = None,
+    baseline_changes: list[dict[str, Any]] | None = None,
+    budget_events: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """``maintenance_reasons`` are the labels of the unmet maintenance requirements declared in the
     metadata (derivation ``maintenanceStatus``); the facts only report them."""
@@ -167,8 +180,25 @@ def derive_project(
     budget_hours = (
         planned_days * hours_per_day if planned_days is not None else None
     )
+    # D94: each stage measures its own hours against its own baseline. A contract counts hours from the first contract's
+    # signing date (the same line as 获客成本 / 履约成本); hours before it are the opportunity stage's. While the baseline
+    # still dates from the opportunity stage, the contract's use of budget is not measured (R6 of the 10.5.0 build).
+    stage = budget_stage(kind["master_category"])
+    conversion_date = contract_conversion_date(contracts) if stage == "contract" else None
+    stage_hours = budget_basis_hours(
+        time_entries, stage, conversion_date,
+        lambda row: _total_entry_hours(row) if _counts_as_effort(row) else Decimal("0"),
+    )
+    stage_days = stage_hours / hours_per_day if hours_per_day else Decimal("0")
+    opportunity_stage_days = reported_days - stage_days if stage == "contract" and conversion_date else None
+    # Rows come in the order they were written (rowid): several share a second, so time alone cannot order them.
+    changes = list(reversed(baseline_changes or []))  # newest first
+    current_baseline_stage = baseline_stage(changes)
+    contract_baseline_pending = stage == "contract" and current_baseline_stage == "opportunity"
+    budget_lines = stage_thresholds(stage, policy)
     utilization = (
-        reported_days / planned_days * 100 if planned_days and planned_days > 0 else None
+        stage_days / planned_days * 100
+        if planned_days and planned_days > 0 and not contract_baseline_pending else None
     )
     contract_value = _sum_money(contracts, "total_amount")
     contract_received_amount = _sum_money(contracts, "received_amount")
@@ -223,13 +253,22 @@ def derive_project(
     )
     risk_reasons: list[str] = []
     critical = False
-    budget_attention = thresholds["budget_attention_percent"]
     budget_monitored = utilization is not None and not workload_settlement
-    if budget_monitored and utilization > 100:
-        critical = True
-        risk_reasons.append("实际人天已超过预算")
-    elif budget_monitored and utilization >= budget_attention and lifecycle not in {"completed", "closed"}:
-        risk_reasons.append(f"人天预算使用率已达到 {_format_percent(budget_attention)}")
+    # D92: an opportunity's lines are 70 / 90 / 100% (operating parameters); a contract keeps 80 / 90 / over 100%.
+    budget_level = alert_level(utilization, budget_lines) if budget_monitored else None
+    # D93: an opportunity over budget waits until the budget is raised or the overrun is accepted for this budget.
+    overrun_accepted = (
+        accepted_overrun(changes, stage, planned_days) if budget_level == "over" and stage == "opportunity" else None
+    )
+    overrun_pending = budget_level == "over" and stage == "opportunity" and overrun_accepted is None
+    if budget_level == "over":
+        if overrun_accepted:
+            risk_reasons.append("实际人天已超过预算（已登记接受超支）")
+        else:
+            critical = True
+            risk_reasons.append("实际人天已超过预算")
+    elif budget_level in ("attention", "high") and lifecycle not in {"completed", "closed"}:
+        risk_reasons.append(f"人天预算使用率已达到 {_format_percent(level_line(budget_level, budget_lines))}")
     if overdue_milestones:
         critical = True
         risk_reasons.append(f"{overdue_milestones} 个里程碑逾期")
@@ -378,7 +417,7 @@ def derive_project(
         if record.get("category") and str(record["category"]).strip()
     ]
     category = "、".join(dict.fromkeys(source_categories)) or None
-    monthly_time_entries = _monthly_time_entries(time_entries, hours_per_day)
+    monthly_time_entries = _monthly_time_entries(time_entries, hours_per_day, (conversion_date or "")[:10] or None)
     pmo_resource_summary, pmo_resource_rows = _pmo_resource_rows(
         [row for row in time_entries if _counts_as_effort(row)], hours_per_day
     )
@@ -387,22 +426,39 @@ def derive_project(
             f"有 {_format_decimal(confirmation_gap_days)} 人天工时还在审批中（OA 未流转完成）"
         )
     anomaly_alerts: list[dict[str, Any]] = []
-    if budget_monitored and utilization > 100:
+    basis_label = "合同签订后实耗" if opportunity_stage_days is not None else "已填报"
+    if budget_level == "over":
+        detail = f"{basis_label} {_format_decimal(stage_days)} 人天，预算 {_format_decimal(planned_days)} 人天"
+        if overrun_pending:
+            detail += "；待处理：追加预算或登记接受超支"
+        elif overrun_accepted:
+            detail += f"；已登记接受超支（{overrun_accepted.get('reason') or '未写原因'}）"
         anomaly_alerts.append(
             {
                 "code": "BUDGET_OVERRUN",
-                "severity": "critical",
+                "severity": "warning" if overrun_accepted else "critical",
                 "title": "工时已超出初始预算",
-                "detail": f"已填报 {_format_decimal(reported_days)} 人天，预算 {_format_decimal(planned_days)} 人天",
+                "detail": detail,
             }
         )
-    elif budget_monitored and utilization >= budget_attention:
+    elif budget_level in ("attention", "high"):
+        line = level_line(budget_level, budget_lines)
+        line_name = f"{budget_lines['label']}{'关注线' if budget_level == 'attention' else '高风险线'}"
         anomaly_alerts.append(
             {
                 "code": "BUDGET_NEAR_LIMIT",
                 "severity": "warning",
                 "title": "工时预算接近上限",
-                "detail": f"当前已使用 {round(float(utilization), 1)}%",
+                "detail": f"当前已使用 {round(float(utilization), 1)}%（达到{line_name} {_format_percent(line)}）",
+            }
+        )
+    if contract_baseline_pending:
+        anomaly_alerts.append(
+            {
+                "code": "CONTRACT_BASELINE_PENDING",
+                "severity": "warning",
+                "title": "商机已转为合同，合同基线待录入",
+                "detail": "当前预算人天、计划起止是商机阶段录入的；请在项目档案中确认合同的基线，确认前不计算合同阶段的预算使用率",
             }
         )
     if confirmation_gap_hours > 0:
@@ -521,6 +577,20 @@ def derive_project(
         "actual_hours": _format_decimal(reported_hours),
         "actual_person_days": _format_decimal(reported_days),
         "budget_utilization": round(float(utilization), 1) if utilization is not None else None,
+        # D91–D94: budget stage and baseline.
+        "budget_stage": stage,
+        "stage_reported_person_days": _format_decimal(stage_days),
+        "opportunity_stage_person_days": (
+            _format_decimal(opportunity_stage_days) if opportunity_stage_days is not None else None
+        ),
+        "budget_basis_start": conversion_date[:10] if conversion_date else None,
+        "budget_alert_level": budget_level,
+        "budget_alert_label": LEVEL_LABELS.get(budget_level or ""),
+        "overrun_pending": overrun_pending,
+        "overrun_accepted": overrun_accepted is not None,  # the record itself is in details (keeps list rows small)
+        "contract_baseline_pending": contract_baseline_pending,
+        "baseline_stage": current_baseline_stage,
+        "baseline_change_count": sum(c.get("kind") != "migrated" for c in changes),
         "billable_person_days": _format_decimal(customer_confirmed_days) if contract_type == "open_ended" else None,
         "milestone_total": len(milestones),
         "milestone_completed": sum(row["status"] == "completed" for row in milestones),
@@ -566,6 +636,9 @@ def derive_project(
                 "settings": settings,
                 "todo_events": todo_events,
                 "monthly_time_entries": monthly_time_entries,
+                "baseline_changes": changes,
+                "overrun_acceptance": overrun_accepted,
+                "budget_alert_events": list(reversed(budget_events or [])),
                 "pmo_resource_summary": pmo_resource_summary,
                 "pmo_resource_rows": pmo_resource_rows,
             }
@@ -812,8 +885,9 @@ def _payment_summary(
 
 
 def _monthly_time_entries(
-    time_entries: list[dict[str, Any]], hours_per_day: Decimal
+    time_entries: list[dict[str, Any]], hours_per_day: Decimal, budget_from: str | None = None
 ) -> list[dict[str, Any]]:
+    """``budget_from``: the first day whose hours count against the budget (a contract's signing date, D94)."""
     grouped: dict[str, dict[str, Any]] = {}
     for row in time_entries:
         month = row["work_date"][:7]
@@ -826,6 +900,7 @@ def _monthly_time_entries(
                 "approved_hours": Decimal("0"),
                 "excluded_hours": Decimal("0"),
                 "excluded_entry_count": 0,
+                "budget_hours": Decimal("0"),
                 "entry_count": 0,
                 "entries": [],
             },
@@ -844,6 +919,8 @@ def _monthly_time_entries(
             else Decimal("0")
         )
         item["reported_hours"] += hours
+        if not budget_from or str(row["work_date"]) >= budget_from:
+            item["budget_hours"] += hours
         item["overtime_hours"] += overtime
         item["approved_hours"] += approved
 
@@ -862,6 +939,9 @@ def _monthly_time_entries(
                 "approved_hours": _format_decimal(item["approved_hours"]),
                 "confirmation_gap_hours": _format_decimal(gap),
                 "reported_person_days": _format_decimal(reported_days),
+                "budget_person_days": _format_decimal(
+                    item["budget_hours"] / hours_per_day if hours_per_day else Decimal("0")
+                ),
                 "overtime_person_days": _format_decimal(
                     item["overtime_hours"] / hours_per_day
                     if hours_per_day else Decimal("0")
@@ -1056,9 +1136,10 @@ def _project_health_row(
         (Decimal(monthly[m]["reported_person_days"]) for m in period_months if m in monthly),
         Decimal("0"),
     )
+    # D94: the budget's cumulative use counts the stage's hours (a contract's from its signing date).
     cumulative_days = sum(
         (
-            Decimal(item["reported_person_days"])
+            Decimal(item.get("budget_person_days", item["reported_person_days"]))
             for item in monthly.values()
             if item["month"] <= end_month
         ),
@@ -1091,7 +1172,7 @@ def _project_health_row(
     } - {""}
     planned_days = (
         Decimal(project["planned_person_days"])
-        if project.get("planned_person_days") is not None else None
+        if project.get("planned_person_days") is not None and not project.get("contract_baseline_pending") else None
     )
     remaining_days = (
         planned_days - cumulative_days if planned_days is not None else None
@@ -1108,7 +1189,8 @@ def _project_health_row(
     if project.get("revenue_settlement_basis") == "workload":
         warning = "工作量结算"
     else:
-        warning = _overrun_warning(burn_rate, planned_days, remaining_days, thresholds)
+        warning = _overrun_warning(burn_rate, planned_days, remaining_days, _stage_list_thresholds(project, thresholds),
+                                   over_inclusive=project.get("budget_stage") == "opportunity")
     trend = _monthly_trend(period_days, previous_period_days)
     contracts = [
         record
@@ -1244,6 +1326,18 @@ def _budget_thresholds(baseline: dict[str, Any]) -> dict[str, Decimal]:
     return {
         "budget_attention_percent": Decimal(baseline.get("budget_attention_percent") or "80"),
         "budget_high_risk_percent": Decimal(baseline.get("budget_high_risk_percent") or "90"),
+        "opportunity_budget_attention_percent": Decimal(baseline.get("opportunity_budget_attention_percent") or "70"),
+        "opportunity_budget_high_risk_percent": Decimal(baseline.get("opportunity_budget_high_risk_percent") or "90"),
+    }
+
+
+def _stage_list_thresholds(project: dict[str, Any], thresholds: dict[str, Decimal]) -> dict[str, Decimal]:
+    """D92: an opportunity's list status uses the opportunity lines."""
+    if project.get("budget_stage") != "opportunity":
+        return thresholds
+    return {
+        "budget_attention_percent": thresholds.get("opportunity_budget_attention_percent", Decimal("70")),
+        "budget_high_risk_percent": thresholds.get("opportunity_budget_high_risk_percent", Decimal("90")),
     }
 
 
@@ -1252,10 +1346,11 @@ def _overrun_warning(
     planned_days: Decimal | None,
     remaining_days: Decimal | None,
     thresholds: dict[str, Decimal],
+    over_inclusive: bool = False,
 ) -> str:
     if planned_days is None:
         return "待维护预算"
-    if remaining_days is not None and remaining_days < 0:
+    if remaining_days is not None and (remaining_days <= 0 if over_inclusive else remaining_days < 0):
         return "已超预算"
     if burn_rate is not None and burn_rate >= thresholds["budget_high_risk_percent"]:
         return "高风险"

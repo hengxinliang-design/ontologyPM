@@ -371,7 +371,7 @@ def test_source_status_is_preserved_and_outstanding_receivable_uses_imported_amo
 
         overridden = client.patch(
             "/api/v1/projects/DONE101/settings",
-            json={"lifecycle_status": "active"},
+            json={"change_reason": "测试调整基线", "lifecycle_status": "active"},
         )
         assert overridden.status_code == 200
         assert overridden.json()["data"]["lifecycle_status"] == "active"
@@ -442,13 +442,13 @@ def test_manual_project_setup_milestone_todos_and_confirmation(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
         invalid = client.patch(
             "/api/v1/projects/WDR101/settings",
-            json={"contract_type": "construction", "planned_person_days": None},
+            json={"change_reason": "测试调整基线", "contract_type": "construction", "planned_person_days": None},
         )
         assert invalid.status_code == 422
 
         configured = client.patch(
             "/api/v1/projects/WDR101/settings",
-            json={
+            json={"change_reason": "测试调整基线", 
                 "contract_type": "construction",
                 "lifecycle_status": "active",
                 "planned_person_days": "40",
@@ -464,7 +464,7 @@ def test_manual_project_setup_milestone_todos_and_confirmation(tmp_path):
 
         invalid_schedule = client.patch(
             "/api/v1/projects/WDR101/settings",
-            json={"planned_start": "2026-08-01", "planned_end": "2026-07-31"},
+            json={"change_reason": "测试调整基线", "planned_start": "2026-08-01", "planned_end": "2026-07-31"},
         )
         assert invalid_schedule.status_code == 422
 
@@ -786,7 +786,7 @@ def test_incremental_sync_preserves_manual_fields(tmp_path):
     with TestClient(app) as client:
         client.patch(
             "/api/v1/projects/TPL149/settings",
-            json={
+            json={"change_reason": "测试调整基线", 
                 "contract_type": "maintenance",
                 "planned_person_days": "88",
                 "project_manager": "Manual Manager",
@@ -1081,7 +1081,7 @@ def test_manual_crm_upload_preserves_project_maintenance_fields(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
         client.patch(
             "/api/v1/projects/TPL149/settings",
-            json={
+            json={"change_reason": "测试调整基线", 
                 "contract_type": "maintenance",
                 "planned_person_days": "88",
                 "project_manager": "Manual Manager",
@@ -1133,7 +1133,7 @@ def test_work_time_budget_and_customer_confirmation_gap_alerts(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
         client.patch(
             "/api/v1/projects/TPL149/settings",
-            json={"contract_type": "construction", "planned_person_days": "0.5"},
+            json={"change_reason": "测试调整基线", "contract_type": "construction", "planned_person_days": "0.5"},
         )
         client.post(
             "/api/v1/time-entries/import",
@@ -1435,7 +1435,7 @@ def test_project_health_filters_by_month_and_project_number(tmp_path):
 
         client.patch(
             "/api/v1/projects/SEY101/settings",
-            json={
+            json={"change_reason": "测试调整基线", 
                 "contract_type": "construction",
                 "lifecycle_status": "active",
                 "planned_person_days": "120",
@@ -1583,7 +1583,7 @@ def test_resource_operations_identifies_capacity_and_project_staffing_gap(tmp_pa
         assert client.post("/api/v1/time-entries/import", json=entries).status_code == 200
         settings_response = client.patch(
             "/api/v1/projects/RESOURCE901/settings",
-            json={
+            json={"change_reason": "测试调整基线", 
                 "contract_type": "construction",
                 "lifecycle_status": "active",
                 "planned_person_days": "20",

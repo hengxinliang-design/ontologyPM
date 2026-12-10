@@ -26,7 +26,7 @@ def forecast_client(tmp_path):
 
 
 def configure(client, code, **values):
-    response = client.patch(f"/api/v1/projects/{code}/settings", json=values)
+    response = client.patch(f"/api/v1/projects/{code}/settings", json={"change_reason": "测试调整基线", **values})
     assert response.status_code == 200, response.text
 
 

@@ -52,7 +52,7 @@ class World:
         self.admin = login(client, "admin", ADMIN_PASSWORD)
         for project in ("WDR101", "TPL149"):
             assert client.patch(f"/api/v1/projects/{project}/settings", headers=self.admin,
-                                json={"project_manager": "刘浪", "contract_type": "construction", "planned_person_days": "120"}).status_code == 200
+                                json={"change_reason": "测试调整基线", "project_manager": "刘浪", "contract_type": "construction", "planned_person_days": "120"}).status_code == 200
 
         def account(username, role, **extra):
             created = client.post("/api/v1/users", headers=self.admin, json={"username": username, "password": "pass-" + username, "role": role, **extra})
@@ -202,7 +202,7 @@ def test_fb4_intervention_from_a_suggestion_lives_as_an_ordinary_intervention(wo
     basis = world.overview(world.pmo).json()["data"]["result"]["interventionBasis"]
     assert basis[intervention["intervention_id"]]["basisHolds"] is True
     # The fact stops holding: the intervention is only marked; closing it through the drawer endpoint stops the watch.
-    assert c.patch("/api/v1/projects/WDR101/settings", headers=world.admin, json={"planned_person_days": "60"}).status_code == 200
+    assert c.patch("/api/v1/projects/WDR101/settings", headers=world.admin, json={"change_reason": "测试调整基线", "planned_person_days": "60"}).status_code == 200
     world.client.app.state.ai_findings.refresh()
     marked = world.overview(world.pmo).json()["data"]["result"]["interventionBasis"][intervention["intervention_id"]]
     assert marked["basisHolds"] is False and "当前 60.00" in marked["basisNote"]
@@ -338,7 +338,7 @@ def test_fb14_overview_without_a_project_follows_the_scope(world):
 
 def test_fb15_approval_rechecks_facts_that_changed_after_submission(world):
     proposal = world.submit(world.pmo)
-    assert world.client.patch("/api/v1/projects/WDR101/settings", headers=world.admin, json={"planned_person_days": "80"}).status_code == 200
+    assert world.client.patch("/api/v1/projects/WDR101/settings", headers=world.admin, json={"change_reason": "测试调整基线", "planned_person_days": "80"}).status_code == 200
     late = world.act(world.pmo, "approveAiProposal", proposal=proposal)
     assert late.status_code == 422 and "当前 80.00" in late.text
     assert world.act(world.pmo, "rejectAiProposal", proposal=proposal, note="依据已变").status_code == 200, "it can still be rejected"
@@ -348,7 +348,7 @@ def test_fb16_the_recheck_closes_only_what_no_longer_holds(world):
     tpl = {"type": "fact", "objectType": "Project", "primaryKey": "TPL149", "property": "plannedPersonDays", "op": ">=", "value": 100}
     for proposal in (world.submit(world.pmo), world.submit(world.pmo, project="TPL149", basis=[tpl])):
         assert world.act(world.pmo, "approveAiProposal", proposal=proposal).status_code == 200
-    assert world.client.patch("/api/v1/projects/TPL149/settings", headers=world.admin, json={"planned_person_days": "50"}).status_code == 200
+    assert world.client.patch("/api/v1/projects/TPL149/settings", headers=world.admin, json={"change_reason": "测试调整基线", "planned_person_days": "50"}).status_code == 200
     assert world.client.app.state.ai_findings.refresh()["closed"] == 1
     _, flags = world.objects(world.admin, "AiRiskFlag")
     assert {f["projectNumber"]: f["status"] for f in flags.values()} == {"WDR101": "active", "TPL149": "closed"}

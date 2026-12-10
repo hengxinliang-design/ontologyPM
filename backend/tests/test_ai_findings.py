@@ -33,7 +33,7 @@ def app(tmp_path):
     with TestClient(application):
         service = application.state.ontology_service
         service.apply_action(ADMIN, "configureProject", {"project": "WDR101", "contractType": "construction",
-                                                         "plannedPersonDays": 120, "projectManager": "刘浪"}, channel="business")
+                                                         "plannedPersonDays": 120, "projectManager": "刘浪", "changeReason": "测试调整基线"}, channel="business")
         yield application
 
 
@@ -135,7 +135,7 @@ def test_the_hourly_recheck_closes_what_no_longer_holds_and_expires_what_is_late
 
     refresh = app.state.ai_findings.refresh
     assert refresh() == {"checked": 3, "expired": 0, "closed": 0}, "nothing changes while the facts hold"
-    act(app, ADMIN, "configureProject", project="WDR101", plannedPersonDays=80)
+    act(app, ADMIN, "configureProject", project="WDR101", plannedPersonDays=80, changeReason="测试调整基线")
     assert refresh() == {"checked": 3, "expired": 0, "closed": 1}
     flag = next(f for f in objects(app, "AiRiskFlag").values() if f["proposalId"] == flag_proposal)
     assert (flag["status"], flag["closedBy"]) == ("closed", "system") and "依据不再成立" in flag["closedReason"] and "当前 80.00" in flag["closedReason"]

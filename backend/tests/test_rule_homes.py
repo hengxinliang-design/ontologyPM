@@ -103,9 +103,15 @@ def test_actions_write_only_declared_datasets(tmp_path):
             exercised[action] = {name for name, version in after.items() if version != before.get(name)}
             return created(response, object_type) if object_type else None
 
-        run("configureProject", {"project": "WDR101", "projectManager": "王经理"})
+        run("configureProject", {"project": "WDR101", "projectManager": "王经理", "changeReason": "测试调整基线"})
         run("setCommissionMark", {"project": "WDR101", "mark": "normal", "reason": "测试"})
         run("completeProjectSetup", {"project": "ZMJ113", "contractType": "open_ended", "projectManager": "王经理"})
+        # D93: an opportunity over its budget, the overrun accepted.
+        from test_baseline_history import opportunity, work
+        over = opportunity(client)
+        assert apply(client, "configureProject", {"project": over, "plannedPersonDays": "1"}).status_code == 200
+        work(client, over, 1)
+        run("acceptBudgetOverrun", {"project": over, "reason": "测试接受超支"})
         from test_finance_receivables import row, workbook, upload as upload_finance  # D80: a finance 责任人 to map
         assert upload_finance(client, workbook([row(1, "TPL149", "74950", "0", owner="李强")])).status_code == 200
         run("setFinanceOwnerMapping", {"owner": "李强", "crmOwner": "Li Qiang"})

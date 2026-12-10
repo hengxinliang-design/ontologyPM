@@ -29,7 +29,7 @@ def with_project_manager(client):
     """Admin hands TPL149 and WDR101 to 刘浪 and creates his project-manager account."""
     admin = login(client, "admin", "Tsnt@2026")
     for project in OWN:
-        assert client.patch(f"/api/v1/projects/{project}/settings", headers=admin, json={"project_manager": "刘浪"}).status_code == 200
+        assert client.patch(f"/api/v1/projects/{project}/settings", headers=admin, json={"project_manager": "刘浪", "change_reason": "测试调整基线"}).status_code == 200
     created = client.post("/api/v1/users", headers=admin, json={
         "username": "liulang", "password": "liulang-pass-1", "role": "project_manager", "person_name": "刘浪"})
     assert created.status_code == 201, created.text
@@ -110,7 +110,7 @@ def test_project_manager_sees_and_maintains_only_own_projects(tmp_path):
         assert execute(client, pm, "workingCalendar", {"startDate": "2026-10-01", "endDate": "2026-10-31"}).status_code == 200
         schema = client.get("/api/v1/ontology/schema", headers=pm).json()["data"]
         assert {t["apiName"] for t in schema["objectTypes"]} <= {"Project", "Milestone", "PaymentNode", "PaymentTerm", "Intervention",
-                                                                 "AiProposal", "AiRiskFlag", "FinanceReceivable", "FinanceDroppedInvoice"}
+                                                                 "AiProposal", "AiRiskFlag", "FinanceReceivable", "FinanceDroppedInvoice", "BaselineChange", "BudgetAlertEvent"}
 
         # Maintenance: own projects only.
         own = client.post("/api/v1/projects/TPL149/milestones", headers=pm, json={"name": "PM 自建", "planned_end": "2026-12-20"})
@@ -151,7 +151,7 @@ def test_function_data_scope_is_declared():
     assert {name for name, scope in declared.items() if scope == "shared"} == {"workingCalendar"}
     scoped_types = {t.api_name for t in load_ontology().object_types if t.project_scope}
     assert scoped_types == {"Project", "Milestone", "PaymentNode", "PaymentTerm", "Intervention", "AiProposal", "AiRiskFlag",
-                            "FinanceReceivable", "FinanceDroppedInvoice"}
+                            "FinanceReceivable", "FinanceDroppedInvoice", "BaselineChange", "BudgetAlertEvent"}
 
 
 def test_the_home_page_lists_only_the_managers_projects(tmp_path):

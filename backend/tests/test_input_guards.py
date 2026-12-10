@@ -65,16 +65,16 @@ def test_hours_per_person_day_and_budget_must_make_sense(tmp_path):
     """F4, F5: 0 hours per person-day turned every person-day into 0; a negative budget was stored."""
     with TestClient(create_app(settings(tmp_path))) as client:
         for hours in ("0", "-1", "24.5", "25"):
-            response = apply(client, "configureProject", {"project": "WDR101", "hoursPerPersonDay": hours})
+            response = apply(client, "configureProject", {"project": "WDR101", "hoursPerPersonDay": hours, "changeReason": "测试调整基线"})
             assert response.status_code == 422 and "每人天小时数必须大于 0 且不超过 24" in response.text, hours
         for hours in ("0.5", "8", "24"):
-            assert apply(client, "configureProject", {"project": "WDR101", "hoursPerPersonDay": hours}, validate_only=True).json()["data"]["valid"], hours
+            assert apply(client, "configureProject", {"project": "WDR101", "hoursPerPersonDay": hours, "changeReason": "测试调整基线"}, validate_only=True).json()["data"]["valid"], hours
         for budget in ("-10", "0"):
-            response = apply(client, "configureProject", {"project": "TPL149", "contractType": "construction", "plannedPersonDays": budget})
+            response = apply(client, "configureProject", {"project": "TPL149", "contractType": "construction", "plannedPersonDays": budget, "changeReason": "测试调整基线"})
             assert response.status_code == 422 and "预算人天必须大于 0" in response.text, budget
         project = client.get("/api/v1/projects/TPL149").json()["data"]
         assert project["planned_person_days"] != "-10.00"
-        assert apply(client, "configureProject", {"project": "TPL149", "contractType": "construction", "plannedPersonDays": "30"}).status_code == 200
+        assert apply(client, "configureProject", {"project": "TPL149", "contractType": "construction", "plannedPersonDays": "30", "changeReason": "测试调整基线"}).status_code == 200
 
 
 def test_text_made_of_spaces_counts_as_empty(tmp_path):

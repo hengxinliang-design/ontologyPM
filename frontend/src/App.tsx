@@ -54,6 +54,7 @@ import {
   updatePaymentNode,
   updatePaymentTerm,
   updateProjectSettings,
+  acceptBudgetOverrun,
   ontologyAction,
   setShortfallDueDate
 } from "./api";
@@ -61,6 +62,7 @@ import { ReceiptForm, ShortfallDateForm } from "./paymentReceipt";
 import { DetailTabs, EffortCard, EffortTab, MoneyCard, type DetailTab } from "./projectDetail/DetailViews";
 import { attentionItems, linkCandidates, nextMilestoneDates, planRows, planTotals, unlinkedSequenceStart, type Milestone, type NodeGroup, type PlanRow } from "./projectDetail/detailModel";
 import { UnlinkedTermRow } from "./projectDetail/UnlinkedTermRow";
+import { BaselineHistory, BaselineReasonField, OverrunActions, baselineEdits, needsReason } from "./projectDetail/BaselineHistory";
 import type { NewLinkedMilestone } from "./projectDetail/UnlinkedTermRow";
 import { FinanceReceivableSection, agingLabel } from "./finance/FinanceViews";
 import { SettingsPage } from "./settings/SettingsPage";
@@ -896,6 +898,7 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
   const [tab, setTab] = useState<DetailTab>("overview");
   const planFormsRef = useRef<HTMLDivElement>(null);
   const [configEditing, setConfigEditing] = useState(false);
+  const [changeReason, setChangeReason] = useState("");
   const [aiAnalysis, setAiAnalysis] = useState<Pick<PmAssistantResponse, "answer" | "sources" | "review" | "facts" | "model"> | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
@@ -948,11 +951,14 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
   function saveSettings(event: FormEvent) {
     event.preventDefault();
     void run(async () => {
+      const edits = baselineEdits(project, settings);
       await updateProjectSettings(project.project_number, {
         ...settings,
-        planned_person_days: settings.contract_type === "open_ended" || settings.planned_person_days === "" ? null : settings.planned_person_days
+        planned_person_days: settings.contract_type === "open_ended" || settings.planned_person_days === "" ? null : settings.planned_person_days,
+        change_reason: needsReason(project, edits) || project.contract_baseline_pending ? changeReason.trim() || undefined : undefined
       });
       setConfigEditing(false);
+      setChangeReason("");
     }, "项目基础信息已保存");
   }
 
@@ -1210,7 +1216,13 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
     <div className="attention-body">
       <div className="attention-title"><strong>{alert.title}</strong><span className="state">{alert.severity === "critical" ? "严重" : "关注"}</span></div>
       <p className="attention-detail">{alert.detail}</p>
-      {(alert.code === "BUDGET_OVERRUN" || alert.code === "BUDGET_NEAR_LIMIT") && <div className="attention-actions">
+      {alert.code === "BUDGET_OVERRUN" && project.overrun_pending && <OverrunActions saving={saving}
+        raiseBudget={() => setConfigEditing(true)}
+        accept={reason => run(() => acceptBudgetOverrun(project.project_number, reason), "已登记接受超支")} />}
+      {alert.code === "CONTRACT_BASELINE_PENDING" && <div className="attention-actions">
+        <button type="button" className="button primary" disabled={saving} onClick={() => setConfigEditing(true)}>确认合同基线</button>
+      </div>}
+      {((alert.code === "BUDGET_OVERRUN" && !project.overrun_pending) || alert.code === "BUDGET_NEAR_LIMIT") && <div className="attention-actions">
         <button type="button" className="button primary" disabled={saving} onClick={openInterventionForm}>发起干预</button>
         <button type="button" className="button secondary" disabled={saving} onClick={() => setConfigEditing(true)}>调整预算人天</button>
       </div>}
@@ -1322,9 +1334,12 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
         <label className="span-2">项目经理<input required list="project-manager-names" value={settings.project_manager} onChange={e => setSettings({ ...settings, project_manager: e.target.value })} />
           <datalist id="project-manager-names">{managerNames.map(name => <option key={name} value={name} />)}</datalist>
           {projectManagerHint(settings.project_manager, managerNames) && <small className="field-hint warn-text">{projectManagerHint(settings.project_manager, managerNames)}</small>}</label>
-        <div className="form-actions span-2"><button className="button primary" disabled={saving}>保存基础配置</button><button type="button" className="button secondary" disabled={saving} onClick={() => { setSettings({ contract_type: project.contract_type, lifecycle_status: project.lifecycle_status, planned_person_days: project.planned_person_days ?? "", hours_per_person_day: project.settings.hours_per_person_day ?? "8.00", planned_start: project.planned_start ?? "", planned_end: project.planned_end ?? "", project_manager: project.project_manager ?? "" }); setConfigEditing(false); }}>取消</button></div>
+        <BaselineReasonField project={project} edits={baselineEdits(project, settings)} reason={changeReason} setReason={setChangeReason} />
+        <div className="form-actions span-2"><button className="button primary" disabled={saving}>保存基础配置</button><button type="button" className="button secondary" disabled={saving} onClick={() => { setChangeReason(""); setSettings({ contract_type: project.contract_type, lifecycle_status: project.lifecycle_status, planned_person_days: project.planned_person_days ?? "", hours_per_person_day: project.settings.hours_per_person_day ?? "8.00", planned_start: project.planned_start ?? "", planned_end: project.planned_end ?? "", project_manager: project.project_manager ?? "" }); setConfigEditing(false); }}>取消</button></div>
       </form>}
         </section>
+
+        <BaselineHistory project={project} />
 
         {project.interventions.length === 0 && !interventionFormOpen
           ? <div className="detail-rows"><div className="detail-row-line"><span><b>管理干预</b><span>暂无；过了截止日期仍未关闭会进入需要处理</span></span><button type="button" className="button secondary" disabled={saving} onClick={openInterventionForm}>发起干预</button></div></div>

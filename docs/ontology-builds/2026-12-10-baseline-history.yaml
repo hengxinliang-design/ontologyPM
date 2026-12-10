@@ -1,0 +1,144 @@
+# 本体构建包（发布稿）：项目基线与变更过程、商机人天预警与超预算登记、商机转合同的阶段衔接。本体 10.5.0（新增对象、关系、
+# 动作、属性与运营口径参数，升次版本）：新对象 BaselineChange（基线变更）、BudgetAlertEvent（预算预警记录）及其与项目的关系；
+# 新动作 acceptBudgetOverrun（登记接受超支）；configureProject 增加参数 changeReason；Project 新增预算阶段、预算口径实耗人天、
+# 商机阶段实耗人天、预算预警级别、超预算待处理、合同基线待录入等派生属性；OperatingPolicy 新增商机预算关注线 / 高风险线。
+# 依据：用户 2026-12-10 看着项目档案的编辑表单提出：初始预算人天、项目类型、计划起止、项目经理录入后是基线数据，再次修改要留下
+# 变更过程，本体要能记录并给 AI 分析；商机项目实耗达预算 70%、90%、100% 及以上要在状态中提醒；商机转合同后重新录入，之前商机
+# 阶段的工作量和预警管控要如实记录、能在本体中保存和查阅。四个口径问题用户全部「按建议」（需求基线 D91–D94）。
+kind: OntologyBuild
+stage: release
+topic: 项目基线与变更过程（D91）、商机人天预警 70/90/100（D92）、超预算登记处理（D93）、商机转合同的阶段衔接与预警事件（D94）
+ontologyVersion: 10.5.0
+date: 2026-12-10
+scope:
+  - CQ-B1 这个项目的基线（项目类型、项目状态、初始预算人天、每人天小时数、计划起止、项目经理）是什么时候、由谁建立的？之后每次改了什么、改前改后、为什么？
+  - CQ-B2 哪些商机的实耗人天已达到预算的 70%、90%、100%？
+  - CQ-B3 哪些商机超预算还没有处理（没有追加预算，也没有登记接受超支）？
+  - CQ-B4 商机转为合同后，合同阶段的预算使用率是多少？商机阶段花了多少人天？
+  - CQ-B5 这个项目在哪天越过了哪条预算线，当时实耗和预算各是多少？后来有没有回落？
+  - CQ-B6 哪些项目已经转为合同、但还在沿用商机阶段的基线？
+  - CQ-P1 项目的风险、预算消耗、回款进度、待办是什么？（预算消耗按阶段口径）
+
+rules:
+  - id: R1
+    statement: 项目基线 = 项目类型、项目状态、初始预算人天、每人天小时数、计划开始、计划结束、项目经理七个字段。动作「设置项目」与「补齐项目基础配置」每次保存，对比保存前后，逐字段写一条基线变更（BaselineChange）：字段、改前、改后、修改人、时间、所属阶段、原因，同一次保存共用一个批次号。字段从空变为有值记为「建立基线」，从有值改为另一个值（含清空）记为「变更」；只改备注、或提交的值与原值相同，不写记录。数字按数值比较（88 与 88.00 相同），项目类型「未分类」视为空，每人天小时数没有设置过时按 8 小时比较。记录只增不改不删，没有修改或删除它的动作。
+    basis: D91（用户 2026-12-10「必须写原因，不审批」）；ontology_action_log 只记录提交的新值，看不出改前是什么（ZMJ179 最近一次「设置项目」的日志只有新值），所以需要独立的变更记录。
+    acceptance: 新项目第一次保存预算 100、项目经理张三：写两条「建立基线」，改前为空；再把预算改为 120 并写原因：写一条「变更」100 → 120，带原因与修改人；再次保存相同的值（预算提交 120.00）：不写记录；只改备注：不写记录；补齐项目基础配置只填空字段：每个被填的字段一条「建立基线」。
+    verifiedBy: [test_first_save_establishes_the_baseline_and_later_edits_are_recorded_field_by_field, test_unchanged_values_and_notes_do_not_write_baseline_changes, test_completing_setup_records_established_fields]
+    ontology: [BaselineChange, Project.baselineChanges, configureProject, completeProjectSetup]
+  - id: R2
+    statement: 修改已有的基线值必须写变更原因（参数 changeReason，去掉首尾空格后至少 2 个字）；只建立基线（空 → 有值）不要求原因。保存即生效，不审批。提交条件与基础程序的兜底共用一份判定（maintenance_rules.baseline_reason）。
+    basis: D91；经验 L34（双写规则合并为一份实现）。
+    acceptance: 把预算从 100 改为 120、不写原因：动作被拒，提示写明「修改基线（初始预算人天 100 → 120）须填写变更原因」；原因只写一个字也被拒；写「客户追加范围」后成功，原因保存在变更记录上。
+    verifiedBy: [test_changing_an_existing_baseline_requires_a_reason]
+    ontology: [configureProject, BaselineChange.reason]
+  - id: R3
+    statement: 预算阶段（Project.budgetStage）：主数据类别为「商机」时为商机阶段，为「项目」时为合同阶段，软件佣金没有预算阶段。商机阶段的预算预警线是运营口径参数「商机预算关注线」（默认 70%）与「商机预算高风险线」（默认 90%），实耗达到 100% 及以上为已超预算；合同阶段沿用「预算关注线」80%、「预算高风险线」90%、超过 100% 为已超预算。提醒字典沿用现有状态：达到关注线或高风险线为「工时预算接近上限」（关注），超预算为「工时已超出初始预算」（严重）；预算预警级别（Project.budgetAlertLevel）为 未达关注线 / 关注 / 高风险 / 已超预算。商机预算线可在系统设置中修改，须满足 0 < 关注线 < 高风险线 < 100。实耗含审批中的工时（与预算使用率一致）。
+    basis: D92（用户 2026-12-10「只商机用 70/90/100」）；原则 7（数值做成参数）。
+    acceptance: 商机预算 10 人天，实耗 6.9 人天无预警；7 人天为关注（工时预算接近上限，写明商机关注线 70%）；9 人天为高风险；10 人天为已超预算（严重）。同样的数字在合同项目上：7 人天无预警、8 人天关注、10 人天仍是高风险、10.5 人天已超预算。把商机关注线改为 60 后 6.5 人天为关注；商机关注线 95、高风险线 90 被拒。
+    verifiedBy: [test_opportunity_budget_alerts_use_70_90_100_and_contracts_keep_80_90_100, test_opportunity_budget_lines_are_operating_policy_parameters]
+    ontology: [Project.budgetStage, Project.budgetAlertLevel, OperatingPolicy.opportunityBudgetAttentionPercent, OperatingPolicy.opportunityBudgetHighRiskPercent, updateOperatingPolicy]
+  - id: R4
+    statement: 商机阶段实耗达到 100% 及以上、且没有针对当前预算人天登记过「接受超支」时，项目为「超预算待处理」（Project.overrunPending），预警为严重并写明「待处理：追加预算或登记接受超支」。管理人员二选一：追加预算（即一次基线变更，须写原因，R2），或执行动作「登记接受超支」（写原因，记为一条基线变更「接受超支」，带当时的实耗人天与使用率）。登记后预警降为关注并写明已接受；之后追加预算再超出，是针对新预算的超支，重新进入待处理。系统不拦截、不拒绝 OA 导入的工时，超支工时照实计入。
+    basis: D93（用户 2026-12-10「超预算必须登记处理」）；工时来自 OA 导入，系统无法阻止填报。
+    acceptance: 商机预算 10、实耗 10 人天：超预算待处理；登记接受超支（原因「客户确认先做方案验证」）：不再待处理、预警为关注、变更记录多一条「接受超支」；预算追加到 12 再实耗到 12：重新待处理。未超预算时登记接受超支被拒；不写原因被拒；合同项目登记被拒（D93 只针对商机）。
+    verifiedBy: [test_an_opportunity_over_budget_stays_pending_until_budget_is_added_or_the_overrun_is_accepted, test_accepting_an_overrun_is_refused_when_not_over_budget_or_without_reason]
+    ontology: [Project.overrunPending, acceptBudgetOverrun, BaselineChange]
+  - id: R5
+    statement: 合同阶段的预算口径实耗（Project.stageReportedPersonDays）只算首个合同签订日及之后的工时，预算使用率 = 预算口径实耗 ÷ 合同预算人天；签订日之前的工时为商机阶段实耗（Project.opportunityStagePersonDays），单独显示，不计入合同预算。签订日取全部合同中最早的签订日期，与投入成本分析「获客成本 / 履约成本」的分界相同（investment.contract_conversion_date，一份实现）；合同没有签订日期时全部工时计入合同阶段。商机阶段的预算口径实耗为全部工时。项目管理清单的累计消耗与剩余人天用同一口径。已填报人天（reportedPersonDays）仍是全部工时。
+    basis: D94（用户 2026-12-10「只算签约日及之后」）；原则 5（与投入成本分析同一分界）。真实数据（preview 库）：554 个有签订日期的合同项目中 25 个在签订前有工时，其中 4 个维护了预算，这 4 个的使用率会下降。
+    acceptance: 合同 2026-03-01 签订，2 月工时 5 人天、3 月工时 8 人天、预算 10 人天：预算口径实耗 8、商机阶段实耗 5、使用率 80%（关注），已填报 13；同一项目在项目管理清单中累计消耗 8、剩余 2；合同没有签订日期时预算口径实耗 13。
+    verifiedBy: [test_contract_budget_counts_only_hours_from_the_signing_date]
+    ontology: [Project.stageReportedPersonDays, Project.opportunityStagePersonDays, Project.budgetUtilization, portfolioHealth]
+  - id: R6
+    statement: 编号出现合同后，若当前基线是在商机阶段建立的（最近一条基线变更的阶段为商机），项目为「合同基线待录入」（Project.contractBaselinePending）：给出提醒「商机已转为合同，合同基线待录入」（关注），合同阶段的预算使用率暂不计算、不预警（不拿商机的预算衡量合同的工时）。下一次保存「设置项目」即重新录入合同基线：七个字段中有值的每一个都写一条「重新录入（商机转合同）」，即使值没有变；原因缺省为「商机转合同」。商机阶段的基线、变更与预警记录全部保留，按阶段可查。
+    basis: D94「编号出现合同即进入合同阶段，系统提示重新录入合同基线，这是一次新的基线」。
+    acceptance: 商机阶段建立预算 10 的项目，上传合同后：合同基线待录入、使用率为空、有提醒；保存设置项目（预算改为 50，不写原因）：成功，写「重新录入」记录且原因为「商机转合同」，不再待录入；商机阶段的记录仍在，阶段为商机。
+    verifiedBy: [test_a_contract_arriving_asks_for_a_contract_baseline_and_keeps_the_opportunity_history]
+    ontology: [Project.contractBaselinePending, Project.baselineStage, configureProject, BaselineChange.stage]
+  - id: R7
+    statement: 预算预警按事件记录（BudgetAlertEvent）：每当项目的预算预警级别与该阶段上一条记录不同，写一条记录——阶段、从什么级别到什么级别、越过的线、当时的预算口径实耗、预算人天、使用率、记录时间与触发（工时导入、合同 / 商机导入、修改基线、登记接受超支、启动检查）。级别上升与回落都记；同一级别不重复记。检查在工时与 CRM 导入后、上述三个动作执行后、服务启动时进行。记录只增不改不删。
+    basis: D94「预警越线按事件记录（哪天越过哪条线、当时实耗与预算），不是只看当前状态」；当前预警只由当前数据推出，工时状态（D88）或预算改了之后就看不到当时的样子。
+    acceptance: 商机预算 10，导入工时到 7 人天：一条「未达关注线 → 关注」，越过 70%；再导入到 9.5 人天：一条「关注 → 高风险」；再次检查不新增；追加预算到 20：一条「高风险 → 未达关注线」，触发为修改基线；商机转合同后合同阶段的事件从头记，商机阶段的事件保留。
+    verifiedBy: [test_budget_alert_events_record_each_level_change_once]
+    ontology: [BudgetAlertEvent, Project.budgetAlertEvents]
+  - id: R8
+    statement: 项目详情与 AI 分析读到基线与预警的过程：项目详情函数在明细中带出基线变更（新的在前）与预警记录；项目 AI 分析的输入加入最近的基线变更与预警记录（各最多 10 条）和预算阶段、预算口径实耗、商机阶段实耗，供模型引用。
+    basis: D91「也作为 AI 分析的依据」、D94「交给 AI 分析」。
+    acceptance: 有变更记录的项目，项目详情返回 baseline_changes 与 budget_alert_events；AI 分析的上下文（用假模型检查，不调用真实模型）包含这些记录。
+    verifiedBy: [test_project_detail_and_ai_analysis_include_the_baseline_history]
+    ontology: [projectOverview, BaselineChange, BudgetAlertEvent]
+
+exceptions:
+  - rule: R1
+    case: 10.5.0 上线前已经维护过的基线（preview 库 5 个合同项目有预算，许多项目有项目经理、计划日期）。
+    handling: 启动检查时为没有任何变更记录、但已有基线值的项目各补一批「上线时的基线」，修改人为 system，阶段取当时的预算阶段，原因「10.5.0 上线时已有的基线」。之前的修改过程无法恢复，页面写明。
+    basis: 审计日志只有新值，无法还原改前；补一条起点，之后的变更才有对照。
+  - rule: R1
+    case: 演示数据初始化（ensure_demo_data）直接写项目设置。
+    handling: 不写变更记录（不传变更上下文），只在空库首次启动时发生。
+    basis: 不是人工维护；之后的启动检查会把它当作「上线时的基线」补一批。
+  - rule: R1
+    case: 项目状态在没有人工设置时由合同来源状态推导（lifecycleSource 不是 manual）。
+    handling: 推导出的状态不是基线；第一次人工保存时记为「建立基线」，改前为空。
+    basis: 基线只记人工录入的值。
+  - rule: R2
+    case: 商机转合同后的第一次保存（R6 的重新录入）。
+    handling: 不要求原因，缺省「商机转合同」；填写了原因就用填写的。
+    basis: D94：系统提示的重新录入本身就是原因。
+  - rule: R2
+    case: 本体浏览器中由管理员执行「设置项目」。
+    handling: 同样受提交条件约束，变更记录的修改人为管理员账号，渠道记在审计日志。
+    basis: 一份实现，两个入口一致。
+  - rule: R3
+    case: 商机没有录入初始预算人天。
+    handling: 没有预算阶段的预警（级别为空）；「填写初始预算人天」的维护要求按项目类型（系统实施、TSnT365）提示，不因商机另加。
+    basis: D92「没有录入初始预算人天时不预警」；不改维护要求的适用范围。
+  - rule: R3
+    case: 已丢单或已放弃的商机（清单分组「佣金其他」）超预算。
+    handling: 照常计算级别与记录事件，作为沉没投入的过程留存；项目状态为已完成 / 已关闭时只有超预算才计入风险原因（与合同项目的既有规则一致）。
+    basis: 丢单前的超支同样是需要如实保留的过程。
+  - rule: R3
+    case: 开口合同或按工作量结算的项目。
+    handling: 不参与预算预警（既有规则），预算预警级别为空，不记事件。
+    basis: 按工作量结算没有预算上限。
+  - rule: R4
+    case: 合同项目超预算。
+    handling: 沿用既有的「工时已超出初始预算」严重预警，不进入「超预算待处理」，也不能登记接受超支。
+    basis: D93 只针对商机阶段；合同项目超支由管理干预处理。
+  - rule: R4
+    case: 登记接受超支之后又导入工时，使用率继续上升。
+    handling: 仍视为已处理（针对的是同一预算人天），只有预算改变后再超出才重新待处理。
+    basis: 接受的是「这个预算会被超出」，不是某个数字。
+  - rule: R5
+    case: 商机先成功并有签单日期、合同录入时签订日期不同。
+    handling: 以合同签订日期为准（全部合同中最早的一份），与投入成本分析一致。
+    basis: 一份实现：investment.contract_conversion_date。
+  - rule: R5
+    case: 追加合同（补充协议）晚于首份合同签订。
+    handling: 不改变分界，仍取最早的签订日期。
+    basis: 合同阶段从首份合同开始。
+  - rule: R6
+    case: 上线前已有预算、但没有变更记录的合同项目。
+    handling: 启动检查补的「上线时的基线」阶段为合同，不提示重新录入。
+    basis: 无法得知它当初是不是在商机阶段录入的；按当时的状态记。
+  - rule: R6
+    case: 商机阶段只填了项目经理、没有预算，之后转为合同。
+    handling: 同样提示重新录入合同基线（最近一条记录的阶段是商机）。
+    basis: 基线是七个字段的整体，阶段跟着基线走。
+  - rule: R7
+    case: 工时状态同步（D88）让不再出现的审批中工时被剔除，实耗下降。
+    handling: 级别回落时照实记一条，触发为工时导入。
+    basis: 事件记的是每次检查时看到的级别变化，与原因无关。
+  - rule: R7
+    case: 一次导入使实耗从 50% 直接到 105%。
+    handling: 只记一条「未达关注线 → 已超预算」，越过的线写最高的那条（100%）。
+    basis: 一次检查只看到一次变化；不编造中间时刻。
+  - rule: R7
+    case: 运营口径中的预算线被修改，使级别改变。
+    handling: 在下一次导入、动作或启动检查时记录，触发写为那一次的触发；不在修改口径时逐项目记录。
+    basis: 运营口径修改已有审计日志；避免一次修改写出上百条事件。
+  - rule: R8
+    case: 变更或预警记录很多的项目。
+    handling: AI 分析只取最近 10 条，项目详情返回全部，页面先显示最近几条、其余折叠。
+    basis: 控制模型输入长度（豆包按 token 计费）。

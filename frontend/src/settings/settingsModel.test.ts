@@ -6,14 +6,14 @@ import type { FinanceOwnerRow, PolicyValues } from "./settingsModel";
 
 const saved: PolicyValues = {
   standard_hours_per_day: "8.00", attention_utilization_percent: "60.00", minimum_utilization_percent: "75.00",
-  excellent_utilization_percent: "95.00", overload_utilization_percent: "100.00", budget_attention_percent: "80.00", budget_high_risk_percent: "95.00"
+  excellent_utilization_percent: "95.00", overload_utilization_percent: "100.00", budget_attention_percent: "80.00", budget_high_risk_percent: "95.00", opportunity_budget_attention_percent: "70.00", opportunity_budget_high_risk_percent: "90.00"
 };
 
 describe("operating parameters", () => {
   it("lists every parameter once, and none of the paused ones", () => {
     const keys = POLICY_GROUPS.flatMap(g => g.fields.map(f => f.key));
     expect(new Set(keys).size).toBe(keys.length);
-    expect(keys).toHaveLength(19);
+    expect(keys).toHaveLength(21); // 10.5.0: 商机预算关注线、高风险线 (D92)
     expect(keys).not.toContain("default_target_margin_percent");
   });
 

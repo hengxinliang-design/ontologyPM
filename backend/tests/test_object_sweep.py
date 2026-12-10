@@ -47,6 +47,11 @@ def test_every_object_type_opens_with_links_and_actions(tmp_path):
         rows = [{"ID": "S-9001", "主题": "WDR101-合同", "所有者": "Sales A", "签约时间": "2026-01-15", "回款金额": "1000"}]
         client.post("/api/v1/crm-imports", json={"data_type": "contract_order", "filename": "c.json",
                                                   "content_base64": base64.b64encode(json.dumps(rows, ensure_ascii=False).encode()).decode()})
+        # 10.5.0 (D94): an opportunity crossing its budget line records a BudgetAlertEvent.
+        from test_baseline_history import opportunity, work
+        over = opportunity(client)
+        apply(client, "configureProject", {"project": over, "plannedPersonDays": "1"})
+        work(client, over, 1)
 
         opened = set()
         for definition in ontology.object_types:

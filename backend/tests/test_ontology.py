@@ -123,7 +123,7 @@ def test_actions_validate_write_back_and_audit(tmp_path):
 
         applied = client.post(
             "/api/v1/ontology/actions/configureProject/apply",
-            json={"parameters": {"project": "TPL149", "projectManager": "王经理", "plannedPersonDays": "40"}},
+            json={"parameters": {"project": "TPL149", "projectManager": "王经理", "plannedPersonDays": "40", "changeReason": "测试调整基线"}},
         ).json()["data"]
         assert applied["status"] == "succeeded"
         assert applied["objects"][0]["properties"]["projectManager"] == "王经理"

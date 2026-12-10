@@ -5,7 +5,7 @@ import { fetchObjects } from "../ontology/api";
 import { ROLE_OPTIONS, defaultMenus, menuAllowed, roleOption } from "../roles";
 import type { ManagedUser, MenuPermission, UserRole, WorktimeBaseline } from "../types";
 import {
-  budgetBands, changedKeys, MENU_OPTIONS, menuDifference, orderProblems, ownerCounts, ownerStatus, PAUSED_FIELDS, plain,
+  budgetBands, changedKeys, MENU_OPTIONS, opportunityBudgetBands, menuDifference, orderProblems, ownerCounts, ownerStatus, PAUSED_FIELDS, plain,
   POLICY_GROUPS, roleMatrix, sortOwners, utilizationBands
 } from "./settingsModel";
 import type { Band, FinanceOwnerRow, PolicyGroup, PolicyKey, PolicyValues, Tick } from "./settingsModel";
@@ -101,8 +101,10 @@ function PolicyTab({ baseline, onSaved }: { baseline: WorktimeBaseline | null; o
       {field(group)}
       {group.id === "utilization" && <ThresholdBar title="按当月利用率给出的调剂建议" rule="须 调剂优先 < 适度支持 < 高负荷起点 < 超负荷起点"
         bad={problems.fields.has("attention_utilization_percent")} {...utilizationBands(values)} />}
-      {group.id === "budget" && <ThresholdBar title="按预算使用率判定" rule="须 关注线 < 高风险线 < 100%"
+      {group.id === "budget" && <ThresholdBar title="合同项目：按预算使用率判定" rule="须 关注线 < 高风险线 < 100%"
         bad={problems.fields.has("budget_attention_percent")} {...budgetBands(values)} />}
+      {group.id === "budget" && <ThresholdBar title="商机：按实耗占商机预算判定" rule="须 商机关注线 < 商机高风险线 < 100%；达到 100% 即已超预算"
+        bad={problems.fields.has("opportunity_budget_attention_percent")} {...opportunityBudgetBands(values)} />}
     </section>)}
 
     {POLICY_GROUPS.filter(g => g.folded).map(group => <details key={group.id} className="panel st-fold">

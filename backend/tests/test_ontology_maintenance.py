@@ -92,7 +92,7 @@ def test_maintenance_status_is_derived_and_queryable(tmp_path):
 
         # Maintaining through the ontology actions clears the gaps.
         configured = client.post("/api/v1/ontology/actions/configureProject/apply", json={"parameters": {
-            "project": "WDR101", "contractType": "construction", "plannedPersonDays": "40", "projectManager": "王经理",
+            "project": "WDR101", "contractType": "construction", "plannedPersonDays": "40", "projectManager": "王经理", "changeReason": "测试调整基线",
             "plannedStart": "2026-09-01", "plannedEnd": "2026-12-31"}})
         assert configured.status_code == 200, configured.text
         assert {"填写初始预算人天", "指定项目经理", "填写计划开始日期", "填写计划结束日期"} <= set(labels(project(client, "WDR101")["maintenanceChecklist"], True))
@@ -116,7 +116,7 @@ def test_maintenance_endpoints_run_ontology_actions(tmp_path):
         created = client.post("/api/v1/projects/WDR101/milestones", json={"name": "需求确认", "planned_end": "2026-09-30"})
         assert created.status_code == 201, created.text
         milestone_id = created.json()["data"]["milestone_id"]
-        assert client.patch("/api/v1/projects/WDR101/settings", json={"project_manager": "李经理"}).status_code == 200
+        assert client.patch("/api/v1/projects/WDR101/settings", json={"project_manager": "李经理", "change_reason": "测试调整基线"}).status_code == 200
         term = client.post("/api/v1/projects/WDR101/payment-terms", json={"name": "首付款", "planned_amount": "1000"})
         assert term.status_code == 201 and term.json()["data"]["payment_term_id"]
 
@@ -171,7 +171,7 @@ def test_pre_sales_and_ended_projects_are_exempt_from_manager_and_dates(tmp_path
     with TestClient(create_app(settings(tmp_path))) as client:
         def pending(code, **parameters):
             response = client.post("/api/v1/ontology/actions/configureProject/apply",
-                                   json={"parameters": {"project": code, **parameters}})
+                                   json={"parameters": {"project": code, "changeReason": "测试调整基线", **parameters}})
             assert response.status_code == 200, response.text
             checklist = project(client, code)["maintenanceChecklist"]
             return {entry["label"] for entry in checklist}, set(labels(checklist, False))

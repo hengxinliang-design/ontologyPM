@@ -249,6 +249,13 @@ def build_cost_objects(
     return items
 
 
+def contract_conversion_date(contracts: list[dict[str, Any]]) -> str | None:
+    """首个合同签订日: where a won code's 获客成本 ends and 履约成本 begins, and where the contract stage's budget starts
+    counting (D94). The earliest 签订日期 of all contracts; None when no contract has one."""
+    dates = sorted(r["signed_at"] for r in contracts if r.get("signed_at"))
+    return dates[0] if dates else None
+
+
 def _classify(code, crm, entries, manual, hours_per_day, internal_codes, lost_statuses, settings, today, start_month, end_month):
     contracts, opportunities = crm["contracts"], crm["opportunities"]
     primary = (contracts or opportunities or [{}])[0]
@@ -260,9 +267,9 @@ def _classify(code, crm, entries, manual, hours_per_day, internal_codes, lost_st
         registration, outcome = "internal", "na"
     elif contracts:
         registration, outcome, outcome_source = "contracted", "won", "合同"
-        dates = sorted(r["signed_at"] for r in contracts if r.get("signed_at"))
-        if dates:
-            conversion_date, conversion_source = dates[0], "首个合同签订日"
+        conversion_date = contract_conversion_date(contracts)
+        if conversion_date:
+            conversion_source = "首个合同签订日"
         else:
             flags.append("合同缺少签订日期，投入全部计为履约成本")
         if manual:

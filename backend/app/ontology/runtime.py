@@ -280,9 +280,22 @@ class OntologyService:
     # ------------------------------------------------------------ object index
     SYSTEM_USER = {"username": "system", "is_admin": True, "permissions": []}
 
-    def warm_index(self) -> list[str]:
-        """Rebuild stale object types eagerly (called after imports and at startup)."""
-        return self.index.warm(self.context(self.SYSTEM_USER))
+    def warm_index(self, trigger: str = "数据更新后检查") -> list[str]:
+        """Rebuild stale object types eagerly (called after imports and at startup). First records budget alert level
+        changes and starting baselines (D91, D94), which every import may cause."""
+        def builds() -> dict[str, int]:
+            return {s["objectType"]: s["builds"] for s in self.index.status(self.database.dataset_versions())}
+
+        before = builds()
+        self.record_budget_history(trigger)  # builds Project (and what it reads) itself, so count by builds
+        warmed = self.index.warm(self.context(self.SYSTEM_USER))
+        after = builds()
+        return warmed + [name for name, count in after.items() if count != before.get(name) and name not in warmed]
+
+    def record_budget_history(self, trigger: str, project_numbers: set[str] | None = None) -> dict[str, int]:
+        from .budget_events import sync_budget_records
+
+        return sync_budget_records(self.context(self.SYSTEM_USER), self.projects, trigger, project_numbers)
 
     def index_status(self, user: dict[str, Any]) -> dict[str, Any]:
         self._require_metadata_access(user)
@@ -706,6 +719,10 @@ class OntologyService:
             )
             raise ActionValidationError(str(exc), details) from exc
         edits = outcome.get("edits", [])
+        from .budget_events import ACTION_TRIGGERS
+
+        if action_type in ACTION_TRIGGERS and target_key:
+            self.record_budget_history(ACTION_TRIGGERS[action_type], {target_key})
         log_id = self.log_action(
             action_type, action.object_type, target_key, parameters,
             actor=ctx.principal.username, status="succeeded",

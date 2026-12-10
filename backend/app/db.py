@@ -230,6 +230,47 @@ CREATE TABLE IF NOT EXISTS finance_dropped_reviews (
     reviewed_at TEXT NOT NULL
 );
 
+-- D91: the project's baseline (项目类型, 项目状态, 初始预算人天, 每人天小时数, 计划起止, 项目经理) and every later change,
+-- one row per field per save (batch_id groups a save). kind: established (empty → value), changed (value → other value,
+-- reason required), restated (re-entered after the opportunity became a contract, D94), overrun_accepted (D93: the
+-- manager accepted an opportunity's overrun of the budget in new_value), migrated (a baseline that existed before 10.5.0).
+-- Rows are only ever added.
+CREATE TABLE IF NOT EXISTS project_baseline_changes (
+    change_id TEXT PRIMARY KEY,
+    batch_id TEXT NOT NULL,
+    project_number TEXT NOT NULL,
+    stage TEXT CHECK (stage IS NULL OR stage IN ('opportunity', 'contract')),
+    kind TEXT NOT NULL CHECK (kind IN ('established', 'changed', 'restated', 'overrun_accepted', 'migrated')),
+    field TEXT NOT NULL,
+    old_value TEXT,
+    new_value TEXT,
+    reason TEXT,
+    actor TEXT NOT NULL,
+    changed_at TEXT NOT NULL,
+    used_person_days TEXT,
+    utilization_percent TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_project_baseline_changes_project
+    ON project_baseline_changes(project_number, changed_at);
+
+-- D94: each time a project's budget alert level differs from the last one recorded for its stage, one row: what it
+-- was, what it became, the line crossed, and the budget-basis person-days, budget and utilization at that moment.
+CREATE TABLE IF NOT EXISTS budget_alert_events (
+    event_id TEXT PRIMARY KEY,
+    project_number TEXT NOT NULL,
+    stage TEXT NOT NULL CHECK (stage IN ('opportunity', 'contract')),
+    level TEXT NOT NULL CHECK (level IN ('none', 'attention', 'high', 'over')),
+    previous_level TEXT CHECK (previous_level IS NULL OR previous_level IN ('none', 'attention', 'high', 'over')),
+    threshold_percent TEXT,
+    used_person_days TEXT,
+    budget_person_days TEXT,
+    utilization_percent TEXT,
+    trigger TEXT NOT NULL,
+    recorded_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_budget_alert_events_project
+    ON budget_alert_events(project_number, stage, recorded_at);
+
 CREATE TABLE IF NOT EXISTS time_entries (
     external_id TEXT PRIMARY KEY,
     project_number TEXT NOT NULL,
@@ -292,6 +333,8 @@ CREATE TABLE IF NOT EXISTS worktime_baseline_config (
     overload_utilization_percent TEXT NOT NULL DEFAULT '100.00',
     budget_attention_percent TEXT NOT NULL DEFAULT '80.00',
     budget_high_risk_percent TEXT NOT NULL DEFAULT '90.00',
+    opportunity_budget_attention_percent TEXT NOT NULL DEFAULT '70.00',
+    opportunity_budget_high_risk_percent TEXT NOT NULL DEFAULT '90.00',
     default_tax_rate_percent TEXT NOT NULL DEFAULT '6.00',
     default_target_margin_percent TEXT NOT NULL DEFAULT '30.00',
     cost_ahead_warning_points TEXT NOT NULL DEFAULT '20.00',
@@ -630,6 +673,8 @@ CREATE INDEX IF NOT EXISTS idx_api_request_metrics_import_created
 POLICY_COLUMN_DEFAULTS = {
     "budget_attention_percent": "80.00",
     "budget_high_risk_percent": "90.00",
+    "opportunity_budget_attention_percent": "70.00",
+    "opportunity_budget_high_risk_percent": "90.00",
     "default_tax_rate_percent": "6.00",
     "default_target_margin_percent": "30.00",
     "cost_ahead_warning_points": "20.00",
@@ -676,6 +721,8 @@ OBJECT_DATASETS = (
     "finance_owner_map",
     "finance_dropped_reviews",
     "project_settings",
+    "project_baseline_changes",
+    "budget_alert_events",
     "time_entries",
     "milestones",
     "payment_nodes",

@@ -204,9 +204,20 @@ class ProjectRepository:
             ).fetchone()
         return [str(code).upper() for code in json.loads(row["internal_codes_json"])] if row else [INTERNAL_NONPROJECT_CODE]
 
-    def upsert_settings(self, project_number: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def all_settings(self) -> dict[str, dict[str, Any]]:
+        return self._settings()
+
+    def settings_row(self, project_number: str) -> dict[str, Any] | None:
+        """The stored settings of one project (None when never saved): what a baseline change is compared with."""
+        return self._settings({project_number}).get(project_number)
+
+    def upsert_settings(self, project_number: str, payload: dict[str, Any],
+                        change: dict[str, Any] | None = None) -> dict[str, Any]:
+        """``change`` (actor, stage, reason, restate) records the baseline changes of this save (D91, D94); without it
+        nothing is recorded (demo data only)."""
         now = self._now()
-        current = self._settings().get(project_number, {})
+        stored = self._settings({project_number}).get(project_number)
+        current = stored or {}
         planned_start = _optional_iso_date(
             payload.get("planned_start", current.get("planned_start")), "planned_start"
         )
@@ -236,7 +247,37 @@ class ProjectRepository:
         rules.ensure(rules.capped_budget(values["contract_type"], values["planned_person_days"]))
         rules.ensure(rules.positive_budget(values["planned_person_days"]))
         rules.ensure(rules.hours_per_person_day(values["hours_per_person_day"]))
+        baseline_rows: list[tuple[Any, ...]] = []
+        if change is not None:
+            written = {field: values[field] for field in rules.BASELINE_FIELDS if field in payload}
+            changes = rules.baseline_diff(stored, written)
+            restate = bool(change.get("restate"))
+            reason = str(change.get("reason") or "").strip() or None
+            if not restate:
+                rules.ensure(rules.baseline_reason(changes, reason))
+            batch_id = "bat_" + uuid.uuid4().hex[:16]
+            if restate:
+                # D94: the opportunity became a contract; every baseline field with a value is entered again.
+                entries = [
+                    ("restated", field, rules.baseline_value(field, current.get(field)), rules.baseline_value(field, values[field]))
+                    for field in rules.BASELINE_FIELDS
+                    if rules.baseline_value(field, values[field]) is not None
+                ]
+                reason = reason or "商机转合同"
+            else:
+                entries = [("established" if c["old"] is None else "changed", c["field"], c["old"], c["new"]) for c in changes]
+            baseline_rows = [
+                ("bch_" + uuid.uuid4().hex[:16], batch_id, project_number, change.get("stage"), kind, field, old, new,
+                 reason if kind != "established" else None, change.get("actor") or "system", now)
+                for kind, field, old, new in entries
+            ]
         with self.database.connect() as connection:
+            if baseline_rows:
+                connection.executemany(
+                    """INSERT INTO project_baseline_changes(change_id, batch_id, project_number, stage, kind, field,
+                       old_value, new_value, reason, actor, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    baseline_rows,
+                )
             connection.execute(
                 """
                 INSERT INTO project_settings(
@@ -271,6 +312,59 @@ class ProjectRepository:
             connection.commit()
         # Callers that need the project view read it from the ontology.
         return {"project_number": project_number}
+
+    def accept_budget_overrun(self, project_number: str, *, stage: str, budget: Any, used_person_days: Any,
+                              utilization_percent: Any, reason: str, actor: str) -> dict[str, Any]:
+        """D93: the manager accepts that the opportunity exceeds the budget in ``budget``; one baseline-change row."""
+        row = {
+            "change_id": "bch_" + uuid.uuid4().hex[:16], "batch_id": "bat_" + uuid.uuid4().hex[:16],
+            "project_number": project_number, "stage": stage, "kind": "overrun_accepted",
+            "field": "planned_person_days", "old_value": rules.baseline_value("planned_person_days", budget),
+            "new_value": rules.baseline_value("planned_person_days", budget), "reason": reason.strip(), "actor": actor,
+            "changed_at": self._now(), "used_person_days": used_person_days, "utilization_percent": utilization_percent,
+        }
+        with self.database.connect() as connection:
+            connection.execute(
+                f"INSERT INTO project_baseline_changes({', '.join(row)}) VALUES ({', '.join('?' for _ in row)})",
+                tuple(row.values()))
+            connection.commit()
+        return row
+
+    def record_baseline_starts(self, starts: list[dict[str, Any]]) -> int:
+        """Exception to R1 of the 10.5.0 build: projects whose baseline was entered before changes were recorded get one
+        batch of kind ``migrated`` (actor system) so later changes have something to compare with."""
+        now = self._now()
+        rows = []
+        for item in starts:
+            batch_id = "bat_" + uuid.uuid4().hex[:16]
+            for field in rules.BASELINE_FIELDS:
+                value = rules.baseline_value(field, item["settings"].get(field))
+                if value is not None:
+                    rows.append(("bch_" + uuid.uuid4().hex[:16], batch_id, item["project_number"], item.get("stage"),
+                                 "migrated", field, None, value, "10.5.0 上线时已有的基线", "system", now))
+        if rows:
+            with self.database.connect() as connection:
+                connection.executemany(
+                    """INSERT INTO project_baseline_changes(change_id, batch_id, project_number, stage, kind, field,
+                       old_value, new_value, reason, actor, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", rows)
+                connection.commit()
+        return len(rows)
+
+    def record_budget_alert_events(self, events: list[dict[str, Any]]) -> int:
+        """D94: append budget-alert level changes (rows are only ever added)."""
+        if not events:
+            return 0
+        now = self._now()
+        columns = ("event_id", "project_number", "stage", "level", "previous_level", "threshold_percent",
+                   "used_person_days", "budget_person_days", "utilization_percent", "trigger", "recorded_at")
+        with self.database.connect() as connection:
+            connection.executemany(
+                f"INSERT INTO budget_alert_events({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
+                [("bae_" + uuid.uuid4().hex[:16], e["project_number"], e["stage"], e["level"], e.get("previous_level"),
+                  e.get("threshold_percent"), e.get("used_person_days"), e.get("budget_person_days"),
+                  e.get("utilization_percent"), e["trigger"], now) for e in events])
+            connection.commit()
+        return len(events)
 
     def import_time_entries(self, entries: list[dict[str, Any]], excel_export: bool = False) -> dict[str, Any]:
         """``excel_export``: the entries are one timesheet Excel export (D88) — report its workflow changes and judge
@@ -1578,6 +1672,9 @@ POLICY_RANGES: dict[str, tuple[Decimal, Decimal, str, bool]] = {
     "forecast_mae_improvement_percent": (Decimal("0"), Decimal("90"), "负荷预测误差改进门槛", False),
     "forecast_min_auc": (Decimal("0.5"), Decimal("1"), "负荷预测最低 AUC", False),
     "forecast_max_calibration_error": (Decimal("0.01"), Decimal("0.5"), "负荷预测最大校准误差", False),
+    # D92: an opportunity's budget lines; their order (关注线 < 高风险线 < 100) is checked below.
+    "opportunity_budget_attention_percent": (Decimal("0.01"), Decimal("99.99"), "商机预算关注线", False),
+    "opportunity_budget_high_risk_percent": (Decimal("0.01"), Decimal("99.99"), "商机预算高风险线", False),
     # AI suggestions written back (D54): days a suggestion may wait for approval; days an approved flag or note lasts.
     "ai_proposal_pending_days": (Decimal("1"), Decimal("90"), "AI 提案待批天数", True),
     "ai_finding_valid_days": (Decimal("1"), Decimal("365"), "AI 结论有效天数", True),
@@ -1631,6 +1728,8 @@ def _validate_worktime_baseline(values: dict[str, Any]) -> None:
     budget_high_risk = Decimal(values["budget_high_risk_percent"])
     if not Decimal("0") < budget_attention < budget_high_risk < Decimal("100"):
         raise ValueError("budget thresholds must satisfy 0 < attention < high risk < 100")
+    if not Decimal(values["opportunity_budget_attention_percent"]) < Decimal(values["opportunity_budget_high_risk_percent"]):
+        raise ValueError("opportunity budget thresholds must satisfy attention < high risk")
 
 
 def _optional_decimal_text(value: Any) -> str | None:

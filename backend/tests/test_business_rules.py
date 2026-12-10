@@ -24,7 +24,7 @@ def import_entries(client, entries):
 
 
 def configure(client, code, **values):
-    response = client.patch(f"/api/v1/projects/{code}/settings", json=values)
+    response = client.patch(f"/api/v1/projects/{code}/settings", json={"change_reason": "测试调整基线", **values})
     assert response.status_code == 200, response.text
 
 
@@ -43,19 +43,19 @@ def test_one_budget_threshold_set_drives_risk_and_operations(tmp_path):
         configure(client, "TPL149", contract_type="construction", planned_person_days="10",
                   planned_start="2026-01-01", planned_end="2026-12-31", lifecycle_status="active")
         import_entries(client, [
-            entry("B1", "TPL149", "2026-03-02", "16.00"), entry("B2", "TPL149", "2026-04-01"),
-            entry("B3", "TPL149", "2026-05-04", "24.00"), entry("B4", "TPL149", "2026-06-01", "12.00"),
-        ])  # 7.5 of 10 person-days: 75 %
+            entry("B1", "TPL149", "2026-06-17", "16.00"), entry("B2", "TPL149", "2026-07-01"),
+            entry("B3", "TPL149", "2026-07-02", "24.00"), entry("B4", "TPL149", "2026-08-03", "12.00"),
+        ])  # 7.5 of 10 person-days: 75 %, all after the contract was signed on 2026-06-16 (D94 counts only those)
 
         project = client.get("/api/v1/projects/TPL149").json()["data"]
         assert not any("使用率已达到" in reason for reason in project["risk_reasons"]), "below the default 80 % line"
-        assert health_row(client, "TPL149", month="2026-06")["overrun_warning"] == "正常"
+        assert health_row(client, "TPL149", month="2026-08")["overrun_warning"] == "正常"
 
         assert client.patch("/api/v1/worktime-baseline", json={"budget_attention_percent": "95"}).status_code == 422
         assert client.patch("/api/v1/worktime-baseline", json={"budget_attention_percent": "70"}).status_code == 200
         project = client.get("/api/v1/projects/TPL149").json()["data"]
         assert "人天预算使用率已达到 70%" in project["risk_reasons"]
-        assert health_row(client, "TPL149", month="2026-06")["overrun_warning"] == "需关注", "same line as the risk rule"
+        assert health_row(client, "TPL149", month="2026-08")["overrun_warning"] == "需关注", "same line as the risk rule"
 
 
 def test_trend_compares_with_the_preceding_period_of_equal_length(tmp_path):
@@ -124,7 +124,7 @@ def test_ontology_models_payment_terms_operating_policy_and_calendar(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
         schema = client.get("/api/v1/ontology/schema").json()["data"]
         types = {t["apiName"]: t for t in schema["objectTypes"]}
-        assert schema["version"] == "10.4.0" and {"PaymentTerm", "OperatingPolicy"} <= set(types)
+        assert schema["version"] == "10.5.0" and {"PaymentTerm", "OperatingPolicy"} <= set(types)
         project_properties = {p["apiName"] for p in types["Project"]["properties"]}
         assert {"category", "lifecycleSource", "revenueSettlementBasis"} <= project_properties
         assert not {"contractStatus", "recognizedRevenueAmount", "confirmedRevenue"} & project_properties, "retired in 3.0.0 and 4.0.0"
