@@ -64,7 +64,7 @@ export function ActionsView({ schema, selected, select, openObject, revision }: 
   schema: OntologySchema; selected: string | null; select: (apiName: string) => void;
   openObject: (type: string, pk: string) => void; revision: number;
 }) {
-  const groups = groupActions(schema.actionTypes);
+  const groups = groupActions(schema.actionTypes, schema.objectTypeGroups);
   const action = schema.actionTypes.find(a => a.apiName === selected) ?? groups[0]?.items[0];
   const [recent, setRecent] = useState<ActionLogEntry[]>([]);
   useEffect(() => {

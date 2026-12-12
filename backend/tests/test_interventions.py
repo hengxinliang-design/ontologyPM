@@ -46,9 +46,14 @@ def test_raising_needs_a_due_date_and_fills_the_owner(tmp_path):
 def test_overdue_interventions_are_reminders_not_risk(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
         before = project(client)
-        late = open_one(client, due_date=PAST, owner="王总").json()["data"]
+        assert open_one(client, due_date=PAST).status_code == 422, "a due date cannot already have passed (10.7.0 R2)"
+        late = open_one(client, due_date=FUTURE, owner="王总").json()["data"]
         open_one(client, due_date=FUTURE)
-        closed = open_one(client, due_date=PAST).json()["data"]
+        closed = open_one(client, due_date=FUTURE).json()["data"]
+        with client.app.state.project_repository.database.connect() as connection:  # time passes: both fall due
+            connection.execute("UPDATE interventions SET due_date=? WHERE intervention_id IN (?, ?)",
+                               (PAST, late["intervention_id"], closed["intervention_id"]))
+            connection.commit()
         assert client.post(f"/api/v1/projects/WDR101/interventions/{closed['intervention_id']}/status",
                            json={"status": "closed", "conclusion": "已补充"}).status_code == 200
 

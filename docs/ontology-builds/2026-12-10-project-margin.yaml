@@ -178,3 +178,4 @@ exceptions:
     handling: 为已列出未录入，不是最新一期未录入（用上一期）。
     basis: 没有可以沿用的一期。
 
+supersededBy: 2026-12-12-ontology-review.yaml

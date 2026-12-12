@@ -43,11 +43,13 @@
 .dm-seg button + button { border-left: 1px solid var(--line-subtle); }
 .dm-seg button:not(:disabled):hover { transform: none; }
 .dm-seg button.active { background: var(--primary-soft); color: #1d4796; }
-.dm-table { width: 100%; min-width: 720px; border-collapse: collapse; }
+.dm-table { width: 100%; min-width: 600px; border-collapse: collapse; }
 .dm-table th { padding: 10px 14px; border-bottom: 1px solid var(--line); background: #f3f6fb; color: var(--text-secondary); font-size: var(--fs-xs); font-weight: 600; text-align: left; white-space: nowrap; }
 .dm-table td { padding: 10px 14px; border-bottom: 1px solid var(--line-subtle); font-size: var(--fs-sm); vertical-align: middle; }
 .dm-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dm-file { color: #314762; word-break: break-all; }
+.table-wrap td.dm-file { min-width: 180px; white-space: normal; }
+.table-wrap td.dm-file + td { min-width: 200px; white-space: normal; }
 .dm-src { display: inline-flex; padding: 2px 8px; border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
 .dm-src.contract { background: #eaf1ff; color: #1d4796; }
 .dm-src.opportunity { background: #ece4fa; color: #5b3aa3; }

@@ -56,8 +56,8 @@
 .fw-table td { padding: 9px 12px; border-bottom: 1px solid var(--line-subtle); font-size: var(--fs-sm); vertical-align: middle; }
 .fw-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fw-table .fw-code { font-weight: 600; white-space: nowrap; }
-.fw-table .fw-why { min-width: 150px; color: var(--text-secondary); }
-.fw-table .fw-customer { max-width: 170px; }
+.fw-table .fw-why { min-width: 120px; color: var(--text-secondary); white-space: normal; }
+.fw-table .fw-customer { min-width: 100px; max-width: 170px; white-space: normal; }
 .fw-table tr.fw-open td { background: #fffaf0; }
 .fw-table tr.fw-open .fw-why { color: #865307; }
 .fw-tab:focus-visible, .fw-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }

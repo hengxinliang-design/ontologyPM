@@ -1,0 +1,60 @@
+kind: ObjectType
+version: v1
+definition:
+  apiName: PaymentReceipt
+  displayName: 回款到账记录
+  pluralDisplayName: 回款到账记录
+  description: 回款节点上每一次确认的到账（需求基线 D103）。客户分次支付时每次一条，节点的到账金额是这些记录之和；部分到账后补齐的过程因此不会丢失。来源区分手工确认、按财务周报提示确认、迁移（此前只保存合计的节点各迁移一条）与更正。只能通过「确认回款到账」与「更正到账」产生，不能修改或删除；确认多了用「更正到账」追加一条负数的更正记录，原记录保留（D104）。
+  primaryKey: receiptId
+  titleProperty: title
+  datasource: paymentReceipts
+  backingDatasets: [payment_receipts, payment_nodes]
+  readPermissions: [projects]
+  projectScope: projectNumber
+  icon: wallet
+  displayOrder: 27
+  defaultOrder: -receivedOn
+  listProperties: [amount, receivedOn, source, shortfallAfter, confirmedBy]
+  properties:
+    - {apiName: receiptId, displayName: 编号, type: string, sourceKind: manual, source: payment_receipts.receipt_id}
+    - {apiName: title, displayName: 到账, type: string, sourceKind: derived, source: 项目编号 · 回款节点名称 · 到账日期, searchable: true}
+    - {apiName: paymentNodeId, displayName: 回款节点, type: string, sourceKind: manual, source: payment_receipts.payment_node_id}
+    - {apiName: projectNumber, displayName: 项目编号, type: string, sourceKind: manual, source: payment_receipts.project_number, searchable: true}
+    - {apiName: amount, displayName: 本次到账金额, type: money, sourceKind: manual, source: payment_receipts.amount；确认时填写，缺省为未到账的全部金额（D71）；更正记录为负数，等于更正后累计到账 − 更正前累计到账（D104）, marking: FINANCE, unit: yuan}
+    - {apiName: receivedOn, displayName: 到账日期, type: date, sourceKind: manual, source: payment_receipts.received_on；不晚于确认当天；更正记录为更正当天}
+    - {apiName: receivedYear, displayName: 到账年度, type: integer, sourceKind: derived, source: 到账日期的年份；跨年分次到账时按每次的年份归集, unit: none}
+    - {apiName: source, displayName: 来源, type: enum, valueType: ReceiptSource, sourceKind: manual, source: payment_receipts.source；从财务周报提示打开确认时为按财务周报（D103）}
+    - {apiName: financeReportDate, displayName: 依据的财务周报, type: date, sourceKind: manual, source: payment_receipts.finance_report_date；来源为按财务周报时，首次显示这笔到账的周报日期}
+    - {apiName: shortfallAfter, displayName: 确认后缺口, type: money, sourceKind: derived, source: 这次确认后节点的未到账金额 = 计划金额 − 累计到账；为 0 即全部到账, marking: FINANCE, unit: yuan}
+    - {apiName: confirmedBy, displayName: 确认人, type: string, sourceKind: manual, source: payment_receipts.confirmed_by}
+    - {apiName: confirmedAt, displayName: 确认时间, type: datetime, sourceKind: manual, source: payment_receipts.confirmed_at}
+    - {apiName: notes, displayName: 说明, type: string, sourceKind: system, source: payment_receipts.notes；迁移的记录说明此前只保存合计；更正记录为更正原因}
+---
+kind: ObjectType
+version: v1
+definition:
+  apiName: ShortfallDueChange
+  displayName: 缺口日期调整
+  pluralDisplayName: 缺口日期调整
+  description: 部分到账回款节点的缺口预计到账日期每一次设定（部分到账时）或调整（客户改期）的记录，含原日期、新日期、当时的缺口金额与原因（需求基线 D103）。只能通过「确认回款到账」与「调整缺口预计到账日期」产生。
+  primaryKey: changeId
+  titleProperty: title
+  datasource: shortfallDueChanges
+  backingDatasets: [payment_shortfall_changes, payment_nodes]
+  readPermissions: [projects]
+  projectScope: projectNumber
+  icon: calendar
+  displayOrder: 28
+  defaultOrder: -changedAt
+  listProperties: [fromDate, toDate, shortfallAmount, reason, changedBy]
+  properties:
+    - {apiName: changeId, displayName: 编号, type: string, sourceKind: manual, source: payment_shortfall_changes.change_id}
+    - {apiName: title, displayName: 调整, type: string, sourceKind: derived, source: 项目编号 · 回款节点名称 · 缺口预计日期, searchable: true}
+    - {apiName: paymentNodeId, displayName: 回款节点, type: string, sourceKind: manual, source: payment_shortfall_changes.payment_node_id}
+    - {apiName: projectNumber, displayName: 项目编号, type: string, sourceKind: manual, source: payment_shortfall_changes.project_number, searchable: true}
+    - {apiName: fromDate, displayName: 原预计日期, type: date, sourceKind: manual, source: payment_shortfall_changes.from_date；部分到账首次设定时为空}
+    - {apiName: toDate, displayName: 新预计日期, type: date, sourceKind: manual, source: payment_shortfall_changes.to_date；不早于当天（D71）}
+    - {apiName: shortfallAmount, displayName: 当时缺口, type: money, sourceKind: derived, source: 设定或调整时节点的未到账金额, marking: FINANCE, unit: yuan}
+    - {apiName: reason, displayName: 原因, type: string, sourceKind: manual, source: payment_shortfall_changes.reason；部分到账时自动写「部分到账 金额（日期）」}
+    - {apiName: changedBy, displayName: 调整人, type: string, sourceKind: manual, source: payment_shortfall_changes.changed_by}
+    - {apiName: changedAt, displayName: 调整时间, type: datetime, sourceKind: manual, source: payment_shortfall_changes.changed_at}

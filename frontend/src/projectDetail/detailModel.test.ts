@@ -79,6 +79,19 @@ describe("project detail drawer model", () => {
     expect(fourth.kind === "alert" && fourth.alert.code).toBe("TIME_CONFIRMATION_GAP");
   });
 
+  it("puts finance's unconfirmed receipt inside the node it belongs to (D103)", () => {
+    const unconfirmed = { code: "FINANCE_RECEIPT_UNCONFIRMED", severity: "warning" as const, payment_node_id: "p3",
+      title: "上线 · 财务周报显示已到账，系统未确认", detail: "2026-12-04 的财务周报显示这张发票已收 188,112.90 元" };
+    const items = attentionItems(sey101(), [...alerts, unconfirmed]);
+    expect(items).toHaveLength(4);
+    const first = items[0];
+    if (first.kind !== "node") throw new Error("node expected");
+    expect(first.group.alerts.map(alert => alert.code)).toEqual(["MILESTONE_DUE", "PAYMENT_DUE", "FINANCE_RECEIPT_UNCONFIRMED"]);
+    const elsewhere = { ...unconfirmed, payment_node_id: "p5" };
+    expect(attentionItems(sey101(), [...alerts, elsewhere]).some(item => item.kind === "alert" && item.alert.code === "FINANCE_RECEIPT_UNCONFIRMED"))
+      .toBe(true);
+  });
+
   it("keeps the finance alert apart when bad debt exists or an overdue invoice is not on a listed node", () => {
     const withBadDebt = { ...sey101(), finance_bad_debt_amount: "100.00" } as ProjectDetail;
     expect(attentionItems(withBadDebt, alerts).some(item => item.kind === "alert" && item.alert.code === "FINANCE_RECEIVABLE_OVERDUE")).toBe(true);

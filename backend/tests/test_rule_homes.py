@@ -133,6 +133,8 @@ def test_actions_write_only_declared_datasets(tmp_path):
         run("editPaymentNode", {"paymentNode": seeded["首期款"], "plannedAmount": "74000"})
         run("confirmPaymentReceived", {"paymentNode": seeded["验收尾款"], "actualAmount": "1000", "remainingDueDate": "2099-12-31"})
         run("setShortfallDueDate", {"paymentNode": seeded["验收尾款"], "remainingDueDate": "2099-12-30", "reason": "客户改期"})
+        run("correctPaymentReceipt", {"paymentNode": seeded["验收尾款"], "receivedAmount": "500", "reason": "核对 CRM，实际只到 500",
+                                      "remainingDueDate": "2099-12-29"})  # 10.9.0 (D104)
         run("deletePaymentNode", {"paymentNode": seeded["首期款"]})
 
         intervention = run("openIntervention", {"project": "WDR101", "title": "补充资源", "dueDate": "2026-12-31"}, "Intervention")

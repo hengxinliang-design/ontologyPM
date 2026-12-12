@@ -1014,10 +1014,11 @@ class ProjectRepository:
     def confirm_payment_node(
         self, project_number: str, payment_node_id: str, confirmed_by: str,
         actual_amount: Any | None = None, actual_date: str | None = None,
-        remaining_due_date: str | None = None,
+        remaining_due_date: str | None = None, source: str | None = None, finance_report_date: str | None = None,
     ) -> dict[str, Any]:
         """Confirms a receipt on a payment node (D71): all that is outstanding by default; a smaller amount leaves the
-        node 部分到账 with its shortfall and the date that is expected, and can be confirmed again later."""
+        node 部分到账 with its shortfall and the date that is expected, and can be confirmed again later. Every receipt
+        is kept as a payment_receipts row, and a partial one also records the shortfall's date (D103)."""
         today = self.today().isoformat()
         rules.ensure(rules.not_after_today(actual_date, today, "到账日期"))
         with self.database.connect() as connection:
@@ -1036,18 +1037,76 @@ class ProjectRepository:
             total = already + receipt
             complete = receipt >= outstanding
             received_on = actual_date or today
-            note = f"到账 {receipt:.2f} 元（{received_on}，确认人：{confirmed_by}）" if not complete or already else f"确认人：{confirmed_by}"
-            if not complete:
-                note += f"；缺口 {outstanding - receipt:.2f} 元，预计 {remaining_due_date} 到账"
-            notes = f"{row['notes']}\n{note}" if row["notes"] else note
+            now = self._now()
+            shortfall = Decimal("0") if complete else outstanding - receipt
+            # D103: the receipt itself is the record; the node keeps the running total and the latest date.
+            latest = max(received_on, row["actual_date"]) if already and row["actual_date"] else received_on
             connection.execute(
                 """
                 UPDATE payment_nodes SET actual_date=?, actual_amount=?, status=?, remaining_due_date=?,
-                    notes=?, updated_at=? WHERE payment_node_id=?
+                    updated_at=? WHERE payment_node_id=?
                 """,
-                (received_on, format(total, ".2f"), "paid" if complete else "partially_paid",
-                 None if complete else remaining_due_date, notes, self._now(), payment_node_id),
+                (latest, format(total, ".2f"), "paid" if complete else "partially_paid",
+                 None if complete else remaining_due_date, now, payment_node_id),
             )
+            connection.execute(
+                """
+                INSERT INTO payment_receipts (receipt_id, payment_node_id, project_number, amount, received_on, source,
+                    finance_report_date, shortfall_after, confirmed_by, confirmed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                ("rcpt_" + uuid.uuid4().hex[:16], payment_node_id, project_number, format(receipt, ".2f"), received_on,
+                 source or "manual", finance_report_date if source == "financeReport" else None,
+                 format(shortfall, ".2f"), confirmed_by, now),
+            )
+            if not complete:
+                self._record_shortfall_change(connection, row, remaining_due_date, shortfall, confirmed_by,
+                                              f"部分到账 {receipt:.2f} 元（{received_on}）", now)
+            connection.commit()
+        return self._row_by_id("payment_nodes", "payment_node_id", payment_node_id)
+
+    def correct_payment_node(
+        self, project_number: str, payment_node_id: str, corrected_amount: Any, reason: str, actor: str,
+        remaining_due_date: str | None = None,
+    ) -> dict[str, Any]:
+        """D104: a node confirmed for more than actually arrived (e.g. in full before partial receipts existed) is set
+        back to what arrived. The original receipts stay; a correction record with the negative difference is added,
+        and the node is partly received again (with its shortfall's date) or not received at all."""
+        today = self.today().isoformat()
+        with self.database.connect() as connection:
+            row = connection.execute(
+                f"SELECT * FROM payment_nodes WHERE payment_node_id=? AND project_number=? AND {ACTIVE_ROW}",
+                (payment_node_id, project_number),
+            ).fetchone()
+            if row is None:
+                raise KeyError("payment node not found")
+            rules.ensure(rules.receipt_correction(row["planned_amount"], row["actual_amount"], row["status"],
+                                                  corrected_amount, reason, remaining_due_date, today))
+            corrected = Decimal(_decimal_text(corrected_amount))
+            current = Decimal(row["actual_amount"] or "0")
+            planned = Decimal(row["planned_amount"] or "0")
+            now = self._now()
+            partial = corrected > 0
+            connection.execute(
+                """
+                UPDATE payment_nodes SET actual_amount=?, status=?, remaining_due_date=?, actual_date=?, updated_at=?
+                WHERE payment_node_id=?
+                """,
+                (format(corrected, ".2f"), "partially_paid" if partial else "planned",
+                 remaining_due_date if partial else None, row["actual_date"] if partial else None, now, payment_node_id),
+            )
+            connection.execute(
+                """
+                INSERT INTO payment_receipts (receipt_id, payment_node_id, project_number, amount, received_on, source,
+                    shortfall_after, confirmed_by, confirmed_at, notes)
+                VALUES (?, ?, ?, ?, ?, 'correction', ?, ?, ?, ?)
+                """,
+                ("rcpt_" + uuid.uuid4().hex[:16], payment_node_id, project_number, format(corrected - current, ".2f"), today,
+                 format(planned - corrected, ".2f"), actor, now, reason.strip()),
+            )
+            if partial:
+                self._record_shortfall_change(connection, row, remaining_due_date, planned - corrected, actor,
+                                              f"更正到账：{reason.strip()}", now)
             connection.commit()
         return self._row_by_id("payment_nodes", "payment_node_id", payment_node_id)
 
@@ -1063,14 +1122,31 @@ class ProjectRepository:
             if row is None:
                 raise KeyError("payment node not found")
             rules.ensure(rules.shortfall_due_date(row["status"], remaining_due_date, self.today().isoformat()))
-            note = f"缺口预计到账日期 {row['remaining_due_date'] or '未设置'} → {remaining_due_date}（{actor}{'：' + reason if reason else ''}）"
-            notes = f"{row['notes']}\n{note}" if row["notes"] else note
+            now = self._now()
             connection.execute(
-                "UPDATE payment_nodes SET remaining_due_date=?, notes=?, updated_at=? WHERE payment_node_id=?",
-                (remaining_due_date, notes, self._now(), payment_node_id),
+                "UPDATE payment_nodes SET remaining_due_date=?, updated_at=? WHERE payment_node_id=?",
+                (remaining_due_date, now, payment_node_id),
             )
+            shortfall = Decimal(row["planned_amount"] or "0") - Decimal(row["actual_amount"] or "0")
+            self._record_shortfall_change(connection, row, remaining_due_date, shortfall, actor, reason, now)
             connection.commit()
         return self._row_by_id("payment_nodes", "payment_node_id", payment_node_id)
+
+    def _record_shortfall_change(self, connection: Any, node: Any, to_date: str | None, shortfall: Decimal, actor: str,
+                                 reason: str | None, now: str) -> None:
+        """D103: one row each time the shortfall's expected date is set or moved; the previous date is kept."""
+        previous = node["remaining_due_date"] if node["status"] == "partially_paid" else None
+        if not to_date or previous == to_date:
+            return
+        connection.execute(
+            """
+            INSERT INTO payment_shortfall_changes (change_id, payment_node_id, project_number, from_date, to_date,
+                shortfall_amount, reason, changed_by, changed_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            ("sfc_" + uuid.uuid4().hex[:16], node["payment_node_id"], node["project_number"], previous, to_date,
+             format(shortfall, ".2f"), reason, actor, now),
+        )
 
     def update_payment_node(
         self, project_number: str, payment_node_id: str, payload: dict[str, Any]
@@ -1360,6 +1436,13 @@ class ProjectRepository:
         payments = self._rows_grouped(
             "payment_nodes", "project_number", "planned_date", project_numbers
         )
+        # D103: each node carries its receipts and shortfall date changes, oldest first.
+        receipts = self._rows_grouped("payment_receipts", "project_number", "received_on, confirmed_at", project_numbers)
+        changes = self._rows_grouped("payment_shortfall_changes", "project_number", "changed_at", project_numbers)
+        for project_number, rows in payments.items():
+            for row in rows:
+                row["receipts"] = [r for r in receipts.get(project_number, []) if r["payment_node_id"] == row["payment_node_id"]]
+                row["shortfall_changes"] = [c for c in changes.get(project_number, []) if c["payment_node_id"] == row["payment_node_id"]]
         payment_terms = self._rows_grouped(
             "payment_terms", "project_number", "created_at", project_numbers
         )

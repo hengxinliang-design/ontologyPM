@@ -5,7 +5,7 @@ version: v1
 definition:
   apiName: projectContract
   displayName: 项目与合同
-  description: 项目以及决定它的合同、商机、客户；成本对象按项目编号或商机编号归集投入。
+  description: 项目以及决定它的合同、商机、客户；成本对象按项目编号或商机编号归集投入；项目基线的变更、预算预警记录与项目经理的预计剩余人天估算。
   displayOrder: 1
   members: [Project, Contract, Opportunity, Customer, CostObject, BaselineChange, BudgetAlertEvent, RemainingEffortEstimate]
 ---
@@ -14,9 +14,9 @@ version: v1
 definition:
   apiName: deliveryPayment
   displayName: 交付与回款
-  description: 项目交付的里程碑、回款约定与回款节点、CRM 回款变动，以及针对项目的管理干预。
+  description: 项目交付的里程碑、回款约定与回款节点、CRM 回款变动、回款节点的每次到账记录与缺口日期调整、针对项目的管理干预，以及财务周报的应收、财务责任人、不再列出的发票与财务成本表的项目成本。
   displayOrder: 2
-  members: [Milestone, PaymentTerm, PaymentNode, Intervention, CrmReceiptChange, FinanceReceivable, FinanceOwner, FinanceDroppedInvoice, ProjectCost]
+  members: [Milestone, PaymentTerm, PaymentNode, PaymentReceipt, ShortfallDueChange, Intervention, CrmReceiptChange, FinanceReceivable, FinanceOwner, FinanceDroppedInvoice, ProjectCost]
 ---
 kind: ObjectTypeGroup
 version: v1

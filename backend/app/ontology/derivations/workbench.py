@@ -80,7 +80,7 @@ def crm_difference_item(projects: list[dict[str, Any]], show_amounts: bool) -> d
         return None
     parts = []
     for project in differing[:3]:
-        side = "CRM 尚未更新" if project["crm_receipt_check"] == "crm_behind" else "系统未确认到账"
+        side = "系统多于 CRM" if project["crm_receipt_check"] == "crm_behind" else "系统未确认到账"
         amount = abs(_decimal(project.get("crm_receipt_difference")))
         parts.append(f"{project['project_number']} {side}" + (f"，相差 ¥{amount:,.2f}" if show_amounts else ""))
     more = f" 等 {len(differing)} 个" if len(differing) > 3 else ""

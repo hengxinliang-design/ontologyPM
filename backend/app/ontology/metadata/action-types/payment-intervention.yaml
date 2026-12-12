@@ -50,7 +50,7 @@ version: v1
 definition:
   apiName: confirmPaymentReceived
   displayName: 确认回款到账
-  description: 管理人员确认回款到账，记录到账日期、金额和确认人。到账金额缺省为未到账的全部金额，全部到账后锁定；客户只付了一部分时填实际到账金额和缺口的预计到账日期，节点为「部分到账」，缺口纳入跟踪，之后可再次确认（D71）。
+  description: 管理人员确认回款到账，记录到账日期、金额和确认人，每次确认记一条到账记录（D103）。到账金额缺省为未到账的全部金额，全部到账后锁定；客户只付了一部分时填实际到账金额和缺口的预计到账日期，节点为「部分到账」，缺口纳入跟踪，之后可再次确认（D71）。
   objectType: PaymentNode
   targetParameter: paymentNode
   tone: confirm
@@ -60,9 +60,11 @@ definition:
     - {apiName: actualDate, displayName: 到账日期, type: date, description: 缺省为今天}
     - {apiName: remainingDueDate, displayName: 缺口预计到账日期, type: date, description: 本次到账少于未到账金额时必填（D71）}
     - {apiName: confirmedBy, displayName: 确认人, type: string, description: 缺省为当前登录用户}
+    - {apiName: receiptSource, displayName: 来源, type: enum, valueType: ReceiptSource, description: 缺省为手工确认；从财务周报的提示打开时为按财务周报（D103）}
+    - {apiName: financeReportDate, displayName: 依据的财务周报, type: date, description: 来源为按财务周报时，首次显示这笔到账的周报日期}
   permissions: [projects]
-  edits: [PaymentNode.status, PaymentNode.actualDate, PaymentNode.actualAmount, PaymentNode.remainingDueDate, PaymentNode.shortfallAmount, Project.receivedAmount, Project.paymentShortfallAmount]
-  writeback: [payment_nodes]
+  edits: [PaymentNode.status, PaymentNode.actualDate, PaymentNode.actualAmount, PaymentNode.remainingDueDate, PaymentNode.shortfallAmount, Project.receivedAmount, Project.paymentShortfallAmount, PaymentReceipt.*, ShortfallDueChange.*]
+  writeback: [payment_nodes, payment_receipts, payment_shortfall_changes]
   handler: confirmPayment
   submissionCriteria:
     - description: 回款尚未到账
@@ -80,9 +82,32 @@ definition:
 kind: ActionType
 version: v1
 definition:
+  apiName: correctPaymentReceipt
+  displayName: 更正到账
+  description: 回款节点确认的到账多于实际到账时（例如部分到账之前按全额确认、客户实际只付了一部分），把累计到账更正为实际金额。原到账记录保留，追加一条负数的更正记录并写明原因；节点回到部分到账（填写缺口预计到账日期）或未到账（更正为 0）。可以由 CRM 差异或财务周报的提示打开，也可以直接更正（D104）。
+  objectType: PaymentNode
+  targetParameter: paymentNode
+  tone: confirm
+  parameters:
+    - {apiName: paymentNode, displayName: 回款节点, type: object_ref, objectType: PaymentNode, required: true}
+    - {apiName: receivedAmount, displayName: 更正后累计到账金额, type: money, required: true, description: 实际已经到账的累计金额；须小于当前已到账、不小于 0}
+    - {apiName: reason, displayName: 原因, type: string, required: true, maxLength: 500, description: 如：蓝图款客户只付 35 万元，原按全额确认}
+    - {apiName: remainingDueDate, displayName: 缺口预计到账日期, type: date, description: 更正后仍有到账（大于 0）时必填，不早于今天}
+    - {apiName: confirmedBy, displayName: 更正人, type: string, description: 缺省为当前登录用户}
+  permissions: [projects]
+  edits: [PaymentNode.status, PaymentNode.actualAmount, PaymentNode.actualDate, PaymentNode.remainingDueDate, PaymentNode.shortfallAmount, Project.receivedAmount, Project.paymentShortfallAmount, PaymentReceipt.*, ShortfallDueChange.*]
+  writeback: [payment_nodes, payment_receipts, payment_shortfall_changes]
+  handler: correctPaymentReceipt
+  submissionCriteria:
+    - description: 只能更正已到账或部分到账的节点，只能改小、不小于 0，必须写原因；更正后仍有到账时填写不早于今天的缺口预计到账日期（D104）
+      rule: receiptCorrection
+---
+kind: ActionType
+version: v1
+definition:
   apiName: setShortfallDueDate
   displayName: 调整缺口预计到账日期
-  description: 部分到账的回款节点，客户改期支付剩余金额时调整缺口的预计到账日期；原因记入备注（D71）。
+  description: 部分到账的回款节点，客户改期支付剩余金额时调整缺口的预计到账日期；每次调整记一条缺口日期调整，保留原日期、新日期与原因（D71、D103）。
   objectType: PaymentNode
   targetParameter: paymentNode
   parameters:
@@ -90,8 +115,8 @@ definition:
     - {apiName: remainingDueDate, displayName: 缺口预计到账日期, type: date, required: true}
     - {apiName: reason, displayName: 原因, type: string, maxLength: 500}
   permissions: [projects]
-  edits: [PaymentNode.remainingDueDate, PaymentNode.notes]
-  writeback: [payment_nodes]
+  edits: [PaymentNode.remainingDueDate, ShortfallDueChange.*]
+  writeback: [payment_nodes, payment_shortfall_changes]
   handler: setShortfallDueDate
   submissionCriteria:
     - description: 只有部分到账的节点有缺口；日期不早于今天

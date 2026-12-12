@@ -14,7 +14,7 @@ definition:
   icon: history
   displayOrder: 23
   defaultOrder: changedAt
-  listProperties: [projectNumber, fieldLabel, kind, changedAt, actor]
+  listProperties: [projectNumber, kind, changedAt, actor]
   properties:
     - {apiName: changeId, displayName: 编号, type: string, sourceKind: system, source: 写入时生成}
     - {apiName: batchId, displayName: 批次号, type: string, sourceKind: system, source: 同一次保存的各字段共用}
@@ -47,7 +47,7 @@ definition:
   icon: alert
   displayOrder: 24
   defaultOrder: recordedAt
-  listProperties: [projectNumber, stage, level, utilizationPercent, recordedAt]
+  listProperties: [stage, level, utilizationPercent, recordedAt]
   properties:
     - {apiName: eventId, displayName: 编号, type: string, sourceKind: system, source: 写入时生成}
     - {apiName: projectNumber, displayName: 项目编号, type: string, sourceKind: system, source: 项目编号, searchable: true}

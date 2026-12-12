@@ -26,7 +26,7 @@ definition:
     - {apiName: receivedAmount, displayName: CRM 已回款, type: money, sourceKind: system, source: records.received_amount, marking: FINANCE, unit: yuan}
     - {apiName: invoicedAmount, displayName: 已开票, type: money, sourceKind: system, source: records.invoiced_amount, marking: FINANCE, unit: yuan}
     - {apiName: mergedFromOpportunity, displayName: 由商机转化, type: boolean, sourceKind: system, source: records.merged_from_opportunity}
-    - {apiName: crmOwner, displayName: CRM 负责人, type: string, sourceKind: system, source: records.owner, searchable: true}
+    - {apiName: crmOwner, displayName: 销售人员, type: string, sourceKind: system, source: records.owner, searchable: true}
     - {apiName: status, displayName: 状态, type: string, sourceKind: system, source: records.status}
     - {apiName: updatedAt, displayName: 源更新时间, type: datetime, sourceKind: system, source: records.updated_at}
 ---
@@ -57,7 +57,7 @@ definition:
     - {apiName: customerName, displayName: 客户, type: string, sourceKind: system, source: records.customer, searchable: true}
     - {apiName: category, displayName: 分类, type: string, sourceKind: system, source: records.category}
     - {apiName: totalAmount, displayName: 预计金额, type: money, sourceKind: system, source: records.total_amount, marking: FINANCE, unit: yuan}
-    - {apiName: crmOwner, displayName: CRM 负责人, type: string, sourceKind: system, source: records.owner, searchable: true}
+    - {apiName: crmOwner, displayName: 销售人员, type: string, sourceKind: system, source: records.owner, searchable: true}
     - {apiName: updatedAt, displayName: 源更新时间, type: datetime, sourceKind: system, source: records.updated_at}
 ---
 kind: ObjectType
@@ -87,7 +87,7 @@ definition:
     - {apiName: currentYearReceivedAmount, displayName: 本年签订合同的累计回款, type: money, sourceKind: derived, source: 本年度签订的合同/订单至今的 Σ records.received_amount（CRM 回款金额，按签约年度归集，不是本年到账）, marking: FINANCE, unit: yuan}
     - {apiName: currentYearInvoicedAmount, displayName: 本年签订合同的累计开票, type: money, sourceKind: derived, source: 本年度签订的合同/订单至今的 Σ records.invoiced_amount（CRM 开票金额，按签约年度归集）, marking: FINANCE, unit: yuan}
     - {apiName: latestSignedAt, displayName: 最近签订, type: date, sourceKind: derived, source: 该客户合同/订单签订日期的最大值（不含商机的预计签单日期）；没有合同时为空}
-    - {apiName: crmOwners, displayName: CRM 负责人, type: json, sourceKind: derived, source: distinct(records.owner)}
+    - {apiName: crmOwners, displayName: 销售人员, type: json, sourceKind: derived, source: distinct(records.owner)}
 ---
 kind: ObjectType
 version: v1

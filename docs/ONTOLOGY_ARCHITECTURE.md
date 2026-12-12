@@ -771,3 +771,44 @@ frontend/src/ontology/
 - 新增值类型 MarginRateBasis、CostEntryStatus。新增对象、关系、动作、属性与标记，升次版本 10.6.0。
 
 规模：26 个对象类型、5 个对象类型组、37 种关系、33 个动作、23 个函数、35 个值类型、3 个安全标记。构建包见 [2026-12-10-project-margin.yaml](./ontology-builds/2026-12-10-project-margin.yaml)。
+
+### 11.55 本体检查修正（v10.7.0）
+
+2026-12-12 按用户要求检查本体浏览器与本体模型（诊断、严格 lint、规则注册表与元数据交叉核对、预览库逐对象扫描、六个浏览器页面实测），共 11 项，全部修正。
+
+- 项目成本：未录入的一期（`costEntered` 为否）金额属性为空而不是 0（`rules` 的 projectCosts 数据源）；列表加「已录入成本」。
+- 管理干预：新判定 `notBeforeToday`（`maintenance_rules.not_before_today`），用于动作 `openIntervention` 的提交条件，AI 提案与策略分解改用同一函数、同一句提示。
+- 毛利率税率：只读运营口径 `defaultTaxRatePercent`，不再读 `project_settings.tax_rate_percent`（4.0.0 起无人维护）。
+- 显示名：`crmOwner`、`crmOwners` 一律「销售人员」；`OperatingPolicy.overloadConsecutiveMonths` 改为「过载判定连续月数」。apiName 不变。
+- 列表与分组：6 个对象类型的 listProperties 去掉标题属性；lint 新增「列表」检查；对象类型组「项目与合同」「交付与回款」说明写全成员。
+- 本体浏览器：动作按对象类型组分组（`groupActions(actions, objectTypeGroups)`）；函数页面补 `projectList`；`PRODUCT_RELEASES` 补齐并由测试对照 CHANGELOG.md。诊断的 verifiedBy 现在也认前端 vitest 用例名。
+- 只改显示名、说明、列表与新增提交条件，升次版本 10.7.0（新增提交条件会拒绝原来能保存的写入）。
+
+规模不变：26 个对象类型、5 个对象类型组、37 种关系、33 个动作、23 个函数、35 个值类型、3 个安全标记。构建包见 [2026-12-12-ontology-review.yaml](./ontology-builds/2026-12-12-ontology-review.yaml)。
+
+### 11.56 部分到账的全过程留痕（v10.8.0）
+
+需求基线 D103。用户以 SEY101「上线」为例：约定 376,225.80，财务全额开票，客户只付 188,112.90，系统仍是未到账。
+
+- 新表 `payment_receipts`（每次确认一条）与 `payment_shortfall_changes`（缺口日期每次设定或调整一条），对应新对象 PaymentReceipt、ShortfallDueChange（对象类型组「交付与回款」），关系 PaymentNode → receipts / shortfallDueChanges。
+- `project_repository.confirm_payment_node` 在同一事务里更新节点合计并写记录，部分到账时同时写缺口日期；`set_shortfall_due_date` 写调整记录。节点备注不再自动追加到账文字。
+- 迁移：`db._migrate` 给已到账、部分到账且没有记录的节点各插一条来源为 migrated 的合计记录，可重复执行。
+- 财务证据：`finance_receivables.week_context` 新增 `received_history`（每张发票每期周报的已收）；`derivations/finance.receipt_evidence` 算出每周增加、已确认、未确认与首次显示日期，放进节点的 `finance_invoice`；未确认大于 0 时加提醒 FINANCE_RECEIPT_UNCONFIRMED（带 payment_node_id）与 `Project.financeUnconfirmedReceiptAmount`。
+- 动作 `confirmPaymentReceived` 新参数 `receiptSource`、`financeReportDate`，修改范围与写回加入两张新表；`setShortfallDueDate` 写回 `payment_shortfall_changes`。
+- 前端：计划行显示已收/待收与未确认提示，「按财务周报确认到账」打开预填表单；每个节点有折叠的「回款过程」。
+- 新增对象、关系、属性与动作参数，升次版本 10.8.0。
+
+规模：28 个对象类型、5 个对象类型组、39 种关系、33 个动作、23 个函数、36 个值类型、3 个安全标记。构建包见 [2026-12-12-partial-receipt-trail.yaml](./ontology-builds/2026-12-12-partial-receipt-trail.yaml)。
+
+### 11.57 更正多确认的到账与按 CRM 推算（v10.9.0）
+
+需求基线 D104。用户指出新宏昌（XHC101）蓝图款也只付了一部分：该节点在部分到账功能上线前按全额确认，CRM 只有 350,000，财务周报因发票已收清不再列出。
+
+- 动作 `correctPaymentReceipt`（提交条件 `receiptCorrection`，`maintenance_rules.receipt_correction`）；`project_repository.correct_payment_node` 在同一事务里改节点、追加来源为 correction 的负数到账记录，部分到账时写缺口日期调整。`payment_receipts.source` 的 CHECK 加入 correction，`db._migrate` 重建 10.8.0 建的表。
+- 推算：`maintenance_rules.crm_receipt_allocation` 把 CRM 已回款按计划日期依次分配；`derivations/project` 在 crm_behind 时得出每个多确认节点的 `crm_allocation`，加提醒 CRM_RECEIPT_OVER_CONFIRMED（带 payment_node_id）与 `Project.crmOverConfirmedNodes`。
+- 值类型 CrmReceiptCheck 的 crm_behind 改显示名「系统多于 CRM」，ReceiptSource 增加 correction；首页、项目页的说明给出两种可能。
+- 前端：`CorrectionForm`（CRM 推算值预填）；已完成节点有「更正到账」，有待核对节点时「已完成」区块默认展开并在摘要中说明；回款过程把更正单列一行。
+- 新增动作、属性与取值，升次版本 10.9.0。
+
+规模：28 个对象类型、5 个对象类型组、39 种关系、34 个动作、23 个函数、36 个值类型、3 个安全标记。构建包见 [2026-12-12-receipt-correction.yaml](./ontology-builds/2026-12-12-receipt-correction.yaml)。
+

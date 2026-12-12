@@ -86,6 +86,12 @@ export function attentionItems(project: ProjectDetail, alerts: Alert[]): Attenti
     else others.push(alert);
   }
 
+  // D103: finance shows money on a node that is not confirmed — the item belongs to that node.
+  for (const alert of others.filter(item => item.code === "FINANCE_RECEIPT_UNCONFIRMED" || item.code === "CRM_RECEIPT_OVER_CONFIRMED")) {
+    const group = [...groups.values()].find(item => item.payment?.payment_node_id === alert.payment_node_id);
+    if (group) { group.alerts.push(alert); others.splice(others.indexOf(alert), 1); }
+  }
+
   // D77 matched invoices: when every overdue invoice belongs to a node listed here (and nothing is bad debt),
   // the finance alert is told inside that node rather than as an eighth item.
   const finance = others.find(alert => alert.code === "FINANCE_RECEIVABLE_OVERDUE");

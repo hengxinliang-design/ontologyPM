@@ -32,7 +32,7 @@ definition:
     - {apiName: weekReceivedAmount, displayName: 本周回款, type: money, sourceKind: system, source: 财务表「本周回款」, marking: FINANCE, unit: yuan}
     - {apiName: monthReceivedAmount, displayName: 本月回款, type: money, sourceKind: system, source: 财务表「本月回款」, marking: FINANCE, unit: yuan}
     - {apiName: ownerName, displayName: 责任人, type: string, sourceKind: system, source: 财务表「责任人」（中文名）, searchable: true}
-    - {apiName: crmOwner, displayName: CRM 所有者, type: string, sourceKind: derived, source: 责任人在财务责任人对照中确认的 CRM 所有者；未确认为空（D80）}
+    - {apiName: crmOwner, displayName: 销售人员, type: string, sourceKind: derived, source: 责任人在财务责任人对照中确认的 CRM 所有者；未确认为空（D80）}
     - {apiName: notes, displayName: 财务备注, type: string, sourceKind: system, source: 财务表「备注」，例如未付原因}
     - {apiName: sharedInvoice, displayName: 多项目共用发票, type: boolean, sourceKind: derived, source: 财务项目代码写成「A/B」（D79）}
     - {apiName: countedInTotals, displayName: 计入部门合计, type: boolean, sourceKind: derived, source: 共用发票只在第一个代码上计入部门合计（D79）}
@@ -55,10 +55,10 @@ definition:
   icon: users
   displayOrder: 21
   defaultOrder: ownerName
-  listProperties: [ownerName, crmOwner, suggestedCrmOwner, lineCount]
+  listProperties: [crmOwner, suggestedCrmOwner, lineCount]
   properties:
     - {apiName: ownerName, displayName: 责任人, type: string, sourceKind: system, source: 财务表「责任人」, searchable: true}
-    - {apiName: crmOwner, displayName: CRM 所有者, type: string, sourceKind: manual, source: finance_owner_map.crm_owner；管理员确认的对照}
+    - {apiName: crmOwner, displayName: 销售人员, type: string, sourceKind: manual, source: finance_owner_map.crm_owner；管理员确认的对照}
     - {apiName: suggestedCrmOwner, displayName: 建议的 CRM 所有者, type: string, sourceKind: derived, source: 该责任人的发票所属项目中出现最多的 CRM 所有者}
     - {apiName: confirmed, displayName: 已确认, type: boolean, sourceKind: derived, source: 已维护 CRM 所有者}
     - {apiName: lineCount, displayName: 发票数, type: integer, sourceKind: derived, source: 最新一期中该责任人的发票行数, unit: count}

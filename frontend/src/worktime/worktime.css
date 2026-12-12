@@ -57,7 +57,7 @@
 .wt-list-head p { margin: 2px 0 0; color: var(--text-secondary); font-size: var(--fs-xs); }
 .wt-list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .wt-list-tools input[type="search"] { width: 170px; height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; font-size: var(--fs-sm); }
-.wt-table { width: 100%; min-width: 760px; border-collapse: collapse; }
+.wt-table { width: 100%; min-width: 600px; border-collapse: collapse; }
 .wt-table th { padding: 10px 14px; border-bottom: 1px solid var(--line); background: #f3f6fb; color: var(--text-secondary); font-size: var(--fs-xs); font-weight: 600; text-align: left; white-space: nowrap; }
 .wt-table td { padding: 10px 14px; border-bottom: 1px solid var(--line-subtle); font-size: var(--fs-sm); vertical-align: middle; }
 .wt-table .num { text-align: right; font-variant-numeric: tabular-nums; }

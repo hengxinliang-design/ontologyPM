@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  breakingLines, functionPages, functionsForType, groupActions, groupFunctions, mergeAuditRows, permissionText,
+  breakingLines, functionPages, functionsForType, groupActions, groupFunctions, mergeAuditRows, PRODUCT_RELEASES, permissionText,
   readableChanges, sourceMix, typeGroups, typeMatches
 } from "./browserModel";
 import type { ActionLogEntry, OntologyActionType, OntologyFunction, OntologyObjectType, OntologyProperty, OntologySchema, SourceKind, VersionDiff } from "./types";
@@ -44,10 +45,27 @@ describe("labels and grouping", () => {
     expect(functionPages("workingCalendar")).toEqual(["PM Assistant"]);
   });
 
-  it("groups actions by the object they act on", () => {
-    const actions = [["a", "Project"], ["b", "PaymentNode"], ["c", "Milestone"], ["d", "AiStrategyNote"], ["e", "Somewhere"]]
+  it("groups actions by the object type group of the object they act on", () => {
+    const actions = [["a", "Project"], ["b", "PaymentNode"], ["c", "FinanceDroppedInvoice"], ["d", "AiStrategyNote"], ["e", "Somewhere"]]
       .map(([apiName, objectType]) => ({ apiName, objectType }) as OntologyActionType);
-    expect(groupActions(actions).map(g => [g.label, g.items.length])).toEqual([["项目", 1], ["里程碑与回款", 2], ["AI 写回", 1], ["其他", 1]]);
+    const typeGroups = [
+      { apiName: "projectContract", displayName: "项目与合同", description: "", members: ["Project"] },
+      { apiName: "deliveryPayment", displayName: "交付与回款", description: "", members: ["PaymentNode", "FinanceDroppedInvoice"] },
+      { apiName: "aiWriteback", displayName: "AI 写回", description: "", members: ["AiStrategyNote"] }
+    ];
+    expect(groupActions(actions, typeGroups).map(g => [g.label, g.items.length])).toEqual([["项目与合同", 1], ["交付与回款", 2], ["AI 写回", 1], ["其他", 1]]);
+  });
+
+  it("names the product release of every ontology version in CHANGELOG.md", () => {
+    const changelog = readFileSync(decodeURIComponent(new URL("../../../CHANGELOG.md", import.meta.url).pathname), "utf8");
+    const first = new Map<string, string>();
+    const rows = [...changelog.matchAll(/^\| (v1\.\d+\.\d+) \| (\d+\.\d+\.\d+) \|/gm)].map(m => [m[2], m[1]] as const);
+    const order = (v: string) => v.replace(/^v/, "").split(".").map(Number);
+    const earlier = (a: string, b: string) => { const [x, y] = [order(a), order(b)]; return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; };
+    for (const [ontology, product] of rows) if (!first.has(ontology) || earlier(product, first.get(ontology)!) < 0) first.set(ontology, product);
+    expect(first.size).toBeGreaterThan(20);
+    expect(Object.fromEntries([...first].filter(([v]) => earlier(v, "7.4.0") >= 0))).toEqual(PRODUCT_RELEASES);
+    expect(functionPages("projectList")).toEqual(["项目管理", "PM Assistant"]);
   });
 
   it("counts sources, the actions that edit manual data, and the functions about a type", () => {

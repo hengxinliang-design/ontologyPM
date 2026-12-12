@@ -55,12 +55,12 @@ def test_counted_reminders_follow_the_projects_of_their_severity():
         ("critical", "project"), ("warning", "confirmation_gap"), ("info", "crm_difference"), ("info", "operating_cost")]
     gap, crm, costs = result["items"][1:]
     assert gap["title"] == "2 个项目有审批中的工时" and "最多 15.00 人天（B02）" in gap["detail"]
-    assert crm["detail"] == "C03 CRM 尚未更新，相差 ¥117,979.40" and crm["action"]["filter"] == {"paymentFollowUp": "crm_difference"}
+    assert crm["detail"] == "C03 系统多于 CRM，相差 ¥117,979.40" and crm["action"]["filter"] == {"paymentFollowUp": "crm_difference"}
     assert costs["title"] == "2026 年经营成本还没有录入"
     assert result["severity_counts"] == {"critical": 1, "warning": 1, "info": 2} and result["total_items"] == 4
 
     hidden = workbench(facts, [], show_amounts=False, cost_year=None, cost_months=0, limit=8)
-    assert hidden["items"][-1]["detail"] == "C03 CRM 尚未更新", "no finance access: no amounts"
+    assert hidden["items"][-1]["detail"] == "C03 系统多于 CRM", "no finance access: no amounts"
     assert hidden["total_items"] == 3, "no 部门经营 access: no cost item"
     cut = workbench(facts, [], show_amounts=True, cost_year=2026, cost_months=0, limit=2)
     assert len(cut["items"]) == 2 and cut["total_items"] == 4, "limit cuts the list, total keeps the count"
@@ -91,7 +91,7 @@ def test_the_workbench_function_on_the_example_data(tmp_path):
 
         confirm(client, "首期款")
         crm = next(i for i in run(client, limit=50)["items"] if i["kind"] == "crm_difference")
-        assert "TPL149 CRM 尚未更新，相差 ¥74,950.00" in crm["detail"]
+        assert "TPL149 系统多于 CRM，相差 ¥74,950.00" in crm["detail"]
         assert result["setup"]["total"] > 0 and {r["requirement"] for r in result["setup"]["requirements"]} >= {"setContractType"}
         assert set(result["freshness"]) == {"contracts_uploaded_at", "opportunities_uploaded_at", "worktime_until"}
         assert result["payments"]["receivable_amount"] is not None and result["payments"]["unbilled_amount"] is not None
@@ -108,7 +108,7 @@ def test_a_viewer_without_finance_access_sees_no_amounts(tmp_path):
         result = run(client, viewer, limit=50)
         assert result["payments"]["receivable_amount"] is None and result["payments"]["shortfall_amount"] is None
         crm = next(i for i in result["items"] if i["kind"] == "crm_difference")
-        assert "¥" not in crm["detail"] and "TPL149 CRM 尚未更新" in crm["detail"]
+        assert "¥" not in crm["detail"] and "TPL149 系统多于 CRM" in crm["detail"]
         assert not any(i["kind"] == "operating_cost" for i in result["items"]), "经营成本 belongs to 部门经营"
 
 

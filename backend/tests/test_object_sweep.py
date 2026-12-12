@@ -56,6 +56,11 @@ def test_every_object_type_opens_with_links_and_actions(tmp_path):
         from test_project_margin import cost_workbook, upload_costs
         upload_costs(client, cost_workbook(rows=[["WDR101", "1000", "0", "0", None, "100", None, None, None, None, None, "100"]]))
         apply(client, "estimateRemainingEffort", {"project": "WDR101", "remainingPersonDays": "5", "reason": "测试估算"})
+        # 10.8.0 (D103): a partial receipt leaves a PaymentReceipt and a ShortfallDueChange.
+        node = next(o for o in client.get("/api/v1/ontology/objects/PaymentNode?pageSize=200").json()["data"]
+                    if o["properties"]["status"] != "paid" and float(o["properties"]["plannedAmount"]) > 1)
+        apply(client, "confirmPaymentReceived", {"paymentNode": node["primaryKey"], "actualAmount": "1.00",
+                                                 "remainingDueDate": "2999-12-31"})
 
         opened = set()
         for definition in ontology.object_types:

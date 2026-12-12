@@ -1,0 +1,64 @@
+# 本体构建包（发布稿）：更正多确认的到账，以及按 CRM 已回款推算多确认的节点。本体 10.9.0（新动作、属性、取值，升次版本）。
+# 依据：用户 2026-12-12 指出新宏昌（XHC101）蓝图款也只付了一部分，要求逻辑不要写死、核对本体。核对发现：XHC101 的
+# 「蓝图确认」（20%，467,979.40）在 2026-11-20 部分到账功能上线前按全额确认，CRM 已回款 1,051,969.10 = 启动款
+# 701,969.10 + 350,000.00，实际少 117,979.40；财务周报因发票已收清不再列出，10.8.0 的财务提示无从发现；已到账节点锁定、
+# 到账记录不能修改，系统没有更正途径；D72 把「系统多于 CRM」一律说成「CRM 尚未更新」。用户选择「两项都做」。需求基线 D104。
+kind: OntologyBuild
+stage: release
+topic: 「更正到账」追加负数更正记录、节点回到部分到账；系统确认多于 CRM 时按计划顺序推算多确认的节点并提示；「系统多于 CRM」不再假定是 CRM 滞后
+ontologyVersion: 10.9.0
+date: 2026-12-12
+scope:
+  - CQ-C1 一个按全额确认、实际只到一部分的回款节点，怎么改回实际金额，原来的确认还看得到吗？
+  - CQ-C2 系统确认的到账多于 CRM 时，最可能是哪个节点多确认、多了多少？
+  - CQ-C3 「系统多于 CRM」时项目经理该做什么：提醒 CRM 补录，还是更正系统？
+
+rules:
+  - id: R1
+    statement: 动作「更正到账」（correctPaymentReceipt）作用于已到账或部分到账的节点，填更正后的累计到账金额（须小于当前已到账、不小于 0）与原因（必填）。原到账记录保留，追加一条来源为「更正」的到账记录，金额为负的差额、说明为原因、确认后缺口为计划 − 更正后金额；更正后大于 0 时节点为部分到账，须填写不早于今天的缺口预计到账日期，并记一条缺口日期调整；更正为 0 时节点回到未到账。到账次数与首次到账日期不计更正记录。
+    basis: D104；XHC101 蓝图确认按全额确认，实际 350,000；已到账节点锁定、记录只增不改，原先没有任何更正途径（10.8.0 例外表 R1 第一条）。
+    acceptance: 467,979.40 全额已到账的节点更正为 350,000（原因「客户只付 35 万」、缺口预计日期为将来）后，节点为部分到账、到账金额 350,000、缺口 117,979.40；到账记录有原全额一条与更正 −117,979.40 一条；缺口日期调整一条；到账次数仍为 1。不写原因、改大或改成负数、缺日期均被拒绝；未到账的节点不能更正；更正为 0 后节点为未到账且无缺口日期。
+    verifiedBy: [test_an_over_confirmed_node_is_corrected_and_the_first_receipt_stays, test_a_correction_needs_a_reason_and_only_goes_down]
+    ontology: [correctPaymentReceipt, PaymentReceipt.source, PaymentNode.receiptCount]
+  - id: R2
+    statement: 系统确认的到账多于 CRM 已回款时，把 CRM 已回款按计划日期依次分配到各节点（每个不超过计划金额）；确认金额超过分配金额的节点提示 CRM_RECEIPT_OVER_CONFIRMED（关注级，进入需要处理，不是风险原因），写明 CRM 已回款、按 CRM 应到账、系统确认、多出金额，并说明也可能是 CRM 未更新；节点带出推算的应到账，供「更正到账」预填。Project.crmOverConfirmedNodes 为这类节点数。系统不自动更正。
+    basis: D104（用户选择提示 + 人工确认，与 D103 同一原则）；CRM 是回款的记录（D72），财务周报看不到已收清的发票。
+    acceptance: XHC101 同样的数据（启动 701,969.10、蓝图 467,979.40 都已确认，CRM 已回款 1,051,969.10）得出：蓝图确认应到账 350,000.00、系统确认 467,979.40、多 117,979.40，启动款不提示；Project.crmOverConfirmedNodes = 1；风险原因不变。更正蓝图为 350,000 后提示消失、CRM 比对为一致。
+    verifiedBy: [test_crm_received_is_laid_over_the_nodes_to_find_the_over_confirmed_one]
+    ontology: [Project.crmOverConfirmedNodes, Project.crmReceiptCheck]
+  - id: R3
+    statement: CRM 回款比对「系统多于 CRM」（crm_behind）的显示名由「CRM 尚未更新」改为「系统多于 CRM」，页面与首页的说明同时给出两种可能（CRM 未更新、按全额确认了部分到账）。取值的 apiName 不变。
+    basis: D72 假定 CRM 一定滞后，XHC101 是系统多确认；只说一种可能会误导项目经理去催 CRM。
+    acceptance: 值类型 CrmReceiptCheck 的 crm_behind 显示「系统多于 CRM」；首页提醒为「C03 系统多于 CRM，相差 ¥117,979.40」；项目页说明含「也可能是按全额确认了部分到账」。
+    verifiedBy: [test_crm_received_is_laid_over_the_nodes_to_find_the_over_confirmed_one, "says which side is behind, with the figures"]
+    ontology: [Project.crmReceiptCheck]
+
+exceptions:
+  - rule: R1
+    case: 少确认了（实际到账多于系统确认）。
+    handling: 不用更正，按「确认回款到账」再记一笔到账。
+    basis: 更正只处理多确认；钱多到了是新的到账事实。
+  - rule: R1
+    case: 到账日期填错、金额没错。
+    handling: 本次不提供改日期；可先更正为 0 再按正确日期重新确认，两次操作都有记录。
+    basis: 用户的例子都是金额问题；单独改日期的需求另行确认。
+  - rule: R1
+    case: 更正记录的到账年度。
+    handling: 更正记录的到账日期为更正当天，到账年度按当天；跨年更正时按年统计以原记录与更正记录相加为准。
+    basis: 更正发生在当天，原到账的年份事实不改。
+  - rule: R2
+    case: 客户不按计划顺序付款（例如先付维保款）。
+    handling: 推算按计划日期顺序，可能指错节点；提示写明「按计划日期依次分配」，由项目经理核对，系统不自动更正。
+    basis: CRM 只有项目级的已回款合计，没有到账对应的节点。
+  - rule: R2
+    case: CRM 确实还没录入新到的回款。
+    handling: 提示同样出现；项目经理核对后不更正，提醒 CRM 补录，CRM 更新后提示自然消失。
+    basis: 两种原因数据上无法区分，需要人确认。
+  - rule: R2
+    case: 计划金额四舍五入，系统确认比 CRM 多几分钱。
+    handling: 同样按差额推算，会提示多几分钱的节点；项目经理可更正或忽略（CRM 多于系统的几分钱差额不触发本提示）。
+    basis: 推算不设容差，避免掩盖真实差额；分角级差额在提示中一眼可见。
+  - rule: R3
+    case: 已有的 PM Assistant 对话或文档里写的「CRM 尚未更新」。
+    handling: 不追改历史文字；之后的回答按新的显示名。
+    basis: 只改显示名，取值不变，历史记录保持原样。

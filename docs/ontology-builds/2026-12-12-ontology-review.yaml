@@ -1,0 +1,91 @@
+# 本体构建包（发布稿）：本体检查后的修正。本体 10.7.0（新增提交条件、改显示名与派生口径，升次版本）。
+# 依据：用户 2026-12-12 要求检查本体浏览器模块与本体模型设计，「确保 ontology 建设的正确性」；检查（诊断、严格 lint、
+# 规则注册表与元数据交叉核对、预览库逐对象扫描、本体浏览器六个页面实测）发现 11 项，用户回复「Fix all 11」。
+kind: OntologyBuild
+stage: release
+topic: 本体检查修正：未录入成本的金额为空、管理干预截止日期统一校验、毛利率税率口径、一个概念一个显示名、列表列与对象类型组说明、本体浏览器的动作分组/函数页面/版本标注
+ontologyVersion: 10.7.0
+date: 2026-12-12
+scope:
+  - CQ-R1 本体浏览器和 PM Assistant 读到的项目成本，能不能把「财务没有录入」与「成本为 0」分开？
+  - CQ-R2 管理干预不论直接发起、经 AI 提案批准还是由部门策略分解，截止日期规则是否一致？
+  - CQ-R3 项目毛利率去税用的是哪个税率，这个税率在哪里维护？
+  - CQ-R4 同一个概念（销售人员）在各对象上是否同名；同名的两个属性是否是同一个意思？
+  - CQ-R5 本体浏览器的对象列表、对象类型组说明、动作分组、函数用在哪些页面、版本对应的产品版本是否与元数据和代码一致？
+
+rules:
+  - id: R1
+    statement: 项目成本（ProjectCost）中未录入（各类成本格全空，costEntered = 否）的一期，已发生成本、各类成本、小计差额、本期成本都为空，而不是 0；已回款、已开票、合同金额仍是财务表的数字。对象列表显示「已录入成本」一列。
+    basis: D102（成本表手工填写，空白不当作 0）；检查发现本体浏览器的项目成本列表把 SEY104 显示为「已发生成本 ¥0.00」，与 D102 矛盾。
+    acceptance: 导入截图同样的表后，SEY104 的项目成本 costEntered = 否，costTotal、laborCost、travelCost、otherCost、categoryDifference、periodCost 为空，receivedAmount 为 51,675.00；SEY103 的 costTotal 仍为 247,451.97、差旅费为 0.00。
+    verifiedBy: [test_a_cost_row_not_entered_has_no_amounts]
+    ontology: [ProjectCost.costTotal, ProjectCost.costEntered, ProjectCost.periodCost]
+  - id: R2
+    statement: 管理干预的截止日期不能早于今天，三条路径同一条规则、同一句提示：动作「发起管理干预」（新提交条件 notBeforeToday）、AI 提案的干预、部门策略分解到项目。
+    basis: 检查发现「发起管理干预」没有任何提交条件，可以登记已经过期的干预，而 AI 路径拒绝（经验 L10、L34：两条写入路径各写一套校验）。
+    acceptance: 「发起管理干预」截止日期为昨天被拒绝，提示「截止日期不能早于今天（今天的日期）」；为今天可以保存；AI 提案的干预截止日期为昨天同样被拒绝。
+    verifiedBy: [test_an_intervention_cannot_be_due_before_today_however_it_is_opened, test_a_suggestion_needs_facts_that_hold_and_that_the_submitter_may_see, test_overdue_interventions_are_reminders_not_risk]
+    ontology: [openIntervention, submitAiProposal, Intervention.dueDate]
+  - id: R3
+    statement: 项目毛利率（当前、上限、预计完工）的收入一律按运营口径的增值税率去税（系统设置，默认 6%）。项目税率自 4.0.0 起不再维护，数据库里残留的项目税率不再读取；说明与构建包不再写「项目税率」。
+    basis: 检查发现 10.6.0 的口径写「税率取项目税率，未设为默认税率」，但没有任何动作或页面能设置项目税率（预览库 7 条项目设置都为空），口径说明与可维护性不符。
+    acceptance: SEY103 的项目设置残留税率 13% 时，毛利率仍按 6% 计算（当前毛利率 25.1%）；把运营口径增值税率改为 9% 后，SEY103 的毛利率按 9% 去税。
+    verifiedBy: [test_the_margin_uses_the_policy_tax_rate_not_a_leftover_project_rate]
+    ontology: [Project.currentMarginPercent, OperatingPolicy.defaultTaxRatePercent]
+  - id: R4
+    statement: 一个概念一个显示名。CRM 所有者（records.owner）在项目、合同、商机、客户、财务应收、财务责任人上都显示为「销售人员」（原为销售人员 / CRM 负责人 / CRM 所有者三种）；运营口径的阈值 overloadConsecutiveMonths 改名「过载判定连续月数」，与员工的观测值「连续过载月数」区分。只改显示名，apiName 不变。
+    basis: 本体原则 5「一个概念一个名字；销售人员就是 crmOwner」；检查发现三个显示名指同一个字段、一个显示名指两个意思。
+    acceptance: 元数据中所有 crmOwner、crmOwners 的显示名都是「销售人员」；OperatingPolicy.overloadConsecutiveMonths 显示为「过载判定连续月数」，Employee.consecutiveOverloadMonths 仍为「连续过载月数」。
+    verifiedBy: [test_one_concept_one_label]
+    ontology: [Project.crmOwner, Contract.crmOwner, FinanceOwner.crmOwner, OperatingPolicy.overloadConsecutiveMonths]
+  - id: R5
+    statement: 对象列表的列不重复标题（列表第一列已是标题），新增 lint 检查「列表」：listProperties 含标题属性即报。本次去掉基线变更、预算预警记录、项目成本、预计剩余人天估算、经营成本、财务责任人 6 个对象的重复列。对象类型组「项目与合同」「交付与回款」的说明写出全部成员（基线变更、预算预警、预计剩余人天；财务应收、财务责任人、不再列出的发票、项目成本）。
+    basis: 经验 L57（AI 建议列表两列都是标题）第二次出现，按升级规则升为 lint 检查；对象类型组说明供读者与 PM Assistant 理解分组，10.1.0 以来新成员没有写进说明。
+    acceptance: 真实元数据 lint 没有「列表」问题；把 projectNumber 加回项目成本的 listProperties 后 lint 报 ProjectCost；两个组的说明包含上述成员名。
+    verifiedBy: [test_lint_flags_a_list_that_repeats_the_title, test_every_group_description_names_its_newer_members]
+    ontology: [ProjectCost, BaselineChange, RemainingEffortEstimate]
+  - id: R6
+    statement: 本体浏览器不再手写会过期的清单：动作按其对象所属的对象类型组分组（原为手写的对象 → 分组表，「核对不再列出的发票」落在「其他」）；「用在哪些页面」补上项目管理页调用的 projectList；版本对应的产品版本补齐 7.4.0–10.6.0，并有测试按 CHANGELOG.md 核对，发布时漏改即测试失败。
+    basis: 检查发现三张手写表自 v1.55.0 起没有随功能更新。
+    acceptance: 动作「核对不再列出的发票」归在「交付与回款」；函数 projectList 的页面为「项目管理、PM Assistant」；版本对照与 CHANGELOG.md 中每个本体版本最早的产品版本完全一致（7.4.0 起）。
+    verifiedBy: [groups actions by the object type group of the object they act on, names the product release of every ontology version in CHANGELOG.md]
+    ontology: [reviewFinanceDroppedInvoice, projectList]
+
+exceptions:
+  - rule: R1
+    case: 只填了小计、各类成本全空的一行。
+    handling: 小计不为 0 即为已录入（D102），金额照常显示，差额按 R1（10.6.0）列出。
+    basis: 小计是财务给出的口径。
+  - rule: R1
+    case: 项目经理（没有部门经营菜单）查看未录入的一期。
+    handling: 各类成本本来就因 COST_DETAIL 脱敏；已发生成本为空（未录入），不是脱敏，页面同样显示「—」。
+    basis: 两种原因结果相同，不需要区分；毛利卡片另有「没有录入成本」的说明。
+  - rule: R2
+    case: 需要补登一项早已发生、已经逾期的问题。
+    handling: 截止日期填今天或之后的整改日期，在备注里写明问题发生的时间。
+    basis: 截止日期是要求完成的日期；登记时已过期的干预一出现就是逾期，没有跟踪意义。
+  - rule: R2
+    case: 已有的干预截止日期早于今天（逾期）。
+    handling: 不受影响；更新干预状态不检查截止日期，逾期照常标出。
+    basis: 规则只管登记时的截止日期。
+  - rule: R3
+    case: 将来确需按项目使用不同税率（例如 13% 的硬件合同）。
+    handling: 先在需求基线确认，再给「设置项目」加税率参数并恢复读取；本次不保留读取残留值的路径。
+    basis: 读一个没有人能维护、也看不到的值，结果无法解释。
+  - rule: R4
+    case: 业务页面（如 CRM 数据查询、系统设置的财务责任人对照）自己写的列名。
+    handling: 本次只统一本体显示名（本体浏览器与 PM Assistant 读取）；页面文字维持现状，后续改版时按本体显示名。
+    basis: 页面文字不来自本体元数据，改动范围另计。
+  - rule: R4
+    case: 商机 Opportunity.probability 与成本对象 CostObject.winProbability 是同一个字段，apiName 不同。
+    handling: 显示名都是「赢率」，apiName 不改。
+    basis: 改 apiName 是破坏性变更（升主版本），会影响 PM Assistant 已有的对象集查询；收益不足。
+  - rule: R5
+    case: 标题本身是项目编号的对象（项目成本、预算预警记录、预计剩余人天估算）。
+    handling: 标题列已显示项目编号，列表不再重复；所属项目的名称在对象详情的关系中查看。
+    basis: 与 L57 同一做法。
+  - rule: R6
+    case: 本体版本只在开发中登记、没有随产品发布（如 9.4.0、10.7.0 在发布前）。
+    handling: 不在版本对照里；9.4.0 继续标「发布前替换」，10.7.0 在发布时随 CHANGELOG 一起补。
+    basis: 版本对照只记录真实发布。
+supersededBy: 2026-12-12-partial-receipt-trail.yaml

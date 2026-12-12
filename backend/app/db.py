@@ -251,6 +251,37 @@ CREATE TABLE IF NOT EXISTS project_effort_estimates (
     estimated_on TEXT NOT NULL
 );
 
+-- D103: every confirmed receipt on a payment node, so a partial receipt and the later rest are both kept.
+-- payment_nodes.actual_amount is their sum and actual_date the latest; source says who prompted it.
+CREATE TABLE IF NOT EXISTS payment_receipts (
+    receipt_id TEXT PRIMARY KEY,
+    payment_node_id TEXT NOT NULL,
+    project_number TEXT NOT NULL,
+    amount TEXT NOT NULL,
+    received_on TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'financeReport', 'migrated', 'correction')),
+    finance_report_date TEXT,
+    shortfall_after TEXT NOT NULL DEFAULT '0.00',
+    confirmed_by TEXT NOT NULL,
+    confirmed_at TEXT NOT NULL,
+    notes TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_payment_receipts_node ON payment_receipts(payment_node_id, received_on);
+
+-- D103: each time a shortfall's expected date is set (on a partial receipt) or moved, with the reason.
+CREATE TABLE IF NOT EXISTS payment_shortfall_changes (
+    change_id TEXT PRIMARY KEY,
+    payment_node_id TEXT NOT NULL,
+    project_number TEXT NOT NULL,
+    from_date TEXT,
+    to_date TEXT NOT NULL,
+    shortfall_amount TEXT NOT NULL,
+    reason TEXT,
+    changed_by TEXT NOT NULL,
+    changed_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_payment_shortfall_changes_node ON payment_shortfall_changes(payment_node_id, changed_at);
+
 -- D80: finance's Chinese 责任人 mapped to the CRM owner (confirmed by an administrator).
 CREATE TABLE IF NOT EXISTS finance_owner_map (
     owner_name TEXT PRIMARY KEY,
@@ -762,6 +793,8 @@ OBJECT_DATASETS = (
     "project_cost_imports",
     "project_costs",
     "project_effort_estimates",
+    "payment_receipts",
+    "payment_shortfall_changes",
     "project_settings",
     "project_baseline_changes",
     "budget_alert_events",
@@ -999,6 +1032,33 @@ class Database:
         cost_columns = {row["name"] for row in connection.execute("PRAGMA table_info(project_costs)").fetchall()}
         if "cost_entered" not in cost_columns:  # D102
             connection.execute("ALTER TABLE project_costs ADD COLUMN cost_entered INTEGER NOT NULL DEFAULT 1")
+        # D104: a correction (negative amount) is a receipt source; tables made under 10.8.0 lack it in their CHECK.
+        receipt_sql = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='payment_receipts'").fetchone()
+        if receipt_sql and "'correction'" not in receipt_sql["sql"]:
+            create = receipt_sql["sql"].replace("'migrated')", "'migrated', 'correction')").replace(
+                "payment_receipts", "payment_receipts_new", 1)
+            connection.execute(create)
+            connection.execute("INSERT INTO payment_receipts_new SELECT * FROM payment_receipts")
+            connection.execute("DROP TABLE payment_receipts")
+            connection.execute("ALTER TABLE payment_receipts_new RENAME TO payment_receipts")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_payment_receipts_node ON payment_receipts(payment_node_id, received_on)")
+        # D103: nodes received before receipts were kept get one record for what they hold (only the total and the
+        # latest date were stored). Idempotent: a node with any receipt record is left alone.
+        connection.execute(
+            """
+            INSERT INTO payment_receipts (receipt_id, payment_node_id, project_number, amount, received_on, source,
+                shortfall_after, confirmed_by, confirmed_at, notes)
+            SELECT 'rcpt_migrated_' || n.payment_node_id, n.payment_node_id, n.project_number, n.actual_amount,
+                COALESCE(n.actual_date, substr(n.updated_at, 1, 10)), 'migrated',
+                CASE WHEN n.status = 'partially_paid'
+                     THEN printf('%.2f', CAST(n.planned_amount AS REAL) - CAST(n.actual_amount AS REAL)) ELSE '0.00' END,
+                '系统迁移', n.updated_at, '此前只保存累计金额与最近一次到账日期，分次明细不详'
+            FROM payment_nodes n
+            WHERE n.status IN ('paid', 'partially_paid') AND CAST(n.actual_amount AS REAL) > 0
+              AND NOT EXISTS (SELECT 1 FROM payment_receipts r WHERE r.payment_node_id = n.payment_node_id)
+            """
+        )
         # One live payment node per payment term; a deleted node keeps its term id for tracing (7.6.0).
         term_index = (
             "CREATE UNIQUE INDEX idx_payment_nodes_term ON payment_nodes(payment_term_id) "

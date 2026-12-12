@@ -65,6 +65,8 @@ def project_finance(lines: list[dict[str, Any]], crm_receivable: Decimal, paymen
     # D77: an unpaid node whose amount equals an open invoice of the project shows that invoice; nothing is changed.
     matches: dict[str, dict[str, Any]] = {}
     used: set[str] = set()
+    unconfirmed_total = ZERO
+    alert_receipts: list[dict[str, Any]] = []
     for node in payments:
         if node.get("status") == "paid":
             continue
@@ -73,11 +75,25 @@ def project_finance(lines: list[dict[str, Any]], crm_receivable: Decimal, paymen
                      and planned in (_d(l["invoiced_amount"]), _d(l["outstanding_amount"]))), None)
         if line:
             used.add(line["line_id"])
-            matches[node["payment_node_id"]] = {
+            match = {
                 "invoice_date": line.get("invoice_date"), "aging_bucket": line["aging_bucket"],
                 "aging_label": BUCKET_LABELS.get(line["aging_bucket"], ""), "outstanding_amount": line["outstanding_amount"],
                 "report_date": report_date,
+                # D103: the invoice's own figures, and what the system has not yet confirmed of finance's receipts.
+                "invoiced_amount": line["invoiced_amount"], "received_amount": line["received_amount"],
+                **receipt_evidence(node, (week or {}).get("received_history", {}).get(line["line_key"], [])),
             }
+            matches[node["payment_node_id"]] = match
+            if match["unconfirmed_amount"]:
+                unconfirmed_total += _d(match["unconfirmed_amount"])
+                alert_receipts.append({
+                    "code": "FINANCE_RECEIPT_UNCONFIRMED", "severity": "warning", "payment_node_id": node["payment_node_id"],
+                    "title": f"{node['name']} · 财务周报显示已到账，系统未确认",
+                    "detail": f"{match['first_seen_report_date']} 的财务周报显示这张发票（{line.get('invoice_date') or '日期未填'} 开票 "
+                              f"{_d(line['invoiced_amount']):,.2f} 元）已收 {_d(line['received_amount']):,.2f} 元，系统已确认 "
+                              f"{_d(match['confirmed_amount']):,.2f} 元，相差 {_d(match['unconfirmed_amount']):,.2f} 元；"
+                              "核对后确认到账，部分到账要填写缺口预计到账日期",
+                })
     change = project_week_change(project_number, outstanding if in_report else None, week)
     if change and change["open_dropped"]:
         items = [d for d in change["dropped"] if d["status"] == "open"]
@@ -91,6 +107,7 @@ def project_finance(lines: list[dict[str, Any]], crm_receivable: Decimal, paymen
         })
     else:
         alert_list = [alert] if alert else []
+    alert_list.extend(alert_receipts)
     return {
         "facts": {
             "finance_in_report": in_report,
@@ -106,11 +123,33 @@ def project_finance(lines: list[dict[str, Any]], crm_receivable: Decimal, paymen
             "finance_previous_receivable_amount": change["previous_amount"] if change else None,
             "finance_week_change_amount": change["change_amount"] if change else None,
             "finance_dropped_open": change["open_dropped"] if change else 0,
+            "finance_unconfirmed_receipt_amount": _fmt(unconfirmed_total) if unconfirmed_total else None,
         },
         "risk_reasons": reasons,
         "alerts": alert_list,
         "week_change": change,
         "node_matches": matches,
+    }
+
+
+def receipt_evidence(node: dict[str, Any], history: list[tuple[str, str]]) -> dict[str, Any]:
+    """D103: finance's receipts on a matched invoice, report by report (the increase each week), against what has been
+    confirmed on the node. Finance never changes the node (D77); a difference is offered for the PM to confirm, dated
+    by the first report that showed more received than the node holds."""
+    confirmed = _d(node.get("actual_amount")) if node.get("status") == "partially_paid" else ZERO
+    weekly, before = [], ZERO
+    for report_date, received in history:
+        amount = _d(received)
+        if amount > before:
+            weekly.append({"report_date": report_date, "amount": _fmt(amount - before), "received_amount": _fmt(amount)})
+        before = amount
+    unconfirmed = before - confirmed
+    first_seen = next((report for report, received in history if _d(received) > confirmed), None) if unconfirmed > 0 else None
+    return {
+        "finance_receipts": weekly,
+        "confirmed_amount": _fmt(confirmed),
+        "unconfirmed_amount": _fmt(unconfirmed) if unconfirmed > 0 else None,
+        "first_seen_report_date": first_seen,
     }
 
 

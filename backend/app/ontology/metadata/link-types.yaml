@@ -257,3 +257,17 @@ definition:
   {apiName: remainingEffortEstimates, reverseApiName: project, displayName: 剩余人天估算, reverseDisplayName: 所属项目,
    source: Project, target: RemainingEffortEstimate, cardinality: one_to_many, description: 项目经理对这个项目预计剩余人天的每次录入（D97），新的在前。,
    join: {sourceKey: projectNumber, targetKey: projectNumber}}
+---
+kind: LinkType
+version: v1
+definition:
+  {apiName: receipts, reverseApiName: paymentNode, displayName: 到账记录, reverseDisplayName: 所属回款节点,
+   source: PaymentNode, target: PaymentReceipt, cardinality: one_to_many, description: 这个回款节点每一次确认的到账，分次到账逐条保留（D103）。,
+   join: {sourceKey: paymentNodeId, targetKey: paymentNodeId}}
+---
+kind: LinkType
+version: v1
+definition:
+  {apiName: shortfallDueChanges, reverseApiName: paymentNode, displayName: 缺口日期调整, reverseDisplayName: 所属回款节点,
+   source: PaymentNode, target: ShortfallDueChange, cardinality: one_to_many, description: 这个回款节点缺口预计到账日期的每一次设定与调整（D103）。,
+   join: {sourceKey: paymentNodeId, targetKey: paymentNodeId}}

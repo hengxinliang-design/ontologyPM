@@ -13,7 +13,7 @@ from decimal import ROUND_CEILING, Decimal
 from typing import Any
 
 from ...investment import contract_conversion_date
-from ...maintenance_rules import outstanding_amount
+from ...maintenance_rules import crm_receipt_allocation, outstanding_amount
 from .budget_stage import (
     LEVEL_LABELS,
     accepted_overrun,
@@ -406,6 +406,8 @@ def derive_project(
         else "crm_behind" if crm_receipt_difference > 0
         else "system_behind"
     )
+    # D104: the system holds more than CRM — which nodes hold more than CRM's total would cover, in plan order.
+    crm_allocation = crm_receipt_allocation(payments, contract_received_amount) if crm_receipt_check == "crm_behind" else {}
     master_category = kind["master_category"]
     # “类别” is a CRM business field, not the internal project/opportunity
     # classification above.  A project can aggregate several contract rows;
@@ -426,6 +428,17 @@ def derive_project(
             f"有 {_format_decimal(confirmation_gap_days)} 人天工时还在审批中（OA 未流转完成）"
         )
     anomaly_alerts: list[dict[str, Any]] = []
+    for node in payments:
+        share = crm_allocation.get(node["payment_node_id"])
+        if share:
+            anomaly_alerts.append({
+                "code": "CRM_RECEIPT_OVER_CONFIRMED", "severity": "warning", "payment_node_id": node["payment_node_id"],
+                "title": f"{node['name']} · 系统确认的到账多于 CRM",
+                "detail": f"CRM 已回款 {contract_received_amount:,.2f} 元，按计划日期依次分配，{node['name']}应到账 "
+                          f"{Decimal(share['crm_expected_amount']):,.2f} 元，系统确认 {Decimal(share['confirmed_amount']):,.2f} 元，"
+                          f"多 {Decimal(share['excess_amount']):,.2f} 元。可能是按全额确认了部分到账，也可能是 CRM 未更新；"
+                          "核对后更正到账或提醒 CRM 补录",
+            })
     basis_label = "合同签订后实耗" if opportunity_stage_days is not None else "已填报"
     if budget_level == "over":
         detail = f"{basis_label} {_format_decimal(stage_days)} 人天，预算 {_format_decimal(planned_days)} 人天"
@@ -562,6 +575,7 @@ def derive_project(
         "crm_sync_pending_amount": _format_decimal(crm_sync_pending_amount),
         "crm_receipt_difference": _format_decimal(crm_receipt_difference) if crm_receipt_difference is not None else None,
         "crm_receipt_check": crm_receipt_check,
+        "crm_over_confirmed_nodes": len(crm_allocation),
         "payment_shortfall_amount": _format_decimal(shortfall_amount),
         "payment_shortfall_nodes": len(shortfall_nodes),
         "overdue_payment_shortfalls": overdue_shortfalls,
@@ -626,7 +640,8 @@ def derive_project(
                 "crm_records": crm_records,
                 "milestones": enriched_milestones,
                 # D77: an unpaid node shows finance's invoice of the same amount (nothing is changed on the node).
-                "payment_nodes": [{**row, "finance_invoice": finance["node_matches"].get(row["payment_node_id"])} for row in payments],
+                "payment_nodes": [{**row, "finance_invoice": finance["node_matches"].get(row["payment_node_id"]),
+                                   "crm_allocation": crm_allocation.get(row["payment_node_id"])} for row in payments],
                 "finance_receivables": finance_lines or [],
                 "finance_week_change": finance["week_change"],
                 "payment_terms": payment_terms,

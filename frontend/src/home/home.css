@@ -1,7 +1,6 @@
 /* D73 首页（工作台）: the product's own look — white panels on the light ground, one primary blue. The one bold
    element is the shared "today" line drawn across every annual target bar. */
 .home { display: flex; flex-direction: column; gap: 20px; max-width: 1180px; margin: 0 auto; }
-.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .home-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; }
 .home-head h1 { margin: 2px 0; color: var(--text); font-size: var(--fs-3xl); font-weight: 750; letter-spacing: -.4px; }

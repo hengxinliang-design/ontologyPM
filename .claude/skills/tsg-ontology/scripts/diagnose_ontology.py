@@ -439,7 +439,12 @@ def _ontology_names(ontology: Any) -> set[str]:
 def _test_names() -> set[str]:
     import re
     tests = REPO_ROOT / "backend" / "tests"
-    return {m for path in tests.glob("test_*.py") for m in re.findall(r"^def (test_\w+)", path.read_text(encoding="utf-8"), re.M)}
+    names = {m for path in tests.glob("test_*.py") for m in re.findall(r"^def (test_\w+)", path.read_text(encoding="utf-8"), re.M)}
+    # A rule checked in the browser (for example the ontology browser's lists) cites its vitest case by its it("…") name.
+    frontend = REPO_ROOT / "frontend" / "src"
+    for path in [*frontend.rglob("*.test.ts"), *frontend.rglob("*.test.tsx")]:
+        names |= set(re.findall(r"""\bit\(\s*["'`](.+?)["'`]\s*,""", path.read_text(encoding="utf-8")))
+    return names
 
 
 # ------------------------------------------------------------------------ report

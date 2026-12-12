@@ -430,12 +430,22 @@ export interface PaymentReceipt {
   actualDate?: string;
   /** Required when the receipt is short of what is outstanding (D71). */
   remainingDueDate?: string;
+  /** D103: opened from finance's weekly report, and which report showed the money. */
+  receiptSource?: "manual" | "financeReport";
+  financeReportDate?: string;
 }
 
 export async function confirmPayment(_projectNumber: string, paymentNodeId: string, confirmedBy: string, receipt: PaymentReceipt = {}): Promise<void> {
   const parameters: Record<string, unknown> = { paymentNode: paymentNodeId, confirmedBy };
   for (const [key, value] of Object.entries(receipt)) if (value) parameters[key] = value;
   await ontologyAction("confirmPaymentReceived", parameters);
+}
+
+/** D104: set a node confirmed for more than arrived back to what actually arrived; the first receipt stays. */
+export async function correctPaymentReceipt(paymentNodeId: string, confirmedBy: string,
+  correction: { receivedAmount: string; reason: string; remainingDueDate?: string }): Promise<void> {
+  await ontologyAction("correctPaymentReceipt", { paymentNode: paymentNodeId, confirmedBy, receivedAmount: correction.receivedAmount,
+    reason: correction.reason, ...(correction.remainingDueDate ? { remainingDueDate: correction.remainingDueDate } : {}) });
 }
 
 /** D71: move the date a partly received node's shortfall is expected. */

@@ -38,14 +38,14 @@
 .pipeline-legend b { color: var(--text); }
 .pipeline-alert { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--warning-soft); color: #5c3d06; font-size: var(--fs-sm); }
 
-.crm-table { min-width: 980px; }
+.crm-table { min-width: 720px; }
 .crm-table td { vertical-align: top; }
 .crm-table td small { display: block; margin-top: 2px; color: var(--text-secondary); font-size: var(--fs-xs); }
 .crm-table td small.warn-text { color: var(--warning); font-weight: 600; }
 .crm-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .crm-table tr.row-flag td { background: #fffaf0; }
 .crm-code { font-weight: 700; }
-.crm-subject { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crm-subject { min-width: 180px; max-width: 340px; display: -webkit-box; overflow: hidden; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .crm-share { width: 170px; }
 .crm-share .share-line { display: flex; align-items: center; gap: 8px; }
 .crm-share .share-line i { position: relative; flex: 1; height: 6px; overflow: hidden; border-radius: 3px; background: var(--line-subtle); }

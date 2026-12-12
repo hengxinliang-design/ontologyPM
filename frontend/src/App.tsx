@@ -28,6 +28,7 @@ import "react-day-picker/style.css";
 import {
   confirmMilestone,
   confirmPayment,
+  correctPaymentReceipt,
   ApiError,
   analyzeProjectWithPmAssistant,
   createMilestone,
@@ -59,7 +60,7 @@ import {
   ontologyAction,
   setShortfallDueDate
 } from "./api";
-import { ReceiptForm, ShortfallDateForm } from "./paymentReceipt";
+import { CorrectionForm, NodeHistory, ReceiptForm, ShortfallDateForm } from "./paymentReceipt";
 import { DetailTabs, EffortCard, EffortTab, MoneyCard, type DetailTab } from "./projectDetail/DetailViews";
 import { attentionItems, linkCandidates, nextMilestoneDates, planRows, planTotals, unlinkedSequenceStart, type Milestone, type NodeGroup, type PlanRow } from "./projectDetail/detailModel";
 import { UnlinkedTermRow } from "./projectDetail/UnlinkedTermRow";
@@ -88,7 +89,7 @@ import type {
   SyncStatus,
   TimeEntry,
   TodoEvent,
-  WorktimeBaseline
+  WorktimeBaseline, FinanceInvoiceMatch
 } from "./types";
 
 const ANALYTICS_PAGE_SIZE = 50;
@@ -766,7 +767,7 @@ function LedgerRow({ row, open }: { row: ProjectHealthRow; open?: (code: string)
     <td><strong>{wanYuan(row.contract_value)}</strong>
       {row.revenue_settlement_basis === "workload" ? <small>按工作量结算</small>
         : received != null ? <span className="bar-line"><MiniBar percent={received} /><small>回款 {received.toFixed(1)}%</small></span> : <small>暂无合同金额</small>}
-      {row.crm_receipt_check === "crm_behind" && <small className="info">CRM 尚未更新{difference ? ` ${smallMoney(difference)}` : ""}</small>}
+      {row.crm_receipt_check === "crm_behind" && <small className="info">系统多于 CRM{difference ? ` ${smallMoney(difference)}` : ""}</small>}
       {row.crm_receipt_check === "system_behind" && <small className="info">系统未确认{difference ? ` ${smallMoney(difference)}` : ""}</small>}
       {Number(row.finance_overdue_amount) > 0 && <small className="warning">财务逾期 {smallMoney(row.finance_overdue_amount as string)} · {agingLabel(row.finance_aging_bucket)}</small>}</td>
     <td>{step ? <><strong>{step.name}</strong><small className={step.tone}>{step.label}</small></> : <span className="muted">—</span>}</td>
@@ -895,7 +896,9 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
   // D63: the intervention being closed and its 处理结论 (required).
   const [closing, setClosing] = useState<{ id: string; conclusion: string } | null>(null);
   // D71: the receipt form (amount, date, shortfall date) or the shortfall date form, open on one payment to-do.
-  const [receiving, setReceiving] = useState<{ id: string; mode: "receipt" | "reschedule" } | null>(null);
+  const [receiving, setReceiving] = useState<{ id: string; mode: "receipt" | "finance" | "reschedule" } | null>(null);
+  // D104: the payment node whose confirmed receipts are being corrected.
+  const [correcting, setCorrecting] = useState<string | null>(null);
   // v1.50: the drawer opens on 概览; 计划与回款 and 投入 are tabs. A refresh after an action keeps the tab.
   const [tab, setTab] = useState<DetailTab>("overview");
   const planFormsRef = useRef<HTMLDivElement>(null);
@@ -1144,6 +1147,7 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
   const metMaintenance = (project.maintenance_checklist ?? []).length - pendingMaintenance;
   const doneRows = plan.done;
   const doneReceived = doneRows.reduce((sum, row) => sum + Number(row.payment?.actual_amount || 0), 0);
+  const doneToCheck = doneRows.filter(row => row.payment?.crm_allocation).length; // D104
   const doneLate = doneRows.filter(row => row.milestone?.completed_date && row.milestone.completed_date > row.milestone.planned_end).length;
 
   function confirmMilestoneNow(milestoneId: string) {
@@ -1154,10 +1158,14 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
     setIntervention({ ...emptyIntervention, owner: settings.project_manager });
     setInterventionFormOpen(true);
   }
-  const receiptForm = (event: TodoEvent | null) => {
+  const receiptForm = (event: TodoEvent | null, invoice?: FinanceInvoiceMatch | null) => {
     if (!event || receiving?.id !== event.event_id) return null;
-    return receiving.mode === "receipt"
-      ? <ReceiptForm outstanding={event.amount} today={new Date().toLocaleDateString("sv-SE")} saving={saving} money={money}
+    // D103: opened from finance's report, the form carries what finance shows unconfirmed and the report's date.
+    const finance = receiving.mode === "finance" && invoice?.unconfirmed_amount && invoice.first_seen_report_date
+      ? { amount: Number(invoice.unconfirmed_amount) < Number(event.amount ?? Infinity) ? invoice.unconfirmed_amount : event.amount ?? invoice.unconfirmed_amount, reportDate: invoice.first_seen_report_date }
+      : null;
+    return receiving.mode !== "reschedule"
+      ? <ReceiptForm key={receiving.mode} outstanding={event.amount} today={new Date().toLocaleDateString("sv-SE")} saving={saving} money={money} finance={finance}
         onCancel={() => setReceiving(null)}
         onSubmit={receipt => { const name = actor(); if (name) void aiAct(() => confirmPayment(project.project_number, event.event_id, name, receipt), receipt.remainingDueDate ? "已确认部分到账，缺口纳入跟踪" : "回款已确认到账").then(ok => { if (ok) setReceiving(null); }); }} />
       : <ShortfallDateForm current={event.due_date} saving={saving}
@@ -1197,17 +1205,19 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
           {paymentEvent && <li><span>回款</span><span>{paymentEvent.partial
             ? `部分到账：已到账 ${money(paymentEvent.received_amount ?? null)}，缺口 ${money(paymentEvent.amount)} 预计 ${paymentEvent.due_date} 到账`
             : `${money(paymentEvent.amount)} 尚未确认到账${!invoice && project.finance_report_date ? "，财务周报里没有同额发票" : ""}`}</span></li>}
-          {invoice && <li><span>财务周报</span><span>{invoice.invoice_date ?? "日期未填"} 已开票 · {invoice.aging_label}（截至 {invoice.report_date}）</span></li>}
+          {invoice && <li><span>财务周报</span><span>{invoiceText(invoice)}（截至 {invoice.report_date}）</span></li>}
+          {invoice?.unconfirmed_amount && <li><span>未确认</span><span className="warning-text">{invoice.first_seen_report_date} 周报显示到账 {money(invoice.unconfirmed_amount)}，系统尚未确认</span></li>}
           {financeNote && <li><span>财务备注</span><span>{financeNote}</span></li>}
         </ul>
         {milestoneEvent && invoice && <p className="attention-hint">财务已经开票，{group.name}可能已经完成；核对后确认完成，这件就只剩催收。</p>}
         <div className="attention-actions">
           {milestoneEvent && <button type="button" className="button primary" disabled={saving} onClick={() => confirmMilestoneNow(milestoneEvent.event_id)}>确认里程碑完成</button>}
-          {paymentEvent && <button type="button" className={`button ${milestoneEvent ? "secondary" : "primary"}`} disabled={saving} onClick={() => setReceiving({ id: paymentEvent.event_id, mode: "receipt" })}>确认到账</button>}
+          {paymentEvent && invoice?.unconfirmed_amount && <button type="button" className={`button ${milestoneEvent ? "secondary" : "primary"}`} disabled={saving} onClick={() => setReceiving({ id: paymentEvent.event_id, mode: "finance" })}>按财务周报确认到账</button>}
+          {paymentEvent && <button type="button" className={`button ${milestoneEvent || invoice?.unconfirmed_amount ? "secondary" : "primary"}`} disabled={saving} onClick={() => setReceiving({ id: paymentEvent.event_id, mode: "receipt" })}>确认到账</button>}
           {paymentEvent?.partial && <button type="button" className="button secondary" disabled={saving} onClick={() => setReceiving({ id: paymentEvent.event_id, mode: "reschedule" })}>改缺口日期</button>}
           {group.milestone && group.milestone.status !== "completed" && <button type="button" className="button secondary" disabled={saving} onClick={() => { setTab("plan"); editMilestone(group.milestone!); }}>调整日期</button>}
         </div>
-        {receiptForm(paymentEvent)}
+        {receiptForm(paymentEvent, invoice)}
         {suggestionBox([...group.alerts, ...(group.financeAlert ? [group.financeAlert] : [])])}
       </div>
     </article>;
@@ -1229,6 +1239,12 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
         <button type="button" className="button secondary" disabled={saving} onClick={() => setConfigEditing(true)}>调整预算人天</button>
       </div>}
       {alert.code === "TIME_CONFIRMATION_GAP" && <button type="button" className="link-button detail-more" onClick={() => setTab("effort")}>查看哪些月份、哪些人</button>}
+      {alert.code === "CRM_RECEIPT_OVER_CONFIRMED" && alert.payment_node_id && <div className="attention-actions">
+        <button type="button" className="button primary" disabled={saving} onClick={() => { setTab("plan"); setCorrecting(alert.payment_node_id!); }}>核对并更正到账</button>
+      </div>}
+      {alert.code === "FINANCE_RECEIPT_UNCONFIRMED" && alert.payment_node_id && <div className="attention-actions">
+        <button type="button" className="button primary" disabled={saving} onClick={() => { setTab("plan"); setReceiving({ id: alert.payment_node_id!, mode: "finance" }); }}>按财务周报确认到账</button>
+      </div>}
       {alert.code === "FINANCE_RECEIVABLE_OVERDUE" && <button type="button" className="link-button detail-more" onClick={() => setTab("plan")}>查看回款节点与财务发票</button>}
       {alert.code === "FINANCE_INVOICE_DROPPED" && <button type="button" className="link-button detail-more" onClick={() => { setTab("plan"); window.setTimeout(() => document.getElementById("finance-dropped")?.scrollIntoView({ block: "center", behavior: "smooth" }), 60); }}>去核对</button>}
       {suggestionBox([alert])}
@@ -1260,20 +1276,34 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
                   : <b>{money(payment.planned_amount)} <span className={paymentEvent?.urgency === "overdue" ? "danger" : "muted"}>未到账</span></b>}
             {term?.notes && <small>{term.notes}</small>}</div>
           {payment && payment.status !== "paid" && <div className={`plan-cell ${invoice ? "invoice" : ""}`}><span>财务发票</span>
-            {invoice ? <b>{invoice.invoice_date ?? "日期未填"} 已开票 · {invoice.aging_label}</b>
-              : <b className="muted">{project.finance_report_date ? "周报中没有同额发票" : "未导入财务周报"}</b>}</div>}
+            {invoice ? <b>{invoiceText(invoice)}</b>
+              : <b className="muted">{project.finance_report_date ? "周报中没有同额发票" : "未导入财务周报"}</b>}
+            {invoice?.received_amount != null && Number(invoice.received_amount) > 0 && <small>已收 {money(invoice.received_amount)} · 待收 {money(invoice.outstanding_amount)}</small>}</div>}
+          {payment?.crm_allocation && <p className="finance-unconfirmed" role="note">按 CRM 已回款依次分配，本节点应到账 {money(payment.crm_allocation.crm_expected_amount)}，系统确认 {money(payment.crm_allocation.confirmed_amount)}，多 {money(payment.crm_allocation.excess_amount)}；可能是按全额确认了部分到账，也可能是 CRM 未更新</p>}
+          {invoice?.unconfirmed_amount && <p className="finance-unconfirmed" role="note">{invoice.first_seen_report_date} 财务周报显示已到账 {money(invoice.unconfirmed_amount)}，系统尚未确认；核对后按财务周报确认到账</p>}
         </div>
+        <NodeHistory receipts={payment?.receipts} changes={payment?.shortfall_changes} money={money} />
+        {row.done && payment && (payment.status === "paid" || payment.status === "partially_paid") && correcting !== payment.payment_node_id
+          && <div className="plan-actions"><button type="button" className={`button ${payment.crm_allocation ? "primary" : "secondary"}`} disabled={saving}
+            onClick={() => setCorrecting(payment.payment_node_id)}>更正到账</button></div>}
         {!row.done && <div className="plan-actions">
           {milestoneEvent && <button type="button" className={`button ${row.urgency === "upcoming" ? "secondary" : "primary"}`} disabled={saving} onClick={() => confirmMilestoneNow(milestoneEvent.event_id)}>确认完成</button>}
-          {paymentEvent && <button type="button" className={`button ${milestoneEvent || row.urgency === "upcoming" ? "secondary" : "primary"}`} disabled={saving} onClick={() => setReceiving({ id: paymentEvent.event_id, mode: "receipt" })}>确认到账</button>}
+          {paymentEvent && invoice?.unconfirmed_amount && <button type="button" className="button primary" disabled={saving} onClick={() => setReceiving({ id: paymentEvent.event_id, mode: "finance" })}>按财务周报确认到账</button>}
+          {paymentEvent && <button type="button" className={`button ${milestoneEvent || row.urgency === "upcoming" || invoice?.unconfirmed_amount ? "secondary" : "primary"}`} disabled={saving} onClick={() => setReceiving({ id: paymentEvent.event_id, mode: "receipt" })}>确认到账</button>}
           {paymentEvent?.partial && <button type="button" className="button secondary" disabled={saving} onClick={() => setReceiving({ id: paymentEvent.event_id, mode: "reschedule" })}>改缺口日期</button>}
+          {payment?.status === "partially_paid" && <button type="button" className={`button ${payment.crm_allocation ? "primary" : "secondary"}`} disabled={saving} onClick={() => setCorrecting(payment.payment_node_id)}>更正到账</button>}
           {milestone && milestone.status !== "completed" && <button type="button" className="button secondary" disabled={saving} onClick={() => editMilestone(milestone)}>编辑里程碑</button>}
           {term && payment?.status !== "paid" && <button type="button" className="button secondary" disabled={saving} onClick={() => editPaymentTerm(term)}>编辑约定</button>}
           {!milestone && payment && <button type="button" className="button secondary" disabled={saving} onClick={() => editPaymentNode(payment)}>编辑</button>}
           {milestone && milestone.status !== "completed" && <button type="button" className="button secondary" disabled={saving} onClick={() => removeMilestone(milestone)}>移除</button>}
           {!milestone && payment && <button type="button" className="button secondary" disabled={saving} onClick={() => removePaymentNode(payment)}>移除</button>}
         </div>}
-        {receiptForm(paymentEvent)}
+        {receiptForm(paymentEvent, invoice)}
+        {payment && correcting === payment.payment_node_id && <CorrectionForm planned={payment.planned_amount} current={payment.actual_amount}
+          suggested={payment.crm_allocation?.crm_expected_amount ?? null} today={new Date().toLocaleDateString("sv-SE")} saving={saving} money={money}
+          onCancel={() => setCorrecting(null)}
+          onSubmit={correction => { const name = actor(); if (name) void aiAct(() => correctPaymentReceipt(payment.payment_node_id, name, correction),
+            correction.remainingDueDate ? "已更正到账，缺口纳入跟踪" : "已更正到账").then(ok => { if (ok) setCorrecting(null); }); }} />}
       </div>
     </article>;
   };
@@ -1418,8 +1448,8 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
         {showsLegacyPaymentNote(milestone, editingTermId) && <p className="legacy-payment-note span-2">这是历史回款事件，仍按原有回款日期和金额维护；新建回款请先添加合同回款约定。</p>}
         <div className="form-actions span-2"><button type="button" className="button secondary" disabled={saving} onClick={resetMilestoneForm}>取消</button><button className="button primary" disabled={saving}>{editingMilestoneId ? "保存修改" : "添加里程碑"}</button></div>
       </form>}</div>
-          {doneRows.length > 0 && <details className="plan-done"><summary><span><TickIcon /><b>已完成 {doneRows.length} 个节点</b>
-            <small>{doneReceived > 0 ? `已到账 ${money(String(doneReceived))}；` : ""}{doneLate ? `其中延期完成 ${doneLate} 个` : "均按期完成"}</small></span><em /></summary>
+          {doneRows.length > 0 && <details className="plan-done" open={doneToCheck > 0 || doneRows.some(row => row.payment?.payment_node_id === correcting) || undefined}><summary><span><TickIcon /><b>已完成 {doneRows.length} 个节点</b>
+            <small>{doneReceived > 0 ? `已到账 ${money(String(doneReceived))}；` : ""}{doneLate ? `其中延期完成 ${doneLate} 个` : "均按期完成"}{doneToCheck ? <span className="warning-text">；{doneToCheck} 个多于 CRM，待核对</span> : null}</small></span><em /></summary>
             {doneRows.map(planRowView)}</details>}
           {plan.open.map(planRowView)}
           {plan.unlinkedTerms.map((term, index) => <UnlinkedTermRow key={term.payment_term_id} term={term} sequence={unlinkedSequenceStart(project) + index}
@@ -1461,6 +1491,10 @@ function TickIcon() {
 function Search({ value, setValue, submit, placeholder = "搜索主题、客户或项目编号" }: { value: string; setValue: (value: string) => void; submit: (event: FormEvent) => void; placeholder?: string }) { return <form className="search" onSubmit={submit}><input value={value} onChange={e => setValue(e.target.value)} placeholder={placeholder} /><button type="submit">搜索</button></form>; }
 function LoadingRows({ colSpan = 10 }: { colSpan?: number }) { return <>{Array.from({ length: 5 }, (_, index) => <tr className="skeleton" key={index}><td colSpan={colSpan}><span /></td></tr>)}</>; }
 // Amounts show two decimals, as they are stored (user 2026-11-20: 回款约定 showed ¥701,969 for 701,969.10).
+/** D77, D103: a matched invoice in one line — when it was issued, for how much, how late. */
+function invoiceText(invoice: FinanceInvoiceMatch) {
+  return `${invoice.invoice_date ?? "日期未填"} 已开票${invoice.invoiced_amount ? ` ${money(invoice.invoiced_amount)}` : ""} · ${invoice.aging_label}`;
+}
 function money(value?: string | null) { if (value == null) return "—"; return new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value)); }
 // Rejected and draft time stays listed but is not effort (ontology TimeEntry.countsAsEffort).
 const NOT_EFFORT_STATUS: Record<string, string> = { rejected: "已驳回", draft: "草稿" };

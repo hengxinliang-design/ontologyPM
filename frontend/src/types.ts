@@ -391,6 +391,8 @@ export interface ProjectSummary {
     severity: "critical" | "warning" | "info";
     title: string;
     detail: string;
+    /** D103: FINANCE_RECEIPT_UNCONFIRMED names the node it belongs to. */
+    payment_node_id?: string;
   }>;
   risk_level: RiskLevel;
   risk_reasons: string[];
@@ -490,7 +492,13 @@ export interface ProjectDetail extends ProjectSummary {
     /** D71: when a partly received node's shortfall is expected. */
     remaining_due_date?: string | null;
     /** D77: finance's invoice of the same amount (shown only; the node is not changed). */
-    finance_invoice?: { invoice_date: string | null; aging_bucket: FinanceAgingBucket; aging_label: string; outstanding_amount: string | null; report_date: string | null } | null;
+    finance_invoice?: FinanceInvoiceMatch | null;
+    /** D103: every receipt confirmed on the node, oldest first. */
+    receipts?: NodeReceipt[];
+    /** D103: every time the shortfall's expected date was set or moved, oldest first. */
+    shortfall_changes?: ShortfallChange[];
+    /** D104: the system holds more than CRM's received total would cover on this node, laid over in plan order. */
+    crm_allocation?: { crm_expected_amount: string; confirmed_amount: string; excess_amount: string } | null;
     notes?: string | null;
   }>;
   payment_terms: Array<{
@@ -933,4 +941,45 @@ export interface ProjectCostStatus {
   latest_sheet_cutoff_date: string;
   listed_cutoff_date: string | null;
   entered_cutoff_date: string | null;
+}
+
+/** D77, D103: the finance invoice matched to a payment node, with what finance shows as received. */
+export interface FinanceInvoiceMatch {
+  invoice_date: string | null;
+  aging_bucket: FinanceAgingBucket;
+  aging_label: string;
+  outstanding_amount: string | null;
+  report_date: string | null;
+  invoiced_amount?: string | null;
+  received_amount?: string | null;
+  /** Each increase of 已收 across the weekly reports. */
+  finance_receipts?: Array<{ report_date: string; amount: string | null; received_amount: string | null }>;
+  confirmed_amount?: string | null;
+  /** Finance has received more than the node holds: offered for the PM to confirm, never written. */
+  unconfirmed_amount?: string | null;
+  first_seen_report_date?: string | null;
+}
+
+export type ReceiptSource = "manual" | "financeReport" | "migrated" | "correction";
+
+export interface NodeReceipt {
+  receipt_id: string;
+  amount: string | null;
+  received_on: string;
+  source: ReceiptSource;
+  finance_report_date: string | null;
+  shortfall_after: string | null;
+  confirmed_by: string;
+  confirmed_at: string;
+  notes: string | null;
+}
+
+export interface ShortfallChange {
+  change_id: string;
+  from_date: string | null;
+  to_date: string;
+  shortfall_amount: string | null;
+  reason: string | null;
+  changed_by: string;
+  changed_at: string;
 }

@@ -372,4 +372,14 @@ def week_context(rows: list[dict[str, Any]], reviews: list[dict[str, Any]]) -> d
         "current": current, "previous": previous,
         "entries": compare_reports(current, previous) if previous_date else [],
         "dropped": dropped_invoices(history, {row["dropped_key"]: row for row in reviews}),
+        # D103: what each invoice line showed as received in every report, oldest first.
+        "received_history": received_history(history),
     }
+
+
+def received_history(history: list[tuple[str, list[dict[str, Any]]]]) -> dict[str, list[tuple[str, str]]]:
+    result: dict[str, list[tuple[str, str]]] = {}
+    for report_date, lines in history:
+        for line in lines:
+            result.setdefault(line["line_key"], []).append((report_date, line["received_amount"]))
+    return result

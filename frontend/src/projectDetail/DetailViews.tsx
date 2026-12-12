@@ -62,7 +62,7 @@ export function MoneyCard({ project, openPlan }: { project: ProjectDetail; openP
       {(project.crm_receipt_check === "system_behind" || project.crm_receipt_check === "crm_behind") && <p className="detail-check muted"><Info />
         {project.crm_receipt_check === "system_behind"
           ? `系统确认到账比 CRM 少 ${yuan(gap)}，CRM 已记录的回款请在「计划与回款」中确认到账`
-          : `系统确认到账比 CRM 多 ${yuan(gap)}，CRM 尚未更新；经营收入以 CRM 为准`}</p>}
+          : `系统确认到账比 CRM 多 ${yuan(gap)}：可能是 CRM 未更新，也可能是按全额确认了部分到账，请在「计划与回款」核对；经营收入以 CRM 为准`}</p>}
     </div>
     <button type="button" className="link-button detail-more" onClick={openPlan}>查看回款节点与财务发票</button>
   </section>;

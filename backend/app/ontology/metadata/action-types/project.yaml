@@ -88,6 +88,10 @@ definition:
   edits: [Intervention.*]
   writeback: [interventions]
   handler: openIntervention
+  submissionCriteria:
+    - description: 截止日期不早于今天（与 AI 提案、策略分解生成的干预同一条规则）
+      rule: notBeforeToday
+      args: {parameter: dueDate, label: 截止日期}
 ---
 kind: ActionType
 version: v1
@@ -138,7 +142,7 @@ definition:
   targetParameter: owner
   parameters:
     - {apiName: owner, displayName: 财务责任人, type: object_ref, objectType: FinanceOwner, required: true}
-    - {apiName: crmOwner, displayName: CRM 所有者, type: string, maxLength: 100, description: 留空为清除}
+    - {apiName: crmOwner, displayName: 销售人员, type: string, maxLength: 100, description: 留空为清除}
   permissions: [settings]
   edits: [FinanceOwner.crmOwner]
   writeback: [finance_owner_map]

@@ -57,8 +57,8 @@
 .people-chips button:disabled { cursor: default; opacity: .5; }
 .people-chips i { width: 8px; height: 8px; border-radius: 50%; }
 .people-table-wrap { overflow-x: auto; }
-.people-grid { min-width: 820px; }
-.people-row { display: grid; grid-template-columns: minmax(90px, 120px) minmax(170px, 1fr) 96px minmax(220px, 1.4fr) minmax(130px, 170px); gap: 4px 16px; align-items: center; padding: 10px 26px; border-bottom: 1px solid var(--line-subtle); font-size: var(--fs-sm); }
+.people-grid { min-width: 720px; }
+.people-row { display: grid; grid-template-columns: minmax(80px, 120px) minmax(140px, 1fr) 88px minmax(180px, 1.4fr) minmax(120px, 170px); gap: 4px 16px; align-items: center; padding: 10px 26px; border-bottom: 1px solid var(--line-subtle); font-size: var(--fs-sm); }
 .people-row.head { padding-top: 8px; padding-bottom: 8px; border-top: 1px solid var(--line); border-bottom-color: var(--line); background: var(--th-bg, #f3f6fb); color: var(--th-ink, var(--text-secondary)); font-size: var(--fs-xs); font-weight: 600; }
 .people-row small { display: block; color: var(--text-secondary); font-size: var(--fs-xs); }
 .people-row .num { text-align: right; font-variant-numeric: tabular-nums; }

@@ -40,7 +40,7 @@
 .department-costs td, .department-costs th { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cost-missing { margin: 6px 0 0; color: var(--warning); font-size: var(--fs-sm); }
 @media (max-width: 760px) {
-  .department-period { flex-wrap: wrap; }
+  .department-period { flex: 1 1 100%; min-width: 0; }
   .department-defs { padding: 0 16px 16px; }
 }
 

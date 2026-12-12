@@ -14,7 +14,7 @@ definition:
   icon: receipt
   displayOrder: 25
   defaultOrder: -cutoffDate
-  listProperties: [projectNumber, cutoffDate, costTotal, periodCost, receivedAmount]
+  listProperties: [cutoffDate, costEntered, costTotal, periodCost, receivedAmount]
   properties:
     - {apiName: costId, displayName: 编号, type: string, sourceKind: system, source: 截止日期 + 项目编号}
     - {apiName: projectNumber, displayName: 项目编号, type: string, sourceKind: system, source: 成本表的项目代码, searchable: true}
@@ -24,7 +24,7 @@ definition:
     - {apiName: contractAmount, displayName: 合同金额（成本表）, type: money, sourceKind: system, source: 成本表「合同金额」；与 CRM 不一致时提醒, marking: FINANCE, unit: yuan}
     - {apiName: invoicedAmount, displayName: 已开票（成本表）, type: money, sourceKind: system, source: 成本表「已开票」, marking: FINANCE, unit: yuan}
     - {apiName: receivedAmount, displayName: 已回款（成本表）, type: money, sourceKind: system, source: 成本表「已回款」，当前毛利率的收入, marking: FINANCE, unit: yuan}
-    - {apiName: costTotal, displayName: 已发生成本, type: money, sourceKind: system, source: 成本表「小计」；没有小计列时为各类之和, marking: FINANCE, unit: yuan}
+    - {apiName: costTotal, displayName: 已发生成本, type: money, sourceKind: system, source: 成本表「小计」；没有小计列时为各类之和；未录入（各类成本格全空）的一期为空，不是 0（D102）, marking: FINANCE, unit: yuan}
     - {apiName: periodCost, displayName: 本期成本, type: money, sourceKind: derived, source: 本期小计 − 该项目上一期已录入的小计；第一期与未录入的一期为空, marking: COST_DETAIL, unit: yuan}
     - {apiName: laborCost, displayName: 工资及社保公积金, type: money, sourceKind: system, source: 成本表「工资及社保公积金」, marking: COST_DETAIL, unit: yuan}
     - {apiName: travelCost, displayName: 差旅费, type: money, sourceKind: system, source: 成本表「差旅费」, marking: COST_DETAIL, unit: yuan}
@@ -51,7 +51,7 @@ definition:
   icon: history
   displayOrder: 26
   defaultOrder: -estimatedAt
-  listProperties: [projectNumber, remainingPersonDays, reason, estimatedBy, estimatedAt]
+  listProperties: [remainingPersonDays, reason, estimatedBy, estimatedAt]
   properties:
     - {apiName: estimateId, displayName: 编号, type: string, sourceKind: system, source: 写入时生成}
     - {apiName: projectNumber, displayName: 项目编号, type: string, sourceKind: system, source: 动作的目标项目, searchable: true}

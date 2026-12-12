@@ -91,7 +91,7 @@ definition:
     - {apiName: lostStatuses, displayName: 丢单状态, type: json, description: CRM 中表示丢单的商机状态，多项用「、」分隔}
     - {apiName: internalCodes, displayName: 内部代码, type: json, description: 不计入项目投入的内部代码，多项用「、」分隔}
     - {apiName: overtimeShareAttentionPercent, displayName: 加班占比关注线, type: decimal}
-    - {apiName: overloadConsecutiveMonths, displayName: 连续过载月数, type: integer}
+    - {apiName: overloadConsecutiveMonths, displayName: 过载判定连续月数, type: integer}
     - {apiName: maxConcurrentProjects, displayName: 同期项目数上限, type: integer}
     - {apiName: planLagTolerancePoints, displayName: 年度计划落后容差, type: decimal}
     - {apiName: defaultTaxRatePercent, displayName: 增值税率, type: decimal, description: 经营收入不含税换算用（回款 ÷ (1 + 增值税率)），默认 6}

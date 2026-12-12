@@ -96,7 +96,7 @@
 .aging-line b { color: var(--text); font-weight: 650; }
 .investment-details .list-tools { padding: 0 26px 12px; }
 .investment-details td small { display: block; color: var(--text-tertiary); font-size: var(--fs-xs); }
-.investment-details td small.subject { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.investment-details td small.subject { max-width: 360px; display: -webkit-box; overflow: hidden; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .investment-details .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .investment-details tr.row-flag td { background: #fffaf0; }
 .investment-details .share-col { width: 24%; min-width: 160px; }

@@ -62,6 +62,9 @@ def lint(metadata_dir: Path | None = None) -> list[tuple[str, str, str]]:
             warn("类型或实例", name, "类型名里有编号，像是一个具体实例；实例应当是对象或枚举值")
         if len(object_type.description) < 10:
             warn("溯源", name, "对象类型缺少能说明业务含义的描述")
+        # Lessons L57, L76: the list's first column is already the title; repeating it wastes a column.
+        if object_type.title_property in object_type.list_properties:
+            warn("列表", name, f"listProperties 重复了标题属性 {object_type.title_property}：列表第一列已是标题")
         display_names: dict[str, str] = {}
         for prop in object_type.properties:
             where = f"{name}.{prop.api_name}"

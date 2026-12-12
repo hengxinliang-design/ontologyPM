@@ -31,9 +31,11 @@ export const FUNCTION_GROUPS: Array<[string, string[]]> = [
   ["AI 与干预", ["aiSuggestionOverview", "interventionHistory"]]
 ];
 
-/** Pages that call a function (checked against the page code in v1.55.0). PM Assistant can call any permitted function. */
+/** Pages that call a function (checked against the page code and the REST wrappers in main.py, 2026-12-12). PM Assistant
+ *  can call any permitted function. */
 export const FUNCTION_PAGES: Record<string, string[]> = {
   workbench: ["首页"],
+  projectList: ["项目管理"],
   portfolioHealth: ["项目管理"],
   projectOverview: ["项目详情"],
   aiSuggestionOverview: ["项目详情"],
@@ -65,20 +67,10 @@ export function groupFunctions(functions: OntologyFunction[]): Group<OntologyFun
   return groupBy(functions, fn => fn.apiName, FUNCTION_GROUPS);
 }
 
-/** Actions by the object they act on, in business terms. */
-export const ACTION_GROUPS: Array<[string, string[]]> = [
-  ["项目", ["Project"]],
-  ["里程碑与回款", ["Milestone", "PaymentNode", "PaymentTerm"]],
-  ["经营口径", ["OperatingPolicy", "AnnualOperatingPlan", "OperatingCost"]],
-  ["商机", ["CostObject", "Opportunity"]],
-  ["干预", ["Intervention"]],
-  ["AI 写回", ["AiProposal", "AiRiskFlag", "AiStrategyNote"]],
-  ["财务", ["FinanceReceivable", "FinanceOwner"]]
-];
-
-export function groupActions(actions: OntologyActionType[]): Group<OntologyActionType>[] {
-  const order = new Map(ACTION_GROUPS.flatMap(([label, types]) => types.map(type => [type, label] as const)));
-  const groups = new Map<string, OntologyActionType[]>(ACTION_GROUPS.map(([label]) => [label, []]));
+/** Actions by the object type group (D67) of the object they act on, so a new object type needs no list here. */
+export function groupActions(actions: OntologyActionType[], typeGroups: OntologySchema["objectTypeGroups"]): Group<OntologyActionType>[] {
+  const order = new Map(typeGroups.flatMap(group => group.members.map(type => [type, group.displayName] as const)));
+  const groups = new Map<string, OntologyActionType[]>(typeGroups.map(group => [group.displayName, []]));
   for (const action of actions) {
     const label = order.get(action.objectType) ?? "其他";
     groups.set(label, [...(groups.get(label) ?? []), action]);
@@ -145,9 +137,15 @@ export function mergeAuditRows(entries: ActionLogEntry[]): AuditRow[] {
 }
 
 // --------------------------------------------------------------- versions
-/** Ontology version → the product release that shipped it (from CHANGELOG). */
+/** Ontology version → the first product release that shipped it. Must match CHANGELOG.md: a test reads the table, so a
+ *  release that adds an ontology version without adding it here fails. */
 export const PRODUCT_RELEASES: Record<string, string> = {
-  "10.0.0": "v1.49.0", "9.4.1": "v1.48.0", "9.3.0": "v1.47.0", "9.2.0": "v1.46.0", "9.1.0": "v1.45.0", "9.0.0": "v1.44.x"
+  "10.9.0": "v1.68.0", "10.6.0": "v1.67.0", "10.5.0": "v1.66.0", "10.4.0": "v1.63.0", "10.3.0": "v1.62.0", "10.2.0": "v1.61.0", "10.1.0": "v1.60.0",
+  "10.0.0": "v1.49.0", "9.4.1": "v1.48.0", "9.3.0": "v1.47.0", "9.2.0": "v1.46.0", "9.1.0": "v1.45.0", "9.0.0": "v1.44.0",
+  "8.10.0": "v1.43.0", "8.9.1": "v1.42.0", "8.8.2": "v1.41.1", "8.8.0": "v1.41.0", "8.7.0": "v1.40.0", "8.6.0": "v1.39.0",
+  "8.5.0": "v1.37.0", "8.4.0": "v1.36.0", "8.3.0": "v1.35.1", "8.2.0": "v1.34.0", "8.1.0": "v1.31.0", "8.0.0": "v1.30.0",
+  "7.11.0": "v1.28.0", "7.10.0": "v1.27.0", "7.9.0": "v1.26.0", "7.8.0": "v1.24.0", "7.7.0": "v1.23.0", "7.6.0": "v1.22.0",
+  "7.5.0": "v1.21.0", "7.4.0": "v1.20.0"
 };
 /** Registered during development and replaced before release. */
 export const UNRELEASED_VERSIONS = new Set(["9.4.0"]);

@@ -75,6 +75,12 @@ def not_after_today(day: Any, today: str, label: str) -> str | None:
     return f"{label}不能晚于今天（{today}）" if day and str(day) > today else None
 
 
+def not_before_today(day: Any, today: str, label: str) -> str | None:
+    """A date something is due by cannot already have passed: an intervention's due date, whether it is opened
+    directly or through an AI proposal or a strategy breakdown (ontology review 2026-12-12, R2)."""
+    return f"{label}不能早于今天（{today}）" if day and str(day) < today else None
+
+
 def outstanding_amount(planned: Any, received: Any, status: Any) -> Decimal:
     """D71: what is still to arrive on a payment node — the planned amount less receipts already confirmed."""
     already = _money(received) if status == "partially_paid" else Decimal("0")
@@ -99,6 +105,45 @@ def payment_receipt(planned: Any, received: Any, status: Any, amount: Any, remai
         if str(remaining_due_date) < today:
             return f"缺口的预计到账日期不能早于今天（{today}）"
     return None
+
+
+def receipt_correction(planned: Any, received: Any, status: Any, corrected: Any, reason: Any, remaining_due_date: Any,
+                       today: str) -> str | None:
+    """D104 (user 2026-12-12, 新宏昌): a node confirmed for more than arrived is corrected down to what actually arrived.
+    Only received nodes, only downwards (more money is a new receipt), a reason always, and a shortfall's date."""
+    if status not in ("paid", "partially_paid"):
+        return "只有已到账或部分到账的回款节点可以更正"
+    if corrected in (None, ""):
+        return "请填写更正后的累计到账金额"
+    value, current = _money(corrected), _money(received)
+    if value < 0:
+        return "更正后的到账金额不能为负数"
+    if value >= current:
+        return f"更正后的到账金额须小于当前已到账 {current:.2f} 元；又到了钱请用「确认回款到账」"
+    if not str(reason or "").strip():
+        return "更正到账必须写原因"
+    if value > 0:
+        if not remaining_due_date:
+            return f"更正后缺口 {_money(planned) - value:.2f} 元，须填写缺口的预计到账日期"
+        if str(remaining_due_date) < today:
+            return f"缺口的预计到账日期不能早于今天（{today}）"
+    return None
+
+
+def crm_receipt_allocation(nodes: list[dict[str, Any]], crm_received: Any) -> dict[str, dict[str, str]]:
+    """D104: when the system has confirmed more than CRM received, CRM's total is laid over the nodes in plan order
+    (each up to its planned amount); a node holding more than its share is where the system may have over-confirmed.
+    An estimate to check, never a correction."""
+    left = max(_money(crm_received), Decimal("0"))
+    result: dict[str, dict[str, str]] = {}
+    for node in sorted(nodes, key=lambda n: (n.get("planned_date") or "", n.get("payment_node_id") or "")):
+        share = min(_money(node.get("planned_amount")), left)
+        left -= share
+        confirmed = _money(node.get("actual_amount")) if node.get("status") in ("paid", "partially_paid") else Decimal("0")
+        if confirmed > share:
+            result[node["payment_node_id"]] = {"crm_expected_amount": f"{share:.2f}", "confirmed_amount": f"{confirmed:.2f}",
+                                               "excess_amount": f"{confirmed - share:.2f}"}
+    return result
 
 
 def shortfall_due_date(status: Any, remaining_due_date: Any, today: str) -> str | None:

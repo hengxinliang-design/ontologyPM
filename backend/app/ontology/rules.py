@@ -282,6 +282,41 @@ def load_baseline_changes(ctx: OntologyContext) -> list[dict[str, Any]]:
     ]
 
 
+RECEIPT_SOURCE_LABELS = {"manual": "手工确认", "financeReport": "按财务周报", "migrated": "迁移", "correction": "更正"}
+
+
+@RULES.datasource("paymentReceipts")
+def load_payment_receipts(ctx: OntologyContext) -> list[dict[str, Any]]:
+    """D103: every receipt confirmed on a live payment node; the node's received amount is their sum."""
+    names = {row["payment_node_id"]: row["name"] for row in ctx.table("payment_nodes", "payment_node_id")}
+    return [
+        {
+            "receiptId": row["receipt_id"], "paymentNodeId": row["payment_node_id"], "projectNumber": row["project_number"],
+            "title": f"{row['project_number']} · {names[row['payment_node_id']]} · {row['received_on']}",
+            "amount": row["amount"], "receivedOn": row["received_on"], "receivedYear": int(row["received_on"][:4]),
+            "source": row["source"], "financeReportDate": row.get("finance_report_date"),
+            "shortfallAfter": row["shortfall_after"], "confirmedBy": row["confirmed_by"], "confirmedAt": row["confirmed_at"],
+            "notes": row.get("notes"),
+        }
+        for row in ctx.table("payment_receipts", "received_on, confirmed_at") if row["payment_node_id"] in names
+    ]
+
+
+@RULES.datasource("shortfallDueChanges")
+def load_shortfall_due_changes(ctx: OntologyContext) -> list[dict[str, Any]]:
+    """D103: each time a shortfall's expected date was set (on a partial receipt) or moved, with the reason."""
+    names = {row["payment_node_id"]: row["name"] for row in ctx.table("payment_nodes", "payment_node_id")}
+    return [
+        {
+            "changeId": row["change_id"], "paymentNodeId": row["payment_node_id"], "projectNumber": row["project_number"],
+            "title": f"{row['project_number']} · {names[row['payment_node_id']]} · 缺口预计 {row['to_date']}",
+            "fromDate": row.get("from_date"), "toDate": row["to_date"], "shortfallAmount": row["shortfall_amount"],
+            "reason": row.get("reason"), "changedBy": row["changed_by"], "changedAt": row["changed_at"],
+        }
+        for row in ctx.table("payment_shortfall_changes", "changed_at") if row["payment_node_id"] in names
+    ]
+
+
 @RULES.datasource("projectCosts")
 def load_project_costs(ctx: OntologyContext) -> list[dict[str, Any]]:
     """D95, D99: every project's cost snapshots, newest cutoff first, each with the cost of its period."""
@@ -291,16 +326,18 @@ def load_project_costs(ctx: OntologyContext) -> list[dict[str, Any]]:
         for index, row in enumerate(rows):
             total = margin_rules.dec(row["cost_total"])
             entered = _cost_entered(row)
+            amount = (lambda value: value) if entered else (lambda value: None)  # D102: blank is not 0
             result.append({
                 "costId": row["cost_id"], "projectNumber": project_number, "cutoffDate": row["cutoff_date"],
                 "isLatest": index == len(rows) - 1, "costEntered": entered,
                 "contractAmount": row.get("contract_amount"), "invoicedAmount": row.get("invoiced_amount"),
-                "receivedAmount": row.get("received_amount"), "costTotal": row["cost_total"],
+                "receivedAmount": row.get("received_amount"), "costTotal": amount(row["cost_total"]),
                 "periodCost": _quantize(total - margin_rules.dec(previous["cost_total"])) if entered and previous else None,
-                "laborCost": row.get("labor_cost"), "travelCost": row.get("travel_cost"),
-                "outsourcingCost": row.get("outsourcing_cost"), "entertainmentCost": row.get("entertainment_cost"),
-                "rentCost": row.get("rent_cost"), "businessCost": row.get("business_cost"), "otherCost": row.get("other_cost"),
-                "categoryDifference": _quantize(total - margin_rules.dec(row.get("category_total") or row["cost_total"])),
+                "laborCost": amount(row.get("labor_cost")), "travelCost": amount(row.get("travel_cost")),
+                "outsourcingCost": amount(row.get("outsourcing_cost")), "entertainmentCost": amount(row.get("entertainment_cost")),
+                "rentCost": amount(row.get("rent_cost")), "businessCost": amount(row.get("business_cost")),
+                "otherCost": amount(row.get("other_cost")),
+                "categoryDifference": amount(_quantize(total - margin_rules.dec(row.get("category_total") or row["cost_total"]))),
             })
             previous = row if entered else previous
     return sorted(result, key=lambda r: (r["cutoffDate"], r["projectNumber"]), reverse=True)
@@ -382,6 +419,10 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
             "financePreviousReceivableAmount": p.get("finance_previous_receivable_amount"),
             "financeWeekChangeAmount": p.get("finance_week_change_amount"),
             "financeDroppedOpen": p.get("finance_dropped_open", 0),
+            # D103: finance's receipts on matched invoices that the PM has not yet confirmed.
+            "financeUnconfirmedReceiptAmount": p.get("finance_unconfirmed_receipt_amount"),
+            # D104: nodes holding more than CRM's received total would cover, in plan order.
+            "crmOverConfirmedNodes": p.get("crm_over_confirmed_nodes", 0),
             # D86: what the latest 合同 / 商机 uploads changed in this project.
             "crmLatestChange": (p.get("crm_latest_change") or {}).get("kind"),
             "crmChangedAt": (p.get("crm_latest_change") or {}).get("changed_at"),
@@ -470,7 +511,8 @@ def _add_project_margins(ctx: OntologyContext, sources: list[tuple[dict[str, Any
     department = margin_rules.department_rates(row[-1] for row in prepared)
     for item, bundle, p, snapshots, hours_per_day, signed_at, _ in prepared:
         settings = bundle["settings"] or {}
-        tax = Decimal(settings.get("tax_rate_percent") or policy.get("default_tax_rate_percent") or "6")
+        # The project tax rate stopped being maintained in 4.0.0; every project uses the operating policy's default.
+        tax = Decimal(policy.get("default_tax_rate_percent") or "6")
         planned = Decimal(p["planned_person_days"]) if p.get("planned_person_days") else None
         facts = margin_rules.project_margin(
             snapshots=snapshots, entries=bundle["time_entries"], hours=_effort_hours, hours_per_day=hours_per_day,
@@ -829,6 +871,10 @@ def load_milestones(ctx: OntologyContext) -> list[dict[str, Any]]:
 
 @RULES.datasource("paymentNodes")
 def load_payment_nodes(ctx: OntologyContext) -> list[dict[str, Any]]:
+    receipts: dict[str, list[dict[str, Any]]] = {}
+    for receipt in ctx.table("payment_receipts", "received_on"):
+        if receipt["source"] != "correction":  # D104: a correction is not a payment that arrived
+            receipts.setdefault(receipt["payment_node_id"], []).append(receipt)
     milestone_by_payment = {
         row["payment_node_id"]: row["milestone_id"]
         for row in _milestone_rows(ctx)
@@ -851,6 +897,9 @@ def load_payment_nodes(ctx: OntologyContext) -> list[dict[str, Any]]:
             if row["status"] == "partially_paid" else None,
             "remainingDueDate": row.get("remaining_due_date") if row["status"] == "partially_paid" else None,
             "linkedMilestoneId": milestone_by_payment.get(row["payment_node_id"]),
+            # D103: how many receipts make up the received amount, and when the first arrived.
+            "receiptCount": len(receipts.get(row["payment_node_id"], [])),
+            "firstReceivedDate": min((r["received_on"] for r in receipts.get(row["payment_node_id"], [])), default=None),
             "notes": row.get("notes"),
             "updatedAt": row["updated_at"],
         }
@@ -1297,6 +1346,11 @@ def not_after_today(ctx, values, target, *, parameter: str, label: str) -> str |
     return maintenance_rules.not_after_today(values.get(parameter), ctx.projects.today().isoformat(), label)
 
 
+@RULES.criterion("notBeforeToday")
+def not_before_today(ctx, values, target, *, parameter: str, label: str) -> str | None:
+    return maintenance_rules.not_before_today(values.get(parameter), ctx.projects.today().isoformat(), label)
+
+
 @RULES.criterion("paymentReceipt")
 def payment_receipt(ctx, values, target) -> str | None:
     """D71: a receipt is more than 0 and at most what is outstanding; a partial one needs the shortfall's date."""
@@ -1719,12 +1773,48 @@ def confirm_payment(ctx, values, target, actor):
         values.get("actualAmount"),
         values.get("actualDate"),
         values.get("remainingDueDate"),
+        values.get("receiptSource"),
+        values.get("financeReportDate"),
     )
+    receipt = _latest_child(ctx, "payment_receipts", "receipt_id", target["paymentNodeId"], "confirmed_at")
+    shortfall = _latest_child(ctx, "payment_shortfall_changes", "change_id", target["paymentNodeId"], "changed_at")
     return {
         "edits": [
             _edit("PaymentNode", target["paymentNodeId"], "update"),
             _edit("Project", target["projectNumber"], "update"),
+            _edit("PaymentReceipt", receipt, "create"),
+            *([_edit("ShortfallDueChange", shortfall, "create")] if node["status"] == "partially_paid" and shortfall else []),
         ],
+        "record": node,
+    }
+
+
+def _latest_child(ctx: OntologyContext, table: str, key: str, node_id: str, order: str) -> str | None:
+    """D103: the record a receipt or a date change just wrote (the newest for the node)."""
+    with ctx.projects.database.connect() as connection:
+        row = connection.execute(f"SELECT {key} FROM {table} WHERE payment_node_id=? ORDER BY {order} DESC, rowid DESC LIMIT 1",
+                                 (node_id,)).fetchone()
+    return row[key] if row else None
+
+
+@RULES.criterion("receiptCorrection")
+def receipt_correction(ctx, values, target, *_args) -> str | None:
+    target = target or {}
+    return maintenance_rules.receipt_correction(target.get("plannedAmount"), target.get("actualAmount"), target.get("status"),
+                                                values.get("receivedAmount"), values.get("reason"),
+                                                values.get("remainingDueDate"), ctx.projects.today().isoformat())
+
+
+@RULES.handler("correctPaymentReceipt")
+def correct_payment_receipt(ctx, values, target, actor):
+    node = ctx.projects.correct_payment_node(target["projectNumber"], target["paymentNodeId"], values["receivedAmount"],
+                                             values["reason"], values.get("confirmedBy") or actor, values.get("remainingDueDate"))
+    receipt = _latest_child(ctx, "payment_receipts", "receipt_id", target["paymentNodeId"], "confirmed_at")
+    change = _latest_child(ctx, "payment_shortfall_changes", "change_id", target["paymentNodeId"], "changed_at")
+    return {
+        "edits": [_edit("PaymentNode", target["paymentNodeId"], "update"), _edit("Project", target["projectNumber"], "update"),
+                  _edit("PaymentReceipt", receipt, "create"),
+                  *([_edit("ShortfallDueChange", change, "create")] if node["status"] == "partially_paid" and change else [])],
         "record": node,
     }
 
@@ -1733,8 +1823,10 @@ def confirm_payment(ctx, values, target, actor):
 def set_shortfall_due_date(ctx, values, target, actor):
     node = ctx.projects.set_shortfall_due_date(target["projectNumber"], target["paymentNodeId"],
                                                values["remainingDueDate"], actor, values.get("reason"))
+    change = _latest_child(ctx, "payment_shortfall_changes", "change_id", target["paymentNodeId"], "changed_at")
     return {
-        "edits": [_edit("PaymentNode", target["paymentNodeId"], "update"), _edit("Project", target["projectNumber"], "update")],
+        "edits": [_edit("PaymentNode", target["paymentNodeId"], "update"), _edit("Project", target["projectNumber"], "update"),
+                  *([_edit("ShortfallDueChange", change, "create")] if change else [])],
         "record": node,
     }
 
@@ -2525,8 +2617,9 @@ def ai_proposal_fields(ctx, values, target) -> str | None:
     if kind == "intervention":
         if not values.get("dueDate"):
             return "管理干预必须有截止日期"
-        if values["dueDate"] < ctx.projects.today().isoformat():
-            return "截止日期不能早于今天"
+        late = maintenance_rules.not_before_today(values["dueDate"], ctx.projects.today().isoformat(), "截止日期")
+        if late:
+            return late
     if kind == "strategyNote" and not values.get("category"):
         return "部门策略（AI）必须选择类别"
     if values.get("proposedCategory") and (kind != "strategyNote" or values.get("category") != "other"):
@@ -2587,8 +2680,7 @@ def ai_strategy_breakdown(ctx, values, target) -> str | None:
         return f"{'、'.join(extra)} 不在这条策略的依据涉及的项目中（可选：{'、'.join(cited) or '无'}）"
     if not values.get("dueDate"):
         return "分解到项目时要填干预截止日期"
-    if values["dueDate"] < ctx.projects.today().isoformat():
-        return "截止日期不能早于今天"
+    return maintenance_rules.not_before_today(values["dueDate"], ctx.projects.today().isoformat(), "截止日期")
     return None
 
 

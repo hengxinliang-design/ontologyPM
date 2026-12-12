@@ -4,6 +4,7 @@
 
 | 产品版本 | 本体版本 | 日期 | 构建包 |
 | --- | --- | --- | --- |
+| v1.68.0 | 10.9.0 | 2026-12-12 | [2026-12-12-receipt-correction](docs/ontology-builds/2026-12-12-receipt-correction.yaml)、[2026-12-12-partial-receipt-trail](docs/ontology-builds/2026-12-12-partial-receipt-trail.yaml)、[2026-12-12-ontology-review](docs/ontology-builds/2026-12-12-ontology-review.yaml) |
 | v1.67.0 | 10.6.0 | 2026-12-10 | [2026-12-10-project-margin](docs/ontology-builds/2026-12-10-project-margin.yaml) |
 | v1.66.0 | 10.5.0 | 2026-12-10 | [2026-12-10-baseline-history](docs/ontology-builds/2026-12-10-baseline-history.yaml) |
 | v1.65.0 | 10.4.0 | 2026-12-10 | —（只改界面） |
@@ -71,6 +72,17 @@
 | v1.22.0 | 7.6.0 | 2026-10-30 | [2026-10-29-logical-delete](docs/ontology-builds/2026-10-29-logical-delete.yaml) |
 | v1.21.0 | 7.5.0 | 2026-10-29 | [2026-10-29-rule-homes-and-linkages](docs/ontology-builds/2026-10-29-rule-homes-and-linkages.yaml) |
 | v1.20.0 | 7.4.0 | 2026-10-29 | [2026-10-29-milestone-span-period](docs/ontology-builds/2026-10-29-milestone-span-period.yaml) |
+
+## v1.68.0 — 部分到账留痕与更正到账、本体评审修订、页面宽度修复（本体 10.7.0–10.9.0，D103–D104）
+
+- 到账记录（D103）：每次确认到账单独保存一条（金额、到账日期、来源、确认后缺口、确认人），节点上的到账金额是它们的合计、到账日期是最近一次；缺口预计到账日期的每次设置与调整带原因留痕。此前只保存累计金额的已到账、部分到账节点在启动时各迁移一条（说明「此前只保存累计金额…分次明细不详」）。
+- 财务周报提示（D103）：财务周报中与节点同额的发票，已收金额多于系统确认时，节点与「需要处理」提示「财务周报显示已收 … 系统尚未确认」，「按财务周报确认到账」预填金额与首次出现的周报日期，由项目经理确认；财务数据不写节点。
+- 更正到账（D104）：确认多了（如部分到账功能上线前按全额确认）可「更正到账」：填更正后的累计到账与原因，追加一条负数的更正记录、原记录保留；更正后仍有到账为部分到账（须填缺口预计日期），更正为 0 回到未到账。已完成节点也有「更正到账」按钮。
+- 多于 CRM 的节点（D104）：系统确认到账多于 CRM 已回款时，把 CRM 已回款按计划日期依次分配到各节点，确认超过分配的节点提示应到账、系统确认与多出金额，并说明也可能是 CRM 未更新；一键打开预填的更正，系统不自动更正。CRM 回款比对「CRM 尚未更新」改称「系统多于 CRM」。
+- 本体评审修订（10.7.0）：销售人员统一显示名、运营口径「过载判定连续月数」、干预截止日期不早于今天（notBeforeToday）、未录入成本的金额为空而不是 0、税率只取运营口径 default_tax_rate_percent、对象类型组说明列全成员、动作按对象类型组分组、版本页的产品版本从 CHANGELOG 校验。
+- 页面宽度：删除旧项目清单 1860px 的最小宽度（窄窗口下整页横向滚动、左侧菜单被裁切），表格里的隐藏表头不再撑宽页面；项目清单在约 1000px 窗口内 8 列完整显示；CRM 数据查询、投入成本分析、项目/商机数据维护、部门经营的长名称两行换行，员工工时、资源运营监控、上传记录表格的最小宽度下调；部门经营在手机宽度不再溢出。在 1000、1280、768、375px 宽度逐页检查。
+- 本体：新增对象 PaymentReceipt、ShortfallDueChange 及关系，动作 correctPaymentReceipt，值类型 ReceiptSource，Project 新增 financeUnconfirmedReceiptAmount、crmOverConfirmedNodes，PaymentNode 新增 receiptCount、firstReceivedDate。规模 28 个对象类型、39 种关系、34 个动作。诊断通过（严重 0、重要 0）。
+- 代码：新表 payment_receipts、payment_shortfall_changes；backend/app/maintenance_rules.py 新增 receipt_correction、crm_receipt_allocation；frontend/src/paymentReceipt.tsx 新增 CorrectionForm、NodeHistory；测试 test_partial_receipt_trail.py、test_receipt_correction.py、test_ontology_review.py。
 
 ## v1.67.0 — 项目已发生成本与动态毛利率（本体 10.6.0，D95–D102）
 
