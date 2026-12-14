@@ -74,9 +74,64 @@ export function kpiStatus(kpi: PlanCompletion): { text: string; tone: "good" | "
   return { text: `${done}，进度正常`, tone: "good" };
 }
 
-export function Home({ canDepartment, canResource, onOpenProject, onOpenProjects, onOpenView, onAsk }: {
+/** The function's own maximum: the full list page shows everything up to here. */
+const QUEUE_LIMIT = 50;
+/** The home page shows 严重 only (user 2026-12-14), and never grows past this many rows. */
+const HOME_ROWS = 8;
+
+/** What is left for the full list, in words: "另有 32 件关注、2 件提醒". Null when the home page already shows everything. */
+export function restLabel(counts: Workbench["severity_counts"], shown: number): string | null {
+  const parts = [[counts.critical - shown, "严重"], [counts.warning, "关注"], [counts.info, "提醒"]]
+    .filter(([count]) => Number(count) > 0).map(([count, label]) => `${count} 件${label}`);
+  return parts.length ? `另有 ${parts.join("、")}` : null;
+}
+
+function QueueRows({ items, act }: { items: WorkbenchItem[]; act: (item: WorkbenchItem) => void }) {
+  return <ul>{items.map(item => <li key={`${item.kind}-${item.project_number ?? ""}`}>
+    <span className={`home-pill ${item.severity}`}>{SEVERITY_LABEL[item.severity]}</span>
+    <div><strong>{item.title}</strong>{item.detail && <small>{item.detail}</small>}</div>
+    <button type="button" className="row-action" onClick={() => act(item)}>{ACTION_LABEL[item.kind]}</button>
+  </li>)}</ul>;
+}
+
+/** The home page's queue: 严重 only, with a way to the full list. */
+export function CriticalQueue({ workbench, act, onShowAll }: { workbench: Workbench; act: (item: WorkbenchItem) => void; onShowAll: () => void }) {
+  const items = workbench.items.filter(item => item.severity === "critical").slice(0, HOME_ROWS);
+  const rest = restLabel(workbench.severity_counts, items.length);
+  return <>
+    {items.length ? <QueueRows items={items} act={act} />
+      : <p className="home-empty">{rest ? "没有严重事项。" : "没有逾期或临近到期的里程碑、回款，也没有其他提醒。"}</p>}
+    {rest && <p className="home-more">{rest}，<button type="button" className="link-button" onClick={onShowAll}>查看详情</button></p>}
+  </>;
+}
+
+/** Every item, grouped by severity — where 「查看详情」 leads. */
+export function FullQueue({ workbench, act, onBack, onOpenProjects }: {
+  workbench: Workbench; act: (item: WorkbenchItem) => void; onBack: () => void; onOpenProjects: () => void;
+}) {
+  const hidden = workbench.total_items - workbench.items.length;
+  return <div className="home">
+    <header className="home-head"><div>
+      <button type="button" className="link-button" onClick={onBack}>返回首页</button>
+      <h1>全部需要处理</h1>
+      <p className="home-fresh">共 {workbench.total_items} 件，按紧急程度排列</p>
+    </div></header>
+    {(["critical", "warning", "info"] as const).map(severity => {
+      const items = workbench.items.filter(item => item.severity === severity);
+      return items.length > 0 && <section className="home-panel home-queue" key={severity} aria-labelledby={`queue-${severity}`}>
+        <div className="home-panel-head"><h2 id={`queue-${severity}`}>{SEVERITY_LABEL[severity]}</h2><span>{workbench.severity_counts[severity]} 件</span></div>
+        <QueueRows items={items} act={act} />
+      </section>;
+    })}
+    {hidden > 0 && <p className="home-more">这里列出最紧急的 {workbench.items.length} 件，还有 {hidden} 件，<button type="button" className="link-button" onClick={onOpenProjects}>在项目管理中查看</button></p>}
+  </div>;
+}
+
+export function Home({ canDepartment, canResource, showAll, setShowAll, onOpenProject, onOpenProjects, onOpenView, onAsk }: {
   canDepartment: boolean;
   canResource: boolean;
+  showAll: boolean;
+  setShowAll: (showAll: boolean) => void;
   onOpenProject: (projectNumber: string) => void;
   onOpenProjects: (filter: Record<string, string>) => void;
   onOpenView: (view: "department" | "resource" | "sync") => void;
@@ -90,7 +145,7 @@ export function Home({ canDepartment, canResource, onOpenProject, onOpenProjects
 
   useEffect(() => {
     let live = true;
-    executeFunction("workbench", { limit: 8 }).then(result => { if (live) setWorkbench(result as Workbench); })
+    executeFunction("workbench", { limit: QUEUE_LIMIT }).then(result => { if (live) setWorkbench(result as Workbench); })
       .catch(err => { if (live) setError(err instanceof Error ? err.message : "首页数据加载失败"); });
     if (canDepartment) fetchDepartmentReview().then(data => { if (live) setReview(data); }).catch(() => undefined);
     if (canResource) fetchResourceOperations({ pageSize: 1 }).then(data => { if (live) setResources(data); }).catch(() => undefined);
@@ -108,7 +163,9 @@ export function Home({ canDepartment, canResource, onOpenProject, onOpenProjects
     if (question.trim()) onAsk(question.trim());
   }
 
-  const total = workbench?.total_items ?? 0;
+  if (showAll && workbench) return <FullQueue workbench={workbench} act={act} onBack={() => setShowAll(false)} onOpenProjects={() => onOpenProjects({})} />;
+
+  const critical = workbench?.severity_counts.critical ?? 0;
   const contracts = shortDay(workbench?.freshness.contracts_uploaded_at);
   const worktime = shortDay(workbench?.freshness.worktime_until);
   const progress = review?.kpis.new_contracts?.time_progress_percent;
@@ -117,7 +174,7 @@ export function Home({ canDepartment, canResource, onOpenProject, onOpenProjects
     <header className="home-head">
       <div>
         <p className="home-date">{workbench ? dayLabel(workbench.today) : " "}</p>
-        <h1>{!workbench ? "首页" : total ? `今天先处理 ${total} 件事` : "今天没有需要处理的事"}</h1>
+        <h1>{!workbench ? "首页" : critical ? `今天先处理 ${critical} 件严重事项` : workbench.total_items ? "今天没有严重事项" : "今天没有需要处理的事"}</h1>
         <p className="home-fresh">{contracts ? `CRM 合同 ${contracts}上传` : "还没有上传 CRM 合同"}{worktime ? `，工时数据截至 ${worktime}` : "，还没有工时数据"}。
           <button type="button" className="link-button" onClick={() => onOpenView("sync")}>上传新数据</button></p>
       </div>
@@ -158,16 +215,8 @@ export function Home({ canDepartment, canResource, onOpenProject, onOpenProjects
 
     <div className="home-columns">
       <section className="home-panel home-queue" aria-labelledby="home-todo">
-        <div className="home-panel-head"><h2 id="home-todo">需要处理</h2><span>按紧急程度排列</span></div>
-        {!workbench ? <p className="home-empty">正在读取…</p> : workbench.items.length === 0
-          ? <p className="home-empty">没有逾期或临近到期的里程碑、回款，也没有其他提醒。</p>
-          : <ul>{workbench.items.map(item => <li key={`${item.kind}-${item.project_number ?? ""}`}>
-            <span className={`home-pill ${item.severity}`}>{SEVERITY_LABEL[item.severity]}</span>
-            <div><strong>{item.title}</strong>{item.detail && <small>{item.detail}</small>}</div>
-            <button type="button" className="row-action" onClick={() => act(item)}>{ACTION_LABEL[item.kind]}</button>
-          </li>)}</ul>}
-        {workbench && workbench.total_items > workbench.items.length && <p className="home-more">还有 {workbench.total_items - workbench.items.length} 件，
-          <button type="button" className="link-button" onClick={() => onOpenProjects({})}>在项目管理中查看</button></p>}
+        <div className="home-panel-head"><h2 id="home-todo">需要处理</h2>{workbench && critical > 0 && <span>严重 {critical} 件</span>}</div>
+        {!workbench ? <p className="home-empty">正在读取…</p> : <CriticalQueue workbench={workbench} act={act} onShowAll={() => setShowAll(true)} />}
       </section>
 
       <div className="home-side">

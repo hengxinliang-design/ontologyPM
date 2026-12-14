@@ -4,6 +4,7 @@
 
 | 产品版本 | 本体版本 | 日期 | 构建包 |
 | --- | --- | --- | --- |
+| v1.69.1 | 10.10.0 | 2026-12-14 | —（只改界面） |
 | v1.69.0 | 10.10.0 | 2026-12-14 | [2026-12-14-invoice-node-matching](docs/ontology-builds/2026-12-14-invoice-node-matching.yaml) |
 | v1.68.0 | 10.9.0 | 2026-12-12 | [2026-12-12-receipt-correction](docs/ontology-builds/2026-12-12-receipt-correction.yaml)、[2026-12-12-partial-receipt-trail](docs/ontology-builds/2026-12-12-partial-receipt-trail.yaml)、[2026-12-12-ontology-review](docs/ontology-builds/2026-12-12-ontology-review.yaml) |
 | v1.67.0 | 10.6.0 | 2026-12-10 | [2026-12-10-project-margin](docs/ontology-builds/2026-12-10-project-margin.yaml) |
@@ -73,6 +74,12 @@
 | v1.22.0 | 7.6.0 | 2026-10-30 | [2026-10-29-logical-delete](docs/ontology-builds/2026-10-29-logical-delete.yaml) |
 | v1.21.0 | 7.5.0 | 2026-10-29 | [2026-10-29-rule-homes-and-linkages](docs/ontology-builds/2026-10-29-rule-homes-and-linkages.yaml) |
 | v1.20.0 | 7.4.0 | 2026-10-29 | [2026-10-29-milestone-span-period](docs/ontology-builds/2026-10-29-milestone-span-period.yaml) |
+
+## v1.69.1 — 首页「需要处理」只列严重事项（本体 10.10.0 不变，只改界面）
+
+- 首页「需要处理」只列「严重」的事项（最多 8 条），页头改为「今天先处理 N 件严重事项」；没有严重事项时写明。
+- 其余写成「另有 N 件关注、N 件提醒」，点「查看详情」打开「全部需要处理」：按严重、关注、提醒分组列出全部事项，可直接打开项目，可返回首页。
+- 不跳到项目管理：那里的筛选与这些事项对不上（逾期 1–30 天的应收不算风险，审批中工时没有对应筛选）。清单最多 50 条，超出时写明条数并链接到项目管理。
 
 ## v1.69.0 — 财务发票对应回款节点：先看证据，分不清就手工对应（本体 10.10.0，D105）
 

@@ -28,9 +28,40 @@ describe("首页", () => {
   });
 
   it("renders its frame before the data arrives", () => {
-    const html = renderToStaticMarkup(<home.Home canDepartment={false} canResource={false} onOpenProject={() => undefined}
+    const html = renderToStaticMarkup(<home.Home canDepartment={false} canResource={false} showAll={false} setShowAll={() => undefined} onOpenProject={() => undefined}
       onOpenProjects={() => undefined} onOpenView={() => undefined} onAsk={() => undefined} />);
     expect(html).toContain("问 PM Assistant");
     expect(html).toContain("正在读取");
+  });
+
+  // User 2026-12-14: the home page shows 严重 only; everything else is one click away, and nothing is dropped.
+  const item = (severity: "critical" | "warning" | "info", code: string) => ({ severity, kind: "project" as const, project_number: code,
+    title: `${code} 事项`, detail: "", alert_count: 1, action: { view: "project" as const, project_number: code } });
+  const board = (items: ReturnType<typeof item>[], total = items.length) => ({ items, total_items: total,
+    severity_counts: { critical: items.filter(i => i.severity === "critical").length, warning: items.filter(i => i.severity === "warning").length,
+      info: items.filter(i => i.severity === "info").length } }) as unknown as import("./Home").Workbench;
+  const queue = (workbench: import("./Home").Workbench) => renderToStaticMarkup(<home.CriticalQueue workbench={workbench} act={() => undefined} onShowAll={() => undefined} />);
+
+  it("lists only critical items and says how many others there are", () => {
+    const html = queue(board([item("critical", "A1"), item("warning", "B1"), item("warning", "B2"), item("info", "C1")]));
+    expect(html).toContain("A1 事项");
+    expect(html).not.toContain("B1 事项");
+    expect(html).toContain("另有 2 件关注、1 件提醒");
+    expect(html).toContain("查看详情");
+  });
+
+  it("counts critical items beyond the home page's rows, and has no link when nothing is left", () => {
+    expect(queue(board(Array.from({ length: 10 }, (_, i) => item("critical", `A${i}`))))).toContain("另有 2 件严重");
+    expect(queue(board([item("critical", "A1")]))).not.toContain("查看详情");
+    expect(queue(board([item("warning", "B1")]))).toContain("没有严重事项");
+  });
+
+  it("shows every item in the full list, and says so when the list is cut", () => {
+    const full = (workbench: import("./Home").Workbench) => renderToStaticMarkup(<home.FullQueue workbench={workbench} act={() => undefined} onBack={() => undefined} onOpenProjects={() => undefined} />);
+    const html = full(board([item("critical", "A1"), item("warning", "B1"), item("info", "C1")]));
+    for (const code of ["A1", "B1", "C1"]) expect(html).toContain(`${code} 事项`);
+    expect(html).toContain("返回首页");
+    expect(html).not.toContain("在项目管理中查看");
+    expect(full(board([item("critical", "A1")], 4))).toContain("还有 3 件");
   });
 });

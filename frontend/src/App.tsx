@@ -105,6 +105,7 @@ type View = "home" | "projects" | "investment" | "department" | "resource" | "em
 
 export function App() {
   const [view, setView] = useState<View>("home");
+  const [homeShowAll, setHomeShowAll] = useState(false);
   // D73: a question typed on the home page, put into PM Assistant's box (not sent: the user presses 发送).
   const [assistantDraft, setAssistantDraft] = useState<string | undefined>(undefined);
   // PM Assistant (D50): the conversation open in the page and the floating panel, and a counter that refreshes the history list.
@@ -315,7 +316,7 @@ export function App() {
 
   function switchView(next: View) {
     if (next !== "assistant") setAssistantDraft(undefined);
-    setView(next); setQuery(""); setQueryInput(""); setPage(1); setSelected(null);
+    setView(next); setHomeShowAll(false); setQuery(""); setQueryInput(""); setPage(1); setSelected(null);
   }
 
   function submitSearch(event: FormEvent) {
@@ -383,6 +384,7 @@ export function App() {
 
         {view === "home" ? (
           <Home canDepartment={canAccess("department")} canResource={canAccess("resource")}
+            showAll={homeShowAll} setShowAll={next => { setHomeShowAll(next); window.scrollTo(0, 0); }}
             onOpenProject={code => { if (canMaintainProjects) void openProject(code); else { switchView("projects"); setQueryInput(code); setQuery(code); } }}
             onOpenProjects={filter => {
               switchView("projects"); setListGroup("合同项目"); setProjectListView("ledger"); setMaintenanceFilter("");
