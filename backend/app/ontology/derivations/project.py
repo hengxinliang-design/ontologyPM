@@ -453,6 +453,7 @@ def derive_project(
                 "severity": "warning" if overrun_accepted else "critical",
                 "title": "工时已超出初始预算",
                 "detail": detail,
+                "over_person_days": _format_decimal(stage_days - planned_days),
             }
         )
     elif budget_level in ("attention", "high"):
@@ -503,6 +504,7 @@ def derive_project(
                         f"部分到账：已到账 {_format_decimal(Decimal(event['received_amount'] or '0'))} 元，"
                         f"缺口 {_format_decimal(Decimal(event['amount'] or '0'))} 元预计 {event['due_date']} 到账"
                     ),
+                    "amount": event["amount"],
                 }
             )
             continue
@@ -516,6 +518,7 @@ def derive_project(
                     if event["event_type"] == "milestone"
                     else f"回款尚未确认到账，计划金额 {_format_decimal(Decimal(event['amount'] or '0'))} 元"
                 ),
+                **({} if event["event_type"] == "milestone" else {"amount": event["amount"]}),
             }
         )
     for row in overdue_interventions:

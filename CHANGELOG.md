@@ -4,6 +4,7 @@
 
 | 产品版本 | 本体版本 | 日期 | 构建包 |
 | --- | --- | --- | --- |
+| v1.70.0 | 10.10.0 | 2026-12-14 | —（本体元数据不变） |
 | v1.69.1 | 10.10.0 | 2026-12-14 | —（只改界面） |
 | v1.69.0 | 10.10.0 | 2026-12-14 | [2026-12-14-invoice-node-matching](docs/ontology-builds/2026-12-14-invoice-node-matching.yaml) |
 | v1.68.0 | 10.9.0 | 2026-12-12 | [2026-12-12-receipt-correction](docs/ontology-builds/2026-12-12-receipt-correction.yaml)、[2026-12-12-partial-receipt-trail](docs/ontology-builds/2026-12-12-partial-receipt-trail.yaml)、[2026-12-12-ontology-review](docs/ontology-builds/2026-12-12-ontology-review.yaml) |
@@ -74,6 +75,15 @@
 | v1.22.0 | 7.6.0 | 2026-10-30 | [2026-10-29-logical-delete](docs/ontology-builds/2026-10-29-logical-delete.yaml) |
 | v1.21.0 | 7.5.0 | 2026-10-29 | [2026-10-29-rule-homes-and-linkages](docs/ontology-builds/2026-10-29-rule-homes-and-linkages.yaml) |
 | v1.20.0 | 7.4.0 | 2026-10-29 | [2026-10-29-milestone-span-period](docs/ontology-builds/2026-10-29-milestone-span-period.yaml) |
+
+## v1.70.0 — 首页改版：先看要处理的事（本体 10.10.0 不变）
+
+- 「需要处理」移到最前，每件事分栏写明项目、问题、涉及的金额或人天，「全部需要处理」清单同样排法；项目名称去掉「有限公司」等字样，鼠标停留显示全称。
+- 年度经营更紧凑：竖线写明「X 月底应到 N%」——原来写成「今天」，其实是有数据的最近月份的进度，部门经营的图例同样改正；未录入的「经营成本」虚线框不再撑高。
+- 回款跟进、人员负荷、项目建档三块等高并排；项目建档改为一个总进度，只列还缺的内容。
+- 工时数据落后超过 31 天时在页头醒目写明。首页不再显示右下角的 PM Assistant 按钮，页头已有提问框。手机上事项与年度经营改为上下排列。
+- 修复：没有财务权限的人能在首页事项里看到回款计划金额。预警文字的脱敏合并为一张对照表，补上财务已收未确认、财务发票待对应、到账多于 CRM、成本表合同金额不一致四种，首页、项目详情与风险评估函数共用。
+- 工作台函数的项目事项增加 subject、issue、note、figure；预警增加 amount、over_person_days，原有字段不变。
 
 ## v1.69.1 — 首页「需要处理」只列严重事项（本体 10.10.0 不变，只改界面）
 

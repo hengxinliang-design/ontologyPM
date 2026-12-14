@@ -74,6 +74,7 @@ import { InvoiceNodeForm } from "./finance/InvoiceNode";
 import { SettingsPage } from "./settings/SettingsPage";
 import { DataMaintenancePage } from "./sync/DataMaintenancePage";
 import { groupTag, LIST_TABS, TAB_HINTS } from "./projectGroups";
+import { displayProjectName } from "./projectName";
 import { crmChangeLine } from "./sync/crmChange";
 import { EmployeeWorktimePage } from "./worktime/EmployeeWorktimePage";
 import type {
@@ -465,7 +466,7 @@ export function App() {
           await load();
         }}
       />}
-      {canAccess("projects") && view !== "assistant" && <AssistantLauncher conversationId={assistantConversation} onSelect={setAssistantConversation}
+      {canAccess("projects") && view !== "assistant" && (view !== "home" || homeShowAll) && <AssistantLauncher conversationId={assistantConversation} onSelect={setAssistantConversation}
         onChanged={assistantChanged} onOpenPage={() => switchView("assistant")} onOpenProject={code => void openProject(code)}
         pageView={view} onOpenView={next => {
           // Same rule as the route check: 首页 and 项目管理 open with either project menu.
@@ -1518,11 +1519,6 @@ function hoursToDays(value?: string | null) {
 }
 function timeEntryPersonDays(entry: Pick<TimeEntry, "hours" | "overtime_hours">) {
   return ((Number(entry.hours) + Number(entry.overtime_hours ?? 0)) / 8).toFixed(2);
-}
-function displayProjectName(projectNumber: string, subject: string) {
-  const escaped = projectNumber.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const stripped = subject.replace(new RegExp(`^${escaped}\\s*[-—–_：:]\\s*`, "i"), "").trim();
-  return stripped || subject;
 }
 function contractTypeLabel(value: ProjectSummary["contract_type"]) { return ({ construction: "系统实施", maintenance: "TSnT365", open_ended: "开口合同", sales: "售前阶段", unknown: "未分类" } as const)[value]; }
 function LifecycleStatusOptions({ statuses }: { statuses: ProjectSummary["lifecycle_status"][] | undefined }) {

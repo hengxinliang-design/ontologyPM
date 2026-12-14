@@ -212,7 +212,7 @@ function GoalCards({ review, canEdit, openCost }: { review: DepartmentReview; ca
   const collections = kpis.collections;
   return <section className="department-goals" aria-labelledby="goals-title">
     <div className="goals-head"><h2 id="goals-title">年度目标</h2>
-      <span className="goals-legend"><span><i className="fill" />完成比例</span><span><i className="mark" />今天在全年的位置（{percentText(time)}）</span></span></div>
+      <span className="goals-legend"><span><i className="fill" />完成比例</span><span><i className="mark" />截至 {lastMonth} 月的时间进度（{percentText(time)}）</span></span></div>
     <div className="goal-cards">
       <article className="goal-card" aria-labelledby="goal-revenue">
         <div className="goal-card-head"><h3 id="goal-revenue">经营收入·不含税</h3><Chip status={statusText(revenue)} /></div>

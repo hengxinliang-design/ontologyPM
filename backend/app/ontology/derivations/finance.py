@@ -62,6 +62,7 @@ def project_finance(lines: list[dict[str, Any]], crm_receivable: Decimal, paymen
             "detail": f"已开票未回款 {outstanding:,.2f} 元，其中逾期 {overdue:,.2f} 元"
                       + (f"、已计提坏账 {bad_debt:,.2f} 元" if bad_debt else "")
                       + (f"（截至 {report_date}）" if report_date else "") + (f"；财务备注：{note}" if note else ""),
+            "amount": f"{bad_debt if bad_debt > 0 else overdue:.2f}", "amount_label": "已计提坏账" if bad_debt > 0 else "逾期未收",
         }
 
     # D105: which node each invoice belongs to; a node shows its invoices, nothing is changed on it (D77).
@@ -86,6 +87,7 @@ def project_finance(lines: list[dict[str, Any]], crm_receivable: Decimal, paymen
                           f"{_d(match['invoiced_amount']):,.2f} 元）已收 {_d(match['received_amount']):,.2f} 元，系统已确认 "
                           f"{_d(match['confirmed_amount']):,.2f} 元，相差 {_d(match['unconfirmed_amount']):,.2f} 元；"
                           "核对后确认到账，部分到账要填写缺口预计到账日期",
+                "amount": match["unconfirmed_amount"],
             })
     names = {node["payment_node_id"]: node for node in payments}
     confirmed_total = sum((_d(node.get("actual_amount")) for node in payments if node.get("status") in ("paid", "partially_paid")), ZERO)

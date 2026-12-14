@@ -33,6 +33,35 @@ def _rank(alert: dict[str, Any]) -> tuple[int, int]:
             ALERT_PRIORITY.index(code) if code in ALERT_PRIORITY else len(ALERT_PRIORITY))
 
 
+def issue_text(alert: dict[str, Any]) -> str:
+    """An alert as one phrase a project manager would say: 「月结 · 已延期 44 天」 of a payment is 「月结回款已延期 44 天」."""
+    title = alert["title"]
+    noun = {"PAYMENT_DUE": "回款", "MILESTONE_DUE": "里程碑"}.get(alert.get("code"))
+    name, separator, state = title.rpartition(" · ")
+    if not noun or not separator:
+        return title
+    return f"{name}{state}" if name.endswith((noun, "款") if noun == "回款" else noun) else f"{name}{noun}{state}"
+
+
+def _other_text(alert: dict[str, Any]) -> str:
+    if alert.get("code") == "BUDGET_OVERRUN" and alert.get("over_person_days"):
+        return f"工时超预算 {alert['over_person_days']} 人天"
+    return issue_text(alert)
+
+
+FIGURE_LABEL = {"PAYMENT_DUE": "未确认到账", "PAYMENT_SHORTFALL": "到账缺口", "FINANCE_RECEIPT_UNCONFIRMED": "财务已收未确认"}
+
+
+def figure_of(alert: dict[str, Any]) -> dict[str, Any] | None:
+    """The one number behind an alert: an amount (empty without finance access) or person-days over budget."""
+    if alert.get("over_person_days"):
+        return {"amount": None, "person_days": alert["over_person_days"], "label": "超出预算"}
+    label = alert.get("amount_label") or FIGURE_LABEL.get(alert.get("code"))
+    if alert.get("amount") is None or not label:
+        return None
+    return {"amount": alert["amount"], "person_days": None, "label": label}
+
+
 def project_items(projects: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """One item per project that has an alert someone must act on, led by its most pressing alert."""
     items = []
@@ -45,12 +74,20 @@ def project_items(projects: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if others:
             more = "、".join(a["title"] for a in others[:2]) + (f" 等 {len(others)} 项" if len(others) > 2 else "")
             detail = f"{detail}；另有 {more}" if detail else f"另有 {more}"
+        # The home page shows the parts side by side: what is wrong, what else, and the number behind it.
+        notes = [] if lead.get("code") in ("PAYMENT_DUE", "MILESTONE_DUE") else [lead["detail"]] if lead.get("detail") else []
+        if others:
+            notes.append(f"{'另有 ' if notes else ''}{'、'.join(_other_text(a) for a in others[:2])}" + (f" 等 {len(others)} 项" if len(others) > 2 else ""))
         items.append({
             "severity": "critical" if lead.get("severity") == "critical" else "warning",
             "kind": "project",
             "project_number": project["project_number"],
             "title": f"{project.get('subject') or project['project_number']}：{lead['title']}",
             "detail": detail,
+            "subject": project.get("subject") or project["project_number"],
+            "issue": issue_text(lead),
+            "note": "；".join(notes),
+            "figure": figure_of(lead),
             "alert_count": len(alerts),
             "action": {"view": "project", "project_number": project["project_number"]},
         })

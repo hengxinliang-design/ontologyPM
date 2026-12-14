@@ -56,6 +56,29 @@ describe("首页", () => {
     expect(queue(board([item("warning", "B1")]))).toContain("没有严重事项");
   });
 
+  it("shows a project's issue, what else is wrong and the number behind it side by side", () => {
+    const sey = { ...item("critical", "SEY101"), subject: "SEY101-图达通智能科技（苏州）有限公司ERP项目", issue: "月结回款已延期 44 天", note: "工时超预算 253.75 人天" };
+    const html = queue(board([{ ...sey, figure: { amount: "125408.60", person_days: null, label: "未确认到账" } } as typeof sey]));
+    expect(html).toContain("图达通智能科技（苏州）ERP项目</strong>");
+    expect(html).toContain('title="图达通智能科技（苏州）有限公司ERP项目"');
+    for (const text of ["月结回款已延期 44 天", "工时超预算 253.75 人天", "¥125,408.60", "未确认到账"]) expect(html).toContain(text);
+    expect(queue(board([{ ...sey, figure: { amount: null, person_days: "27.25", label: "超出预算" } } as typeof sey]))).toContain("27.25 人天");
+    expect(queue(board([{ ...sey, figure: null } as typeof sey])), "no finance access: no number").not.toContain("¥");
+  });
+
+  it("flags hours that are more than a month behind", () => {
+    expect(home.worktimeLag("2026-10-31", "2026-12-14")).toBe(44);
+    expect(home.worktimeLag("2026-11-30", "2026-12-14")).toBeNull();
+    expect(home.worktimeLag(null, "2026-12-14")).toBeNull();
+  });
+
+  it("lists only what setup still lacks, largest first, with equal start and end dates as one line", () => {
+    const row = (requirement: string, missing: number) => ({ requirement, label: requirement, applicable: 800, maintained: 800 - missing, missing });
+    const rows = [row("setContractType", 743), row("setPlannedPersonDays", 0), row("setPlannedStart", 396), row("setPlannedEnd", 396), row("planMilestones", 745)];
+    expect(home.setupGaps(rows)).toEqual([{ label: "里程碑计划", missing: 745 }, { label: "项目类型", missing: 743 }, { label: "计划起止日期", missing: 396 }]);
+    expect(home.setupGaps([row("setPlannedStart", 5), row("setPlannedEnd", 3)]).map(gap => gap.label)).toEqual(["计划开始日期", "计划结束日期"]);
+  });
+
   it("shows every item in the full list, and says so when the list is cut", () => {
     const full = (workbench: import("./Home").Workbench) => renderToStaticMarkup(<home.FullQueue workbench={workbench} act={() => undefined} onBack={() => undefined} onOpenProjects={() => undefined} />);
     const html = full(board([item("critical", "A1"), item("warning", "B1"), item("info", "C1")]));

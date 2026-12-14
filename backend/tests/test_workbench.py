@@ -4,6 +4,7 @@ The home page lists what needs attention today from facts the ontology already d
 an alert, led by the most pressing one; counted items for hours the customer has not confirmed, receipts that differ
 from CRM and a year without operating costs; then how far project setup has come and how fresh the data is.
 """
+import re
 from dataclasses import replace
 
 from fastapi.testclient import TestClient
@@ -42,6 +43,24 @@ def test_one_item_per_project_led_by_its_most_pressing_alert():
     assert first["severity"] == "critical" and first["title"] == "A01-测试项目：上线 · 已延期 57 天"
     assert first["detail"] == "回款尚未确认到账；另有 CRP · 已延期 3 天、AI 提案待批准"
     assert first["action"] == {"view": "project", "project_number": "A01"}
+    assert (first["subject"], first["issue"], first["note"]) == ("A01-测试项目", "上线回款已延期 57 天", "CRP里程碑已延期 3 天、AI 提案待批准")
+    assert items[1]["issue"] == "首付款还有 8 天", "a name that already says 款 is not given a second one"
+
+
+def test_an_item_carries_the_number_behind_its_leading_alert():
+    """Home page design 2026-12-14: the issue, what else is wrong and the number stand side by side."""
+    due = {**alert("PAYMENT_DUE", "critical", "月结 · 已延期 44 天", "回款尚未确认到账，计划金额 125408.60 元"), "amount": "125408.60"}
+    over = {**alert("BUDGET_OVERRUN", "critical", "工时已超出初始预算", "合同签订后实耗 254.25 人天，预算 227.00 人天"), "over_person_days": "27.25"}
+    overdue = {**alert("FINANCE_RECEIVABLE_OVERDUE", title="财务应收 · 疑难（已计提坏账）", detail="已开票未回款 20,000.00 元"),
+               "amount": "20000.00", "amount_label": "已计提坏账"}
+    both, budget, finance, plain = project_items([project("A01", due, over), project("B02", over), project("C03", overdue),
+                                                  project("D04", alert("INTERVENTION_OVERDUE", title="管理干预逾期 · 催款"))])
+    assert both["figure"] == {"amount": "125408.60", "person_days": None, "label": "未确认到账"}
+    assert both["note"] == "工时超预算 27.25 人天"
+    assert budget["figure"] == {"amount": None, "person_days": "27.25", "label": "超出预算"}
+    assert budget["note"] == "合同签订后实耗 254.25 人天，预算 227.00 人天"
+    assert finance["figure"]["label"] == "已计提坏账" and finance["issue"] == "财务应收 · 疑难（已计提坏账）"
+    assert plain["figure"] is None
 
 
 def test_counted_reminders_follow_the_projects_of_their_severity():
@@ -110,6 +129,22 @@ def test_a_viewer_without_finance_access_sees_no_amounts(tmp_path):
         crm = next(i for i in result["items"] if i["kind"] == "crm_difference")
         assert "¥" not in crm["detail"] and "TPL149 系统多于 CRM" in crm["detail"]
         assert not any(i["kind"] == "operating_cost" for i in result["items"]), "经营成本 belongs to 部门经营"
+        # The project items quote the alerts, which state amounts: those go too (found 2026-12-14).
+        amount = re.compile(r"\d[\d,]*\.\d\d 元")
+        shown = [i for i in run(client, admin, limit=50)["items"] if i["kind"] == "project"]
+        assert any(amount.search(i["detail"]) for i in shown) and any((i["figure"] or {}).get("amount") for i in shown)
+        hidden = [i for i in result["items"] if i["kind"] == "project"]
+        assert hidden and not any(amount.search(f"{i['title']}{i['detail']}{i['note']}") for i in hidden)
+        assert not any((i["figure"] or {}).get("amount") for i in hidden)
+
+
+def test_masking_an_alert_removes_its_text_and_its_amount():
+    from app.ontology.rules import mask_alert_amounts
+
+    masked = mask_alert_amounts([{"code": "PAYMENT_DUE", "detail": "计划金额 1.00 元", "amount": "1.00"},
+                                 {"code": "FINANCE_INVOICE_AMBIGUOUS", "detail": "开票 60,000.00 元"}, {"code": "MILESTONE_DUE", "detail": "x"}])
+    assert masked[0] == {"code": "PAYMENT_DUE", "detail": "回款尚未确认到账（金额已脱敏）", "amount": None}
+    assert "60,000" not in masked[1]["detail"] and masked[2] == {"code": "MILESTONE_DUE", "detail": "x"}
 
 
 def confirm_as(client, headers):

@@ -2015,10 +2015,7 @@ def _project_detail(ctx: OntologyContext, project_number: str) -> dict[str, Any]
 def fn_project_risk(ctx: OntologyContext, params: dict[str, Any]) -> dict[str, Any]:
     project = _project_detail(ctx, params["project"])
     finance = _finance_visible(ctx)
-    alerts = [
-        alert if finance or alert["code"] != "PAYMENT_DUE" else {**alert, "detail": "回款尚未确认到账（金额已脱敏）"}
-        for alert in project["anomaly_alerts"]
-    ]
+    alerts = project["anomaly_alerts"] if finance else mask_alert_amounts(project["anomaly_alerts"])
     return {
         "riskLevel": project["risk_level"],
         "riskReasons": project["risk_reasons"],
@@ -2333,6 +2330,25 @@ def _can_read(ctx: OntologyContext, marking: str) -> bool:
     return definition is not None and ctx.principal.holds_any(definition.permissions)
 
 
+# Alerts whose text states an amount, and what the same alert says to someone without the FINANCE marking.
+ALERT_TEXT_WITHOUT_AMOUNTS = {
+    "PAYMENT_DUE": "回款尚未确认到账（金额已脱敏）",
+    "PAYMENT_SHORTFALL": "部分到账，缺口尚未到账（金额已脱敏）",
+    "FINANCE_RECEIVABLE_OVERDUE": "财务应收有逾期（金额已脱敏）",
+    "FINANCE_INVOICE_DROPPED": "这些发票在最新周报中不再列出，请向财务确认（金额已脱敏）",
+    "FINANCE_RECEIPT_UNCONFIRMED": "财务周报显示的已收多于系统确认，核对后确认到账（金额已脱敏）",
+    "FINANCE_INVOICE_AMBIGUOUS": "同额的回款节点不止一个，请选择发票对应哪个节点（金额已脱敏）",
+    "CRM_RECEIPT_OVER_CONFIRMED": "系统确认的到账多于 CRM 已回款，请核对（金额已脱敏）",
+    "COST_CONTRACT_DIFFERENCE": "成本表合同金额与 CRM 不一致，请核对（金额已脱敏）",
+}
+
+
+def mask_alert_amounts(alerts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A project's alerts without amounts, in the text and in the ``amount`` field."""
+    return [{**alert, "detail": ALERT_TEXT_WITHOUT_AMOUNTS[alert["code"]], **({"amount": None} if "amount" in alert else {})}
+            if alert.get("code") in ALERT_TEXT_WITHOUT_AMOUNTS else alert for alert in alerts]
+
+
 def _mask_finance(value: Any) -> Any:
     """Amounts in a project payload, at any depth: amounts become null, amount-bearing texts are reworded."""
     if isinstance(value, list):
@@ -2344,14 +2360,7 @@ def _mask_finance(value: Any) -> Any:
         if key in FINANCE_PAYLOAD_KEYS or key.endswith("_amount") or key == "amount":
             masked[key] = None
         elif key == "anomaly_alerts" and isinstance(item, list):
-            masked[key] = [
-                {**alert, "detail": "回款尚未确认到账（金额已脱敏）"} if alert.get("code") == "PAYMENT_DUE"
-                else {**alert, "detail": "部分到账，缺口尚未到账（金额已脱敏）"} if alert.get("code") == "PAYMENT_SHORTFALL"
-                else {**alert, "detail": "财务应收有逾期（金额已脱敏）"} if alert.get("code") == "FINANCE_RECEIVABLE_OVERDUE"
-                else {**alert, "detail": "这些发票在最新周报中不再列出，请向财务确认（金额已脱敏）"} if alert.get("code") == "FINANCE_INVOICE_DROPPED"
-                else alert
-                for alert in item
-            ]
+            masked[key] = mask_alert_amounts(item)
         else:
             masked[key] = _mask_finance(item)
     return masked
@@ -2464,6 +2473,8 @@ def fn_workbench(ctx: OntologyContext, params: dict[str, Any]) -> dict[str, Any]
     """D73: the home page — what needs attention today, how far project setup has come and how fresh the data is.
     Facts come from the viewer's own scope (a project manager sees only their projects)."""
     facts = ctx.project_facts()
+    if not _finance_visible(ctx):  # the items quote the alerts, so the amounts go before they are written
+        facts = [{**p, "anomaly_alerts": mask_alert_amounts(p["anomaly_alerts"])} for p in facts]
     project_type = next(t for t in ctx.ontology.object_types if t.api_name == "Project")
     requirements = [(r.api_name, r.display_name) for r in project_type.maintenance_requirements]
     today = ctx.projects.today()
