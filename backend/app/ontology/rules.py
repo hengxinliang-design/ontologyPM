@@ -21,6 +21,7 @@ from .derivations import ai_basis
 from .derivations.economics import SIGNAL_LABELS, DepartmentAnalysis, payment_follow_up, plan_targets
 from .derivations.workbench import workbench
 from .derivations.finance import department_finance, week_change
+from .derivations.invoice_match import match_invoices, project_invoices
 from .derivations import margin as margin_rules
 from ..finance_receivables import BUCKET_LABELS, latest_lines, week_context
 from ..ai_findings import FINDING_TABLES, AiFindingRepository
@@ -295,6 +296,7 @@ def load_payment_receipts(ctx: OntologyContext) -> list[dict[str, Any]]:
             "title": f"{row['project_number']} · {names[row['payment_node_id']]} · {row['received_on']}",
             "amount": row["amount"], "receivedOn": row["received_on"], "receivedYear": int(row["received_on"][:4]),
             "source": row["source"], "financeReportDate": row.get("finance_report_date"),
+            "financeInvoiceKey": row.get("finance_invoice_key"),
             "shortfallAfter": row["shortfall_after"], "confirmedBy": row["confirmed_by"], "confirmedAt": row["confirmed_at"],
             "notes": row.get("notes"),
         }
@@ -392,7 +394,7 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
             maintenance_reasons=[entry["label"] for entry in item["maintenanceChecklist"] if not entry["met"]],
             commission_mark=bundle.get("commission_mark"),
             finance_lines=bundle.get("finance_lines"), finance_report_date=bundle.get("finance_report_date"),
-            finance_week=bundle.get("finance_week"), crm_changes=bundle.get("crm_changes"),
+            finance_week=bundle.get("finance_week"), invoice_assignments=bundle.get("invoice_assignments"), crm_changes=bundle.get("crm_changes"),
             baseline_changes=baseline_changes.get(item["projectNumber"], []),
             budget_events=budget_events.get(item["projectNumber"], []),
         )
@@ -421,6 +423,7 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
             "financeDroppedOpen": p.get("finance_dropped_open", 0),
             # D103: finance's receipts on matched invoices that the PM has not yet confirmed.
             "financeUnconfirmedReceiptAmount": p.get("finance_unconfirmed_receipt_amount"),
+            "financeInvoicesToAssign": p.get("finance_invoices_to_assign"),
             # D104: nodes holding more than CRM's received total would cover, in plan order.
             "crmOverConfirmedNodes": p.get("crm_over_confirmed_nodes", 0),
             # D86: what the latest 合同 / 商机 uploads changed in this project.
@@ -1051,6 +1054,23 @@ def _finance_owner_map(ctx: OntologyContext) -> dict[str, str | None]:
     return {row["owner_name"]: row["crm_owner"] for row in ctx.table("finance_owner_map", "owner_name")}
 
 
+def _invoice_matches(ctx: OntologyContext, week: dict[str, Any]) -> dict[tuple[str, str], dict[str, Any]]:
+    """D105: (project, line of the latest report) → its invoice key, the node it belongs to and on what basis."""
+    receipts = {}
+    for row in ctx.table("payment_receipts", "received_on, confirmed_at"):
+        receipts.setdefault(row["payment_node_id"], []).append(row)
+    assignments = _rows_by_project(ctx, "finance_invoice_assignments", "assigned_at")
+    nodes = _rows_by_project(ctx, "payment_nodes", "planned_date, payment_node_id")
+    result = {}
+    for project_number in {code for invoice in week["invoices"] for code in invoice["project_numbers"]}:
+        invoices = project_invoices(week, project_number)
+        mine = [{**node, "receipts": receipts.get(node["payment_node_id"], [])} for node in nodes.get(project_number, [])]
+        found = match_invoices(invoices, mine, assignments.get(project_number, []))
+        for invoice in invoices:
+            result[(project_number, invoice["line_id"])] = {"invoice_key": invoice["invoice_key"], **found[invoice["invoice_key"]]}
+    return result
+
+
 @RULES.datasource("financeReceivables")
 def load_finance_receivables(ctx: OntologyContext) -> list[dict[str, Any]]:
     """D75, D79: one object per invoice line and project code of finance's latest report; a 「A/B」 line appears on
@@ -1058,11 +1078,13 @@ def load_finance_receivables(ctx: OntologyContext) -> list[dict[str, Any]]:
     owners = _finance_owner_map(ctx)
     week = _finance_week(ctx)
     changes = {e["line_id"]: e for e in week["entries"] if e["line_id"]}
+    matches = _invoice_matches(ctx, week)
     result = []
     for line in _finance_lines(ctx):
         codes = line["project_numbers"] or [line.get("project_code") or "—"]
         change = changes.get(line["line_id"])
         for index, code in enumerate(codes):
+            match = matches.get((code, line["line_id"]), {})
             result.append({
                 "receivableId": f"{line['line_id']}:{code}", "lineId": line["line_id"], "projectNumber": code,
                 "projectCode": line.get("project_code"), "customer": line.get("customer"), "sheet": line["sheet"],
@@ -1077,6 +1099,8 @@ def load_finance_receivables(ctx: OntologyContext) -> list[dict[str, Any]]:
                 "weekChange": change["change"] if change else None,
                 "previousOutstandingAmount": change["previous_outstanding_amount"] if change else None,
                 "previousAgingBucket": change["previous_aging_bucket"] if change else None,
+                # D105: the payment node this invoice belongs to, and how that was decided.
+                "invoiceKey": match.get("invoice_key"), "paymentNodeId": match.get("node_id"), "nodeMatchBasis": match.get("basis"),
             })
     return result
 
@@ -1775,6 +1799,7 @@ def confirm_payment(ctx, values, target, actor):
         values.get("remainingDueDate"),
         values.get("receiptSource"),
         values.get("financeReportDate"),
+        values.get("financeInvoiceKey"),
     )
     receipt = _latest_child(ctx, "payment_receipts", "receipt_id", target["paymentNodeId"], "confirmed_at")
     shortfall = _latest_child(ctx, "payment_shortfall_changes", "change_id", target["paymentNodeId"], "changed_at")
@@ -1795,6 +1820,52 @@ def _latest_child(ctx: OntologyContext, table: str, key: str, node_id: str, orde
         row = connection.execute(f"SELECT {key} FROM {table} WHERE payment_node_id=? ORDER BY {order} DESC, rowid DESC LIMIT 1",
                                  (node_id,)).fetchone()
     return row[key] if row else None
+
+
+def _known_invoice(ctx: OntologyContext, project_number: str, key: str) -> bool:
+    return any(i["invoice_key"] == key for i in project_invoices(_finance_week(ctx), project_number))
+
+
+@RULES.criterion("financeInvoiceKnown")
+def finance_invoice_known(ctx, values, target) -> str | None:
+    """D105: an invoice is named by the key of finance's weekly report and must belong to the project."""
+    key = str(values.get("financeInvoiceKey") or "").strip()
+    if key and not _known_invoice(ctx, (target or {}).get("projectNumber"), key):
+        return f"这个项目的财务周报中没有这张发票：{key}"
+    return None
+
+
+@RULES.criterion("invoiceAssignment")
+def invoice_assignment(ctx, values, target) -> str | None:
+    """D105: the node must be the project's own; 「不对应回款节点」 needs a note; the two exclude each other."""
+    node_id = values.get("paymentNode")
+    if node_id and values.get("noNode"):
+        return "已选择回款节点，不能同时选「不对应回款节点」"
+    if node_id and not any(row["payment_node_id"] == node_id and row["project_number"] == target["projectNumber"]
+                           for row in ctx.table("payment_nodes", "payment_node_id")):
+        return "这个回款节点不属于本项目"
+    if values.get("noNode") and not str(values.get("note") or "").strip():
+        return "选择「不对应回款节点」时请写明原因"
+    return None
+
+
+@RULES.handler("assignFinanceInvoice")
+def assign_finance_invoice(ctx, values, target, actor):
+    """D105: which payment node an invoice belongs to, as a person chose it; empty returns it to the matching rules."""
+    project_number, key = target["projectNumber"], str(values["financeInvoiceKey"]).strip()
+    node_id, note = values.get("paymentNode") or None, str(values.get("note") or "").strip() or None
+    with ctx.database.connect() as connection:
+        if node_id or values.get("noNode"):
+            connection.execute(
+                """INSERT INTO finance_invoice_assignments(project_number, invoice_key, payment_node_id, note, assigned_by, assigned_at)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(project_number, invoice_key) DO UPDATE SET payment_node_id = excluded.payment_node_id,
+                   note = excluded.note, assigned_by = excluded.assigned_by, assigned_at = excluded.assigned_at""",
+                (project_number, key, node_id, note, actor, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+        else:
+            connection.execute("DELETE FROM finance_invoice_assignments WHERE project_number = ? AND invoice_key = ?", (project_number, key))
+        connection.commit()
+    return {"edits": [_edit("Project", project_number, "update")]}
 
 
 @RULES.criterion("receiptCorrection")

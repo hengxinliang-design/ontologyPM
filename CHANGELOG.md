@@ -4,6 +4,7 @@
 
 | 产品版本 | 本体版本 | 日期 | 构建包 |
 | --- | --- | --- | --- |
+| v1.69.0 | 10.10.0 | 2026-12-14 | [2026-12-14-invoice-node-matching](docs/ontology-builds/2026-12-14-invoice-node-matching.yaml) |
 | v1.68.0 | 10.9.0 | 2026-12-12 | [2026-12-12-receipt-correction](docs/ontology-builds/2026-12-12-receipt-correction.yaml)、[2026-12-12-partial-receipt-trail](docs/ontology-builds/2026-12-12-partial-receipt-trail.yaml)、[2026-12-12-ontology-review](docs/ontology-builds/2026-12-12-ontology-review.yaml) |
 | v1.67.0 | 10.6.0 | 2026-12-10 | [2026-12-10-project-margin](docs/ontology-builds/2026-12-10-project-margin.yaml) |
 | v1.66.0 | 10.5.0 | 2026-12-10 | [2026-12-10-baseline-history](docs/ontology-builds/2026-12-10-baseline-history.yaml) |
@@ -72,6 +73,15 @@
 | v1.22.0 | 7.6.0 | 2026-10-30 | [2026-10-29-logical-delete](docs/ontology-builds/2026-10-29-logical-delete.yaml) |
 | v1.21.0 | 7.5.0 | 2026-10-29 | [2026-10-29-rule-homes-and-linkages](docs/ontology-builds/2026-10-29-rule-homes-and-linkages.yaml) |
 | v1.20.0 | 7.4.0 | 2026-10-29 | [2026-10-29-milestone-span-period](docs/ontology-builds/2026-10-29-milestone-span-period.yaml) |
+
+## v1.69.0 — 财务发票对应回款节点：先看证据，分不清就手工对应（本体 10.10.0，D105）
+
+- 修复：签约款按财务周报确认后，同一张发票不再被推给下一个同额节点（YKD108 的 60,000 归签订，不再提示上线验收到账）。
+- 判断顺序：手工对应 → 已按这张发票确认到账的节点 → 开票金额相等且节点与发票互为唯一可能。多个可能时不猜，提示「财务发票待对应回款节点」。
+- 新动作「对应财务发票」：选择节点或「不对应回款节点」（须写原因），按发票保存、之后各期周报沿用，可修改或恢复系统判断；只记录对应关系，不确认到账。一个节点可以对应多张发票。
+- 按财务周报确认到账时记下依据的发票；10.10.0 之前的记录按周报日期与金额找回，不回填。
+- 收齐后不再列出的发票保留最后一次的金额，未确认的到账继续提示。不再用「待收款项等于节点金额」匹配。
+- 数据库：新表 `finance_invoice_assignments`，`payment_receipts` 增加 `finance_invoice_key`，启动时自动迁移。
 
 ## v1.68.0 — 部分到账留痕与更正到账、本体评审修订、页面宽度修复（本体 10.7.0–10.9.0，D103–D104）
 

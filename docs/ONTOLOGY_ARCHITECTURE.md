@@ -812,3 +812,15 @@ frontend/src/ontology/
 
 规模：28 个对象类型、5 个对象类型组、39 种关系、34 个动作、23 个函数、36 个值类型、3 个安全标记。构建包见 [2026-12-12-receipt-correction.yaml](./ontology-builds/2026-12-12-receipt-correction.yaml)。
 
+### 11.58 财务发票对应回款节点：先看证据，分不清就手工对应（v10.10.0）
+
+需求基线 D105，修订 D77 的同额匹配。YKD108 的签订与上线验收同为 60,000；签订确认到账后，原匹配跳过已到账节点，同一张发票被推给上线验收。
+
+- 判断集中在 `derivations/invoice_match.match_invoices`（纯函数）：手工对应 → 到账记录里的发票 → 金额互为唯一；定下一对后重新计算剩余可能。项目详情（`project_finance`）与对象 FinanceReceivable 用同一个函数。
+- `finance_receivables.invoice_history` 取代 `received_history`：跨全部周报按发票标识汇总已收、待收；收齐后不再列出的保留（listed = False），仍欠款就消失的留给 D84。
+- 存储：新表 `finance_invoice_assignments`（项目 + 发票标识，当前选择一条，历次修改在审计日志）；`payment_receipts` 增加 `finance_invoice_key`，旧记录不回填，读取时按周报日期与金额找回。
+- 动作 `assignFinanceInvoice` 作用于 Project（不再列出的发票不是 FinanceReceivable 对象）；`confirmPaymentReceived` 增加 financeInvoiceKey。
+- 前端 `finance/InvoiceNode.tsx`：「需要处理」里直接选择节点；「财务应收」每张发票一行写明对应节点与依据，可「改对应」。
+- 新增动作、属性、关系与值类型，升次版本 10.10.0。
+
+规模：28 个对象类型、5 个对象类型组、40 种关系、35 个动作、23 个函数、37 个值类型、3 个安全标记。构建包见 [2026-12-14-invoice-node-matching.yaml](./ontology-builds/2026-12-14-invoice-node-matching.yaml)。

@@ -372,14 +372,28 @@ def week_context(rows: list[dict[str, Any]], reviews: list[dict[str, Any]]) -> d
         "current": current, "previous": previous,
         "entries": compare_reports(current, previous) if previous_date else [],
         "dropped": dropped_invoices(history, {row["dropped_key"]: row for row in reviews}),
-        # D103: what each invoice line showed as received in every report, oldest first.
-        "received_history": received_history(history),
+        # D105: every invoice of every report, with what it showed each week.
+        "invoices": invoice_history(history),
     }
 
 
-def received_history(history: list[tuple[str, list[dict[str, Any]]]]) -> dict[str, list[tuple[str, str]]]:
-    result: dict[str, list[tuple[str, str]]] = {}
+def invoice_history(history: list[tuple[str, list[dict[str, Any]]]]) -> list[dict[str, Any]]:
+    """D103, D105: one entry per invoice over all stored reports. A report only lists invoices that still matter to
+    finance and has no running total, so an invoice that was paid and left the report keeps its last known figures
+    (listed = False); one that left while still owing is D84's question and is not used here. ``invoice_key`` is the
+    line_key, with #2, #3 … for a further invoice of the same project, date and amount in the same report."""
+    invoices: dict[str, dict[str, Any]] = {}
     for report_date, lines in history:
+        seen: dict[str, int] = {}
         for line in lines:
-            result.setdefault(line["line_key"], []).append((report_date, line["received_amount"]))
-    return result
+            if line["sheet"] not in OPEN_SHEETS:
+                continue
+            seen[line["line_key"]] = seen.get(line["line_key"], 0) + 1
+            number = seen[line["line_key"]]
+            key = line["line_key"] if number == 1 else f"{line['line_key']}#{number}"
+            earlier = invoices.get(key, {}).get("history", [])
+            invoices[key] = {**line, "invoice_key": key, "report_date": report_date,
+                             "history": [*earlier, (report_date, line["received_amount"], line["outstanding_amount"])]}
+    latest = history[-1][0] if history else None
+    return [{**item, "listed": item["report_date"] == latest} for item in invoices.values()
+            if item["report_date"] == latest or _dec(item["outstanding_amount"]) <= 0]

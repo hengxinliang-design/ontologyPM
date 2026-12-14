@@ -391,6 +391,8 @@ export interface ProjectSummary {
     severity: "critical" | "warning" | "info";
     title: string;
     detail: string;
+    /** D105: FINANCE_INVOICE_AMBIGUOUS names the invoice a person has to assign. */
+    invoice_key?: string;
     /** D103: FINANCE_RECEIPT_UNCONFIRMED names the node it belongs to. */
     payment_node_id?: string;
   }>;
@@ -452,6 +454,8 @@ export interface ProjectDetail extends ProjectSummary {
   project_cost_status?: ProjectCostStatus | null;
   /** D75: the project's invoice lines in finance's latest weekly report. */
   finance_receivables?: FinanceReceivableLine[];
+  /** D105: every invoice of the project over the stored reports, with the payment node it belongs to. */
+  finance_invoices?: FinanceInvoice[];
   /** D83–D85: this project's invoices against the previous report, and invoices that left it still owing. */
   finance_week_change?: import("./finance/weekModel").ProjectWeekChange | null;
   /** Why it is 软件佣金 (D70): "subject" = every contract subject names 佣金, "manual" = marked by hand. */
@@ -491,7 +495,7 @@ export interface ProjectDetail extends ProjectSummary {
     status: string;
     /** D71: when a partly received node's shortfall is expected. */
     remaining_due_date?: string | null;
-    /** D77: finance's invoice of the same amount (shown only; the node is not changed). */
+    /** D77, D105: finance's invoice for this node (shown only; the node is not changed). */
     finance_invoice?: FinanceInvoiceMatch | null;
     /** D103: every receipt confirmed on the node, oldest first. */
     receipts?: NodeReceipt[];
@@ -958,6 +962,34 @@ export interface FinanceInvoiceMatch {
   /** Finance has received more than the node holds: offered for the PM to confirm, never written. */
   unconfirmed_amount?: string | null;
   first_seen_report_date?: string | null;
+  /** D105: the invoice's 「项目代码|开票日期|开票合计」, how many invoices are added up, and why they are this node's. */
+  invoice_key?: string;
+  invoice_count?: number;
+  basis?: InvoiceMatchBasis;
+}
+
+/** D105: manual / receipt / amount have a node; ambiguous waits for a person to choose. */
+export type InvoiceMatchBasis = "manual" | "receipt" | "amount" | "ambiguous" | "settled" | "excluded" | "none";
+
+/** D105: one finance invoice of the project and the payment node it belongs to. */
+export interface FinanceInvoice {
+  invoice_key: string;
+  line_id: string;
+  invoice_date: string | null;
+  /** False when finance's latest report no longer lists it (settled). */
+  listed: boolean;
+  report_date: string;
+  aging_label: string;
+  invoiced_amount: string | null;
+  received_amount: string | null;
+  outstanding_amount: string | null;
+  notes: string | null;
+  basis: InvoiceMatchBasis;
+  payment_node_id: string | null;
+  candidates: string[];
+  assignment_note: string | null;
+  assigned_by: string | null;
+  assigned_at: string | null;
 }
 
 export type ReceiptSource = "manual" | "financeReport" | "migrated" | "correction";

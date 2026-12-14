@@ -8,7 +8,7 @@ definition:
   primaryKey: receivableId
   titleProperty: projectCode
   datasource: financeReceivables
-  backingDatasets: [finance_receivables, finance_owner_map]
+  backingDatasets: [finance_receivables, finance_owner_map, finance_invoice_assignments, payment_nodes, payment_receipts]
   readPermissions: [projects, department]
   projectScope: projectNumber
   icon: receipt
@@ -39,6 +39,9 @@ definition:
     - {apiName: weekChange, displayName: 与上期相比, type: enum, valueType: FinanceWeekChange, sourceKind: derived, source: 与上一期周报中「项目代码 + 开票日期 + 开票合计」相同的发票比较：待收减少为已有发票回款、上期没有为新开票、换了工作表为转入或转回坏账；只有一期时为空（D82）}
     - {apiName: previousOutstandingAmount, displayName: 上期待收, type: money, sourceKind: derived, source: 上一期周报中同一张发票的待收款项；新开票为空（D82）, marking: FINANCE, unit: yuan}
     - {apiName: previousAgingBucket, displayName: 上期账龄, type: enum, valueType: FinanceAgingBucket, sourceKind: derived, source: 上一期周报中同一张发票的账龄（D82）}
+    - {apiName: invoiceKey, displayName: 发票标识, type: string, sourceKind: derived, source: 「项目代码|开票日期|开票合计」；同一期内完全相同的第二张起加序号（表里没有发票号）。各期周报用它认同一张发票（D105）}
+    - {apiName: paymentNodeId, displayName: 对应的回款节点, type: string, sourceKind: derived, source: 依次看：手工对应；已按这张发票确认到账的节点；金额相等且节点与发票互为唯一可能。财务周报没有写对应哪笔款，有多个可能时为空，等项目经理选择（D105）}
+    - {apiName: nodeMatchBasis, displayName: 对应依据, type: enum, valueType: InvoiceMatchBasis, sourceKind: derived, source: 得出对应回款节点的依据；待手工对应表示不止一个节点或发票金额相符（D105）}
 ---
 kind: ObjectType
 version: v1

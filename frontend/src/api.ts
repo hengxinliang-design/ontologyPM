@@ -433,6 +433,17 @@ export interface PaymentReceipt {
   /** D103: opened from finance's weekly report, and which report showed the money. */
   receiptSource?: "manual" | "financeReport";
   financeReportDate?: string;
+  /** D105: the invoice it was confirmed from, so the invoice stays with this node. */
+  financeInvoiceKey?: string;
+}
+
+/** D105: a node, 「不对应回款节点」 (with the reason), or neither to go back to the system's matching. */
+export interface InvoiceAssignment { paymentNode?: string; noNode?: boolean; note?: string }
+
+export async function assignFinanceInvoice(projectNumber: string, financeInvoiceKey: string, assignment: InvoiceAssignment): Promise<void> {
+  const parameters: Record<string, unknown> = { project: projectNumber, financeInvoiceKey };
+  for (const [key, value] of Object.entries(assignment)) if (value) parameters[key] = value;
+  await ontologyAction("assignFinanceInvoice", parameters);
 }
 
 export async function confirmPayment(_projectNumber: string, paymentNodeId: string, confirmedBy: string, receipt: PaymentReceipt = {}): Promise<void> {

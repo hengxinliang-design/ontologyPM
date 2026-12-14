@@ -120,6 +120,8 @@ def test_actions_write_only_declared_datasets(tmp_path):
         assert upload_finance(client, workbook([row(1, "TPL149", "100", "0")], report="2026.12.04")).status_code == 200
         dropped = client.get("/api/v1/ontology/objects/FinanceDroppedInvoice").json()["data"][0]["primaryKey"]
         run("reviewFinanceDroppedInvoice", {"invoice": dropped, "outcome": "paid"})
+        run("assignFinanceInvoice", {"project": "TPL149", "financeInvoiceKey": "TPL149|2026-10-08|100.00", "noNode": True,
+                                     "note": "测试不对应"})  # 10.10.0 (D105)
         term = run("createPaymentTerm", {"project": "WDR101", "name": "首付款", "plannedAmount": "1000"}, "PaymentTerm")
         milestone = run("createMilestone", {"project": "WDR101", "name": "签约", "plannedEnd": "2026-12-15", "paymentTermId": term}, "Milestone")
         run("editMilestone", {"milestone": milestone, "plannedEnd": "2026-12-20"})

@@ -264,7 +264,8 @@ CREATE TABLE IF NOT EXISTS payment_receipts (
     shortfall_after TEXT NOT NULL DEFAULT '0.00',
     confirmed_by TEXT NOT NULL,
     confirmed_at TEXT NOT NULL,
-    notes TEXT
+    notes TEXT,
+    finance_invoice_key TEXT  -- D105: the finance invoice this receipt was confirmed from
 );
 CREATE INDEX IF NOT EXISTS idx_payment_receipts_node ON payment_receipts(payment_node_id, received_on);
 
@@ -298,6 +299,19 @@ CREATE TABLE IF NOT EXISTS finance_dropped_reviews (
     note TEXT,
     reviewed_by TEXT,
     reviewed_at TEXT NOT NULL
+);
+
+-- D105: which payment node a finance invoice belongs to, when a person chose it (payment_node_id empty: it belongs to
+-- no node). The key is the invoice's 「项目代码|开票日期|开票合计」 (the report has no invoice number), so the choice holds
+-- for every later report. One current choice per invoice; earlier ones are in the audit log.
+CREATE TABLE IF NOT EXISTS finance_invoice_assignments (
+    project_number TEXT NOT NULL,
+    invoice_key TEXT NOT NULL,
+    payment_node_id TEXT,
+    note TEXT,
+    assigned_by TEXT NOT NULL,
+    assigned_at TEXT NOT NULL,
+    PRIMARY KEY (project_number, invoice_key)
 );
 
 -- D91: the project's baseline (项目类型, 项目状态, 初始预算人天, 每人天小时数, 计划起止, 项目经理) and every later change,
@@ -790,6 +804,7 @@ OBJECT_DATASETS = (
     "finance_receivable_imports",
     "finance_owner_map",
     "finance_dropped_reviews",
+    "finance_invoice_assignments",
     "project_cost_imports",
     "project_costs",
     "project_effort_estimates",
@@ -1043,6 +1058,9 @@ class Database:
             connection.execute("DROP TABLE payment_receipts")
             connection.execute("ALTER TABLE payment_receipts_new RENAME TO payment_receipts")
             connection.execute("CREATE INDEX IF NOT EXISTS idx_payment_receipts_node ON payment_receipts(payment_node_id, received_on)")
+        receipt_columns = {row["name"] for row in connection.execute("PRAGMA table_info(payment_receipts)").fetchall()}
+        if "finance_invoice_key" not in receipt_columns:  # D105
+            connection.execute("ALTER TABLE payment_receipts ADD COLUMN finance_invoice_key TEXT")
         # D103: nodes received before receipts were kept get one record for what they hold (only the total and the
         # latest date were stored). Idempotent: a node with any receipt record is left alone.
         connection.execute(

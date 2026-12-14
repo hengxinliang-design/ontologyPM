@@ -29,6 +29,7 @@ import {
   confirmMilestone,
   confirmPayment,
   correctPaymentReceipt,
+  assignFinanceInvoice,
   ApiError,
   analyzeProjectWithPmAssistant,
   createMilestone,
@@ -58,7 +59,8 @@ import {
   acceptBudgetOverrun,
   estimateRemainingEffort,
   ontologyAction,
-  setShortfallDueDate
+  setShortfallDueDate,
+  type InvoiceAssignment,
 } from "./api";
 import { CorrectionForm, NodeHistory, ReceiptForm, ShortfallDateForm } from "./paymentReceipt";
 import { DetailTabs, EffortCard, EffortTab, MoneyCard, type DetailTab } from "./projectDetail/DetailViews";
@@ -68,6 +70,7 @@ import { BaselineHistory, BaselineReasonField, OverrunActions, baselineEdits, ne
 import { MarginCard } from "./projectDetail/MarginCard";
 import type { NewLinkedMilestone } from "./projectDetail/UnlinkedTermRow";
 import { FinanceReceivableSection, agingLabel } from "./finance/FinanceViews";
+import { InvoiceNodeForm } from "./finance/InvoiceNode";
 import { SettingsPage } from "./settings/SettingsPage";
 import { DataMaintenancePage } from "./sync/DataMaintenancePage";
 import { groupTag, LIST_TABS, TAB_HINTS } from "./projectGroups";
@@ -1158,11 +1161,18 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
     setIntervention({ ...emptyIntervention, owner: settings.project_manager });
     setInterventionFormOpen(true);
   }
+  // D105: the weekly report does not say which payment an invoice is for; where several fit, the manager chooses.
+  const noInvoiceText = (nodeId?: string | null) => !project.finance_report_date ? "未导入财务周报"
+    : (project.finance_invoices ?? []).some(item => item.basis === "ambiguous" && nodeId && item.candidates.includes(nodeId))
+      ? "有同额财务发票，待选择对应哪个节点" : "财务周报中没有对应发票";
+  const assignInvoice = (invoiceKey: string, assignment: InvoiceAssignment) => aiAct(
+    () => assignFinanceInvoice(project.project_number, invoiceKey, assignment),
+    assignment.paymentNode ? "已对应回款节点，之后的周报沿用" : assignment.noNode ? "已标记为不对应回款节点" : "已恢复系统判断");
   const receiptForm = (event: TodoEvent | null, invoice?: FinanceInvoiceMatch | null) => {
     if (!event || receiving?.id !== event.event_id) return null;
     // D103: opened from finance's report, the form carries what finance shows unconfirmed and the report's date.
     const finance = receiving.mode === "finance" && invoice?.unconfirmed_amount && invoice.first_seen_report_date
-      ? { amount: Number(invoice.unconfirmed_amount) < Number(event.amount ?? Infinity) ? invoice.unconfirmed_amount : event.amount ?? invoice.unconfirmed_amount, reportDate: invoice.first_seen_report_date }
+      ? { amount: Number(invoice.unconfirmed_amount) < Number(event.amount ?? Infinity) ? invoice.unconfirmed_amount : event.amount ?? invoice.unconfirmed_amount, reportDate: invoice.first_seen_report_date, invoiceKey: invoice.invoice_key }
       : null;
     return receiving.mode !== "reschedule"
       ? <ReceiptForm key={receiving.mode} outstanding={event.amount} today={new Date().toLocaleDateString("sv-SE")} saving={saving} money={money} finance={finance}
@@ -1204,7 +1214,7 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
           {milestoneEvent && <li><span>里程碑</span><span>尚未确认完成{milestoneEvent.deliverable ? ` · 输出物：${milestoneEvent.deliverable}` : ""}</span></li>}
           {paymentEvent && <li><span>回款</span><span>{paymentEvent.partial
             ? `部分到账：已到账 ${money(paymentEvent.received_amount ?? null)}，缺口 ${money(paymentEvent.amount)} 预计 ${paymentEvent.due_date} 到账`
-            : `${money(paymentEvent.amount)} 尚未确认到账${!invoice && project.finance_report_date ? "，财务周报里没有同额发票" : ""}`}</span></li>}
+            : `${money(paymentEvent.amount)} 尚未确认到账${!invoice && project.finance_report_date ? `，${noInvoiceText(group.payment?.payment_node_id)}` : ""}`}</span></li>}
           {invoice && <li><span>财务周报</span><span>{invoiceText(invoice)}（截至 {invoice.report_date}）</span></li>}
           {invoice?.unconfirmed_amount && <li><span>未确认</span><span className="warning-text">{invoice.first_seen_report_date} 周报显示到账 {money(invoice.unconfirmed_amount)}，系统尚未确认</span></li>}
           {financeNote && <li><span>财务备注</span><span>{financeNote}</span></li>}
@@ -1245,6 +1255,8 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
       {alert.code === "FINANCE_RECEIPT_UNCONFIRMED" && alert.payment_node_id && <div className="attention-actions">
         <button type="button" className="button primary" disabled={saving} onClick={() => { setTab("plan"); setReceiving({ id: alert.payment_node_id!, mode: "finance" }); }}>按财务周报确认到账</button>
       </div>}
+      {alert.code === "FINANCE_INVOICE_AMBIGUOUS" && (project.finance_invoices ?? []).filter(item => item.invoice_key === alert.invoice_key).map(item =>
+        <InvoiceNodeForm key={item.invoice_key} invoice={item} nodes={project.payment_nodes} saving={saving} onAssign={assignInvoice} />)}
       {alert.code === "FINANCE_RECEIVABLE_OVERDUE" && <button type="button" className="link-button detail-more" onClick={() => setTab("plan")}>查看回款节点与财务发票</button>}
       {alert.code === "FINANCE_INVOICE_DROPPED" && <button type="button" className="link-button detail-more" onClick={() => { setTab("plan"); window.setTimeout(() => document.getElementById("finance-dropped")?.scrollIntoView({ block: "center", behavior: "smooth" }), 60); }}>去核对</button>}
       {suggestionBox([alert])}
@@ -1275,9 +1287,9 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
                 : paymentEvent?.partial ? <b>已到账 {money(paymentEvent.received_amount ?? null)} · <span className="danger">缺口 {money(paymentEvent.amount)}</span></b>
                   : <b>{money(payment.planned_amount)} <span className={paymentEvent?.urgency === "overdue" ? "danger" : "muted"}>未到账</span></b>}
             {term?.notes && <small>{term.notes}</small>}</div>
-          {payment && payment.status !== "paid" && <div className={`plan-cell ${invoice ? "invoice" : ""}`}><span>财务发票</span>
+          {payment && (payment.status !== "paid" || invoice) && <div className={`plan-cell ${invoice && payment.status !== "paid" ? "invoice" : ""}`}><span>财务发票</span>
             {invoice ? <b>{invoiceText(invoice)}</b>
-              : <b className="muted">{project.finance_report_date ? "周报中没有同额发票" : "未导入财务周报"}</b>}
+              : <b className="muted">{noInvoiceText(payment.payment_node_id)}</b>}
             {invoice?.received_amount != null && Number(invoice.received_amount) > 0 && <small>已收 {money(invoice.received_amount)} · 待收 {money(invoice.outstanding_amount)}</small>}</div>}
           {payment?.crm_allocation && <p className="finance-unconfirmed" role="note">按 CRM 已回款依次分配，本节点应到账 {money(payment.crm_allocation.crm_expected_amount)}，系统确认 {money(payment.crm_allocation.confirmed_amount)}，多 {money(payment.crm_allocation.excess_amount)}；可能是按全额确认了部分到账，也可能是 CRM 未更新</p>}
           {invoice?.unconfirmed_amount && <p className="finance-unconfirmed" role="note">{invoice.first_seen_report_date} 财务周报显示已到账 {money(invoice.unconfirmed_amount)}，系统尚未确认；核对后按财务周报确认到账</p>}
@@ -1471,7 +1483,7 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
           {plan.unlinkedTerms.length === 0 && <p className="detail-note">所有回款约定都已关联里程碑。</p>}
         </section>}
       </MaintenanceArea>
-      <FinanceReceivableSection project={project} saving={saving}
+      <FinanceReceivableSection project={project} saving={saving} onAssign={assignInvoice}
         onReview={(invoice, outcome, note) => aiAct(() => ontologyAction("reviewFinanceDroppedInvoice", { invoice, outcome: outcome ?? undefined, note: note.trim() || undefined }),
           outcome ? "已标记为已核对" : "已撤销核对")} />
     </>}
@@ -1493,7 +1505,7 @@ function LoadingRows({ colSpan = 10 }: { colSpan?: number }) { return <>{Array.f
 // Amounts show two decimals, as they are stored (user 2026-11-20: 回款约定 showed ¥701,969 for 701,969.10).
 /** D77, D103: a matched invoice in one line — when it was issued, for how much, how late. */
 function invoiceText(invoice: FinanceInvoiceMatch) {
-  return `${invoice.invoice_date ?? "日期未填"} 已开票${invoice.invoiced_amount ? ` ${money(invoice.invoiced_amount)}` : ""} · ${invoice.aging_label}`;
+  return `${(invoice.invoice_count ?? 1) > 1 ? `${invoice.invoice_count} 张，最早 ` : ""}${invoice.invoice_date ?? "日期未填"} 已开票${invoice.invoiced_amount ? ` ${money(invoice.invoiced_amount)}` : ""} · ${invoice.aging_label}`;
 }
 function money(value?: string | null) { if (value == null) return "—"; return new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value)); }
 // Rejected and draft time stays listed but is not effort (ontology TimeEntry.countsAsEffort).

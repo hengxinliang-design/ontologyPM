@@ -6,7 +6,7 @@ version: v1
 definition:
   apiName: tsg-pm
   displayName: TSG PM 项目运营本体
-  version: 10.9.0
+  version: 10.10.0
   description: 把 CRM、工时与人工维护数据统一为项目运营语义模型：对象、关系、动作、函数与安全策略。
 ---
 kind: Marking
@@ -164,6 +164,20 @@ definition:
     - {value: new, label: 新开票}
     - {value: moved_to_bad_debt, label: 转入已计提坏账}
     - {value: moved_from_bad_debt, label: 从已计提坏账转回}
+---
+kind: ValueType
+version: v1
+definition:
+  apiName: InvoiceMatchBasis
+  displayName: 发票对应回款节点的依据
+  values:
+    - {value: manual, label: 手工对应}
+    - {value: receipt, label: 已按这张发票确认到账}
+    - {value: amount, label: 金额唯一相符}
+    - {value: ambiguous, label: 待手工对应}
+    - {value: settled, label: 同额节点均已到账}
+    - {value: excluded, label: 不对应回款节点}
+    - {value: none, label: 没有同额节点}
 ---
 kind: ValueType
 version: v1

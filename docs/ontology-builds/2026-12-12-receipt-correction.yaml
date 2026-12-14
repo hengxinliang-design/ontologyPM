@@ -62,3 +62,5 @@ exceptions:
     case: 已有的 PM Assistant 对话或文档里写的「CRM 尚未更新」。
     handling: 不追改历史文字；之后的回答按新的显示名。
     basis: 只改显示名，取值不变，历史记录保持原样。
+
+supersededBy: 2026-12-14-invoice-node-matching.yaml

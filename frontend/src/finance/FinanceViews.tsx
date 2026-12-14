@@ -1,6 +1,7 @@
-import { FINANCE_AGING_LABELS, type FinanceAgingBucket, type FinanceReceivableLine } from "../types";
+import { FINANCE_AGING_LABELS, type FinanceAgingBucket, type FinanceInvoice, type FinanceReceivableLine } from "../types";
 import { useState } from "react";
 import { DROPPED_OUTCOME_LABELS, lineNote, projectChange, shortDate, type DepartmentWeekChange, type DroppedInvoice, type DroppedOutcome, type ProjectWeekChange } from "./weekModel";
+import { InvoiceNode, type AssignInvoice, type InvoiceNodeOption } from "./InvoiceNode";
 import "./finance-week.css";
 import "./finance.css";
 
@@ -33,16 +34,22 @@ export function ReceivableBreakdown({ project }: { project: { revenue_settlement
 }
 
 /** D75–D78: what finance's latest report says about this project; D83–D85: against the previous report. */
-export function FinanceReceivableSection({ project, saving = false, onReview }: { project: {
+export function FinanceReceivableSection({ project, saving = false, onReview, onAssign }: { project: {
   project_number: string;
   finance_receivables?: FinanceReceivableLine[]; finance_report_date?: string | null; finance_receivable_amount?: string | null;
   finance_overdue_amount?: string | null; finance_bad_debt_amount?: string | null; finance_aging_bucket?: FinanceAgingBucket | null;
   finance_receivable_check?: string | null; finance_receivable_difference?: string | null; receivable_amount: string | null;
   finance_week_change?: ProjectWeekChange | null;
-}; saving?: boolean; onReview?: (invoiceId: string, outcome: DroppedOutcome | null, note: string) => Promise<boolean> }) {
+  finance_invoices?: FinanceInvoice[]; payment_nodes?: InvoiceNodeOption[];
+}; saving?: boolean; onReview?: (invoiceId: string, outcome: DroppedOutcome | null, note: string) => Promise<boolean>; onAssign?: AssignInvoice }) {
   const lines = (project.finance_receivables ?? []).filter(line => line.sheet !== "received_not_invoiced");
   const week = project.finance_week_change ?? null;
-  if (!project.finance_report_date && !week?.dropped.length) return null;
+  // D105: a paid invoice leaves the report after a while; it stays here so its node can still be seen and changed.
+  const invoices = new Map((project.finance_invoices ?? []).map(item => [item.line_id, item]));
+  const earlier = (project.finance_invoices ?? []).filter(item => !item.listed);
+  if (!project.finance_report_date && !week?.dropped.length && !earlier.length) return null;
+  const nodeOf = (invoice?: FinanceInvoice) => invoice && (project.payment_nodes ?? []).length > 0
+    && <InvoiceNode invoice={invoice} nodes={project.payment_nodes ?? []} saving={saving} onAssign={onAssign} />;
   const difference = project.finance_receivable_difference == null ? null : Math.abs(Number(project.finance_receivable_difference));
   const change = projectChange(week, Boolean(project.finance_report_date), value => yuan(value));
   const before = new Map((week?.lines ?? []).filter(line => line.line_id).map(line => [line.line_id as string, line]));
@@ -62,15 +69,20 @@ export function FinanceReceivableSection({ project, saving = false, onReview }: 
       财务待收款项 {yuan(project.finance_receivable_amount)}，CRM 应收账款（开票 − 回款）{yuan(project.receivable_amount)}{difference != null ? `，相差 ${yuan(difference)}` : ""}。
       {project.finance_receivable_check === "finance_higher" ? "可能是 CRM 开票未更新，或 CRM 已记回款而财务未记。" : "可能是 CRM 回款未更新，或财务尚未开票。"}这是提醒，不是警告。
     </p>}
-    {lines.length > 0 && <ul className="finance-lines">{lines.map(line => {
+    {(lines.length > 0 || earlier.length > 0) && <ul className="finance-lines">{lines.map(line => {
       const moved = before.get(line.line_id);
       return <li key={line.line_id}>
         <div><strong>开票 {line.invoice_date ?? "日期未填"}</strong><small>开票合计 {yuan(line.invoiced_amount)} · 已收 {yuan(line.received_amount)}{line.project_numbers.length > 1 ? ` · 与 ${line.project_numbers.join("、")} 共用发票` : ""}{line.owner_name ? ` · 责任人 ${line.owner_name}` : ""}</small>
           {line.notes && <small className="finance-note">财务备注：{line.notes}</small>}
-          {moved && <small className={`fw-line-before ${moved.change === "paid" ? "paid" : ""}`}>{[moved.change === "new" ? "本期新开票" : `上期待收 ${yuan(moved.previous_outstanding_amount)}`, lineNote(moved)].filter(Boolean).join(" · ")}</small>}</div>
+          {moved && <small className={`fw-line-before ${moved.change === "paid" ? "paid" : ""}`}>{[moved.change === "new" ? "本期新开票" : `上期待收 ${yuan(moved.previous_outstanding_amount)}`, lineNote(moved)].filter(Boolean).join(" · ")}</small>}
+          {nodeOf(invoices.get(line.line_id))}</div>
         <div className="finance-line-right"><b>{yuan(line.outstanding_amount)}</b><span className={`finance-pill ${agingTone(line.aging_bucket)}`}>{line.sheet === "bad_debt" ? "已计提坏账" : agingLabel(line.aging_bucket)}</span></div>
       </li>;
-    })}</ul>}
+    })}{earlier.map(item => <li key={item.invoice_key}>
+      <div><strong>开票 {item.invoice_date ?? "日期未填"}</strong><small>开票合计 {yuan(item.invoiced_amount)} · 已收 {yuan(item.received_amount)} · 最后列出于 {item.report_date} 周报</small>
+        {nodeOf(item)}</div>
+      <div className="finance-line-right"><b>{yuan(item.outstanding_amount)}</b><span className="finance-pill muted">已结清</span></div>
+    </li>)}</ul>}
     {week && week.dropped.length > 0 && <div className="fw-dropped" id="finance-dropped">
       {week.dropped.map(item => <DroppedItem key={item.dropped_id} item={item} invoiceId={`${item.dropped_id}:${project.project_number}`} saving={saving} onReview={onReview} />)}
     </div>}

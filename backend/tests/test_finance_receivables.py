@@ -119,6 +119,10 @@ def test_project_facts_compare_with_crm_and_raise_overdue(tmp_path):
         detail = client.post("/api/v1/ontology/functions/projectOverview/execute", json={"parameters": {"project": "TPL149"}}).json()["data"]["result"]
         alert = next(a for a in detail["anomaly_alerts"] if a["code"] == "FINANCE_RECEIVABLE_OVERDUE")
         assert alert["severity"] == "warning" and "项目未验收" in alert["detail"]
+        rows = {n["name"]: n for n in detail["payment_nodes"]}
+        assert all(n["finance_invoice"] is None for n in rows.values()), "both payments are 74,950.00: not guessed (D105)"
+        apply(client, "editPaymentNode", {"paymentNode": rows["验收尾款"]["payment_node_id"], "plannedAmount": "74951"})
+        detail = client.post("/api/v1/ontology/functions/projectOverview/execute", json={"parameters": {"project": "TPL149"}}).json()["data"]["result"]
         node = next(n for n in detail["payment_nodes"] if n["name"] == "首期款")
         assert node["finance_invoice"]["aging_bucket"] == "1_30" and node["status"] != "paid", "shown, not changed (D77)"
 

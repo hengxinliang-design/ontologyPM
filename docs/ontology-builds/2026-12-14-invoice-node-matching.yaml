@@ -1,0 +1,70 @@
+# 本体构建包（发布稿）：财务发票对应回款节点的判断方法与手工对应。本体 10.10.0（新动作、属性、关系、值类型，升次版本）。
+# 依据：用户 2026-12-14 以 YKD108 为例指出——财务周报没有累计值，按金额推断会错；该项目到账的 60,000 是签约款，系统却提示
+# 「上线验收」（同为 60,000）按财务周报确认到账；要求核对判断方法、避免歧义，实在不能推断的现阶段手工对应。核对发现：10.8.0
+# 的匹配跳过已到账节点，签约款一经确认，它的发票就被「释放」给下一个同额节点；两个未到账节点同额时静默取第一个（APH162、
+# APH163）。三期周报核对：已收款项按发票累计（已收 + 待收 = 开票），但没有项目累计、发票号，也没有对应哪笔合同款。需求基线 D105。
+kind: OntologyBuild
+stage: release
+topic: 发票归属按「手工对应 → 已按发票确认的到账 → 金额互为唯一」判断，有多个可能时不猜，由项目经理对应；已确认的发票不再推给其他同额节点
+ontologyVersion: 10.10.0
+date: 2026-12-14
+scope:
+  - CQ-F1 财务周报里的这张发票对应哪个回款节点，依据是什么？
+  - CQ-F2 哪些发票系统判断不了、需要项目经理选择？
+  - CQ-F3 这笔到账是不是已经在别的节点上确认过了？
+
+rules:
+  - id: R1
+    statement: 按财务周报确认到账时记下依据的发票标识（PaymentReceipt.financeInvoiceKey）；只要节点还持有到账金额，这张发票就归这个节点，不参与其他节点的匹配。10.10.0 之前的按财务周报到账记录没有发票标识，按「依据的周报当期该发票已收增加、开票合计等于节点计划金额」找回，一张发票只认一次。
+    basis: D105；YKD108 签订（60,000）确认后，同一张发票被推给上线验收（60,000）；ANK130 蓝图确认后被推给上线，项目经理误确认后又更正。
+    acceptance: 签订 60,000 已按 2026-12-04 周报确认、上线验收 60,000 未到账、只有一张 60,000 发票时，发票归签订（依据 receipt），上线验收没有发票、没有到账提示；到账记录有无发票标识结果相同；之后出现第二张 60,000 发票时归上线验收。节点更正为 0 后发票重新待对应。
+    verifiedBy: [test_a_confirmed_invoice_stays_with_its_node, test_confirming_from_the_report_does_not_prompt_the_next_node, test_a_choice_wins_and_a_wrong_receipt_releases_the_invoice]
+    ontology: [PaymentReceipt.financeInvoiceKey, confirmPaymentReceived, FinanceReceivable.paymentNodeId]
+  - id: R2
+    statement: 没有人工选择和到账记录时，只有开票合计等于节点计划金额、且该节点与该发票互为唯一可能，才自动对应（依据 amount）。已到账节点也是候选；但节点全额到账之后的周报仍显示这张发票有待收的，排除该节点。不再用「待收款项等于节点金额」匹配。
+    basis: D105（用户要求避免歧义）；修订 D77 的同额匹配。待收等于节点金额时，已收的部分属于别的款，原匹配会据此提示到账。
+    acceptance: 唯一同额节点自动对应；签订与上线同为 107,938.50 都未到账时为待手工对应（APH162）；一个节点有两张同额发票时两张都待对应；手工定下一张后另一张自动归剩下的节点；启动款 11-23 到账而发票 11-27 仍待收时归上线（SEY101）；开票 100,000、已收 40,000、待收 60,000 的发票不匹配 60,000 的节点。
+    verifiedBy: [test_the_amount_decides_only_when_one_node_and_one_invoice_fit, test_a_node_paid_before_the_invoice_was_still_owing_is_ruled_out]
+    ontology: [FinanceReceivable.nodeMatchBasis, FinanceReceivable.paymentNodeId]
+  - id: R3
+    statement: 有多个可能且其中还有未到账节点的发票为「待手工对应」，提示 FINANCE_INVOICE_AMBIGUOUS（关注级，进入需要处理，不是风险原因），列出金额相符的节点与状态，不在任何节点上提示到账。动作「对应财务发票」（assignFinanceInvoice）选择节点（可以是已到账节点）或「不对应回款节点」（须写原因）；都留空为恢复系统判断。选择优先于系统判断，按发票标识保存，之后各期周报沿用；只记录对应关系，不确认到账。
+    basis: D105，用户「如果实在不能推理，现阶段我们可以做手工对应」；D77 财务数据不直接改节点。
+    acceptance: 两个同额未到账节点加一张已收发票：项目只出现 FINANCE_INVOICE_AMBIGUOUS，financeInvoicesToAssign = 1，financeUnconfirmedReceiptAmount 为空；选择验收尾款后该节点提示财务已收未确认、节点状态不变，导入下一期周报后仍为手工对应；不属于本项目的发票、不写原因的「不对应」、同时选节点与「不对应」均被拒绝；留空后恢复待对应。
+    verifiedBy: [test_a_person_assigns_the_invoice_and_the_choice_holds, "asks which node when several have the amount and preselects none of them"]
+    ontology: [assignFinanceInvoice, Project.financeInvoicesToAssign, FinanceReceivable.invoiceKey]
+  - id: R4
+    statement: 发票的已收按发票标识在全部已导入周报中追踪。已收齐后不再列出的发票保留最后一次的金额继续参与对应，未确认的到账仍然提示；仍有待收就不再列出的按 D84 核对，不参与对应。一个节点可以手工对应多张发票，开票、已收、待收相加。
+    basis: D105，用户指出周报没有累计值；财务周报只列仍需关注的发票，收齐的会在之后某期消失。
+    acceptance: 12-04 周报已收 74,950 的发票在 12-11 周报不再列出时，节点仍提示未确认 74,950、首次显示日期与报表日期为 2026-12-04；手工把 40,000（已收）与 34,950（未收）两张对应到 74,950 的节点后，开票 74,950、已收 40,000、待收 34,950、未确认 40,000。
+    verifiedBy: [test_confirming_from_the_report_does_not_prompt_the_next_node, test_several_invoices_assigned_to_one_node_are_added_up]
+    ontology: [Project.financeUnconfirmedReceiptAmount]
+
+exceptions:
+  - rule: R1
+    case: 两个同额节点都按同一期周报确认，但周报里只有一张发票（ANK130 签约与蓝图都记为 2026-12-04 周报）。
+    handling: 发票归先确认的节点（签约），另一个节点没有发票；两个节点都已到账，不产生提示。需要时用「改对应」改到蓝图。
+    basis: 旧记录没有发票标识，无法区分；对到账金额没有影响。
+  - rule: R1
+    case: 项目经理用「确认到账」（不是按财务周报）确认了签约款，同额的上线款还没到，发票已收清。
+    handling: 没有记录说明这笔确认来自哪张发票，列为待手工对应，候选含已到账节点；选择签约款后不再提示。
+    basis: 手工确认不带发票依据，系统不猜。
+  - rule: R2
+    case: 一张发票开的是两个节点合计的金额。
+    handling: 没有同额节点，不自动对应；可手工对应到其中一个节点或标为不对应，不支持一张发票拆到两个节点。
+    basis: 现有周报数据中没有这种情况；出现后再按实际需要扩展。
+  - rule: R2
+    case: 代码写成「A/B」的共用发票。
+    handling: 在两个项目上各自判断、各自手工对应，金额按整张发票。
+    basis: D79；财务没有给出两个项目各占多少。
+  - rule: R3
+    case: 同额节点都已全额到账，分不清发票属于哪个。
+    handling: 依据为「同额节点均已到账」，不提示，可手工对应。
+    basis: 不影响到账金额和待处理事项，不打扰项目经理。
+  - rule: R3
+    case: 手工对应的节点之后被删除。
+    handling: 选择失效，按规则重新判断。
+    basis: 不能指向不存在的节点。
+  - rule: R4
+    case: 财务更改了开票日期或开票合计。
+    handling: 视为另一张发票，需要重新对应；原来那张按 D84 或已收齐处理。
+    basis: 周报没有发票号，发票标识由项目代码、开票日期、开票合计组成（D82）。

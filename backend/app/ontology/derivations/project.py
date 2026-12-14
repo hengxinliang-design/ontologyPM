@@ -142,6 +142,7 @@ def derive_project(
     finance_lines: list[dict[str, Any]] | None = None,
     finance_report_date: str | None = None,
     finance_week: dict[str, Any] | None = None,
+    invoice_assignments: list[dict[str, Any]] | None = None,
     crm_changes: list[dict[str, Any]] | None = None,
     baseline_changes: list[dict[str, Any]] | None = None,
     budget_events: list[dict[str, Any]] | None = None,
@@ -536,7 +537,8 @@ def derive_project(
             }
         )
     # D75–D78: what finance's latest weekly report says about this project's invoices.
-    finance = project_finance(finance_lines or [], receivable_amount, payments, finance_report_date, project_number, finance_week)
+    finance = project_finance(finance_lines or [], receivable_amount, payments, finance_report_date, project_number, finance_week,
+                              invoice_assignments, contract_received_amount)
     risk_reasons.extend(finance["risk_reasons"])
     anomaly_alerts.extend(finance["alerts"])
     risk_level = "critical" if critical else "warning" if risk_reasons else "healthy"
@@ -639,10 +641,11 @@ def derive_project(
             {
                 "crm_records": crm_records,
                 "milestones": enriched_milestones,
-                # D77: an unpaid node shows finance's invoice of the same amount (nothing is changed on the node).
+                # D77, D105: a node shows the finance invoice that belongs to it (nothing is changed on the node).
                 "payment_nodes": [{**row, "finance_invoice": finance["node_matches"].get(row["payment_node_id"]),
                                    "crm_allocation": crm_allocation.get(row["payment_node_id"])} for row in payments],
                 "finance_receivables": finance_lines or [],
+                "finance_invoices": finance["invoices"],
                 "finance_week_change": finance["week_change"],
                 "payment_terms": payment_terms,
                 "interventions": [

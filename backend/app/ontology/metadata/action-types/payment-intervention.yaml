@@ -62,6 +62,7 @@ definition:
     - {apiName: confirmedBy, displayName: 确认人, type: string, description: 缺省为当前登录用户}
     - {apiName: receiptSource, displayName: 来源, type: enum, valueType: ReceiptSource, description: 缺省为手工确认；从财务周报的提示打开时为按财务周报（D103）}
     - {apiName: financeReportDate, displayName: 依据的财务周报, type: date, description: 来源为按财务周报时，首次显示这笔到账的周报日期}
+    - {apiName: financeInvoiceKey, displayName: 依据的财务发票, type: string, maxLength: 200, description: 来源为按财务周报时的发票标识；记下后发票归这个节点，不再推给其他同额节点（D105）}
   permissions: [projects]
   edits: [PaymentNode.status, PaymentNode.actualDate, PaymentNode.actualAmount, PaymentNode.remainingDueDate, PaymentNode.shortfallAmount, Project.receivedAmount, Project.paymentShortfallAmount, PaymentReceipt.*, ShortfallDueChange.*]
   writeback: [payment_nodes, payment_receipts, payment_shortfall_changes]
@@ -78,6 +79,29 @@ definition:
       args: {parameter: actualDate, label: 到账日期}
     - description: 本次到账大于 0、不超过未到账金额；部分到账须填写不早于今天的缺口预计到账日期（D71）
       rule: paymentReceipt
+    - {description: 依据的财务发票须在本项目的财务周报中（D105）, rule: financeInvoiceKnown}
+---
+kind: ActionType
+version: v1
+definition:
+  apiName: assignFinanceInvoice
+  displayName: 对应财务发票
+  description: 指定一张财务发票对应本项目的哪个回款节点。财务周报没有写对应哪笔款，金额相同的节点不止一个时系统不猜，由项目经理选择；也可以改掉系统的对应，或说明它不对应任何节点。按发票标识保存，之后各期周报沿用；节点与说明都留空为恢复系统判断（D105）。只记录对应关系，不确认到账。
+  objectType: Project
+  targetParameter: project
+  parameters:
+    - {apiName: project, displayName: 项目, type: object_ref, objectType: Project, required: true}
+    - {apiName: financeInvoiceKey, displayName: 财务发票, type: string, required: true, maxLength: 200, description: 发票标识「项目代码|开票日期|开票合计」}
+    - {apiName: paymentNode, displayName: 回款节点, type: object_ref, objectType: PaymentNode, description: 这张发票对应的节点；可以是已到账的节点}
+    - {apiName: noNode, displayName: 不对应回款节点, type: boolean, description: 发票不属于本项目的任何回款节点，须写明原因}
+    - {apiName: note, displayName: 说明, type: string, maxLength: 500}
+  permissions: [projects]
+  edits: [FinanceReceivable.paymentNodeId, FinanceReceivable.nodeMatchBasis, Project.financeInvoicesToAssign, Project.financeUnconfirmedReceiptAmount]
+  writeback: [finance_invoice_assignments]
+  handler: assignFinanceInvoice
+  submissionCriteria:
+    - {description: 发票须在本项目的财务周报中, rule: financeInvoiceKnown}
+    - {description: 节点须属于本项目；「不对应回款节点」须写原因，且不能同时选节点, rule: invoiceAssignment}
 ---
 kind: ActionType
 version: v1

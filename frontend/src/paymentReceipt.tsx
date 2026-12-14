@@ -22,7 +22,7 @@ export function ReceiptForm({ outstanding, today, saving, money, onSubmit, onCan
   onSubmit: (receipt: PaymentReceipt) => void;
   onCancel: () => void;
   /** D103: opened from finance's report — the amount it shows unconfirmed and the report that showed it. */
-  finance?: { amount: string; reportDate: string } | null;
+  finance?: { amount: string; reportDate: string; invoiceKey?: string } | null;
 }) {
   const [amount, setAmount] = useState(finance?.amount ?? outstanding ?? "");
   const [date, setDate] = useState(finance?.reportDate && finance.reportDate <= today ? finance.reportDate : today);
@@ -34,7 +34,7 @@ export function ReceiptForm({ outstanding, today, saving, money, onSubmit, onCan
     event.preventDefault();
     if (over || (partial && !due)) return;
     onSubmit({ actualAmount: amount.trim() || undefined, actualDate: date, remainingDueDate: partial ? due : undefined,
-      ...(finance ? { receiptSource: "financeReport" as const, financeReportDate: finance.reportDate } : {}) });
+      ...(finance ? { receiptSource: "financeReport" as const, financeReportDate: finance.reportDate, financeInvoiceKey: finance.invoiceKey } : {}) });
   }
   return <form className="receipt-form" onSubmit={submit} aria-label="确认到账">
     {finance && <p className="receipt-note basis">按 {finance.reportDate} 财务周报预填；到账日期请按实际改</p>}

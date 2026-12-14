@@ -219,6 +219,13 @@ definition:
 kind: LinkType
 version: v1
 definition:
+  {apiName: paymentNode, reverseApiName: financeInvoices, displayName: 对应的回款节点, reverseDisplayName: 财务发票,
+   source: FinanceReceivable, target: PaymentNode, cardinality: many_to_one, description: 财务最新一期周报中的发票对应哪个回款节点（D105）；一个节点可以手工对应多张发票。允许悬空：有多个可能、没有同额节点或确认不对应节点的发票没有回款节点,
+   join: {sourceKey: paymentNodeId, targetKey: paymentNodeId}}
+---
+kind: LinkType
+version: v1
+definition:
   {apiName: receivables, reverseApiName: financeOwner, displayName: 负责的发票, reverseDisplayName: 财务责任人,
    source: FinanceOwner, target: FinanceReceivable, cardinality: one_to_many, description: 财务表中该责任人的发票（D80）。允许悬空：已确认对照的责任人在最新一期可能没有发票,
    join: {sourceKey: ownerName, targetKey: ownerName}}

@@ -25,6 +25,7 @@ definition:
     - {apiName: receivedYear, displayName: 到账年度, type: integer, sourceKind: derived, source: 到账日期的年份；跨年分次到账时按每次的年份归集, unit: none}
     - {apiName: source, displayName: 来源, type: enum, valueType: ReceiptSource, sourceKind: manual, source: payment_receipts.source；从财务周报提示打开确认时为按财务周报（D103）}
     - {apiName: financeReportDate, displayName: 依据的财务周报, type: date, sourceKind: manual, source: payment_receipts.finance_report_date；来源为按财务周报时，首次显示这笔到账的周报日期}
+    - {apiName: financeInvoiceKey, displayName: 依据的财务发票, type: string, sourceKind: manual, source: payment_receipts.finance_invoice_key；按财务周报确认时对应的发票标识，发票从此归这个节点（D105）；10.10.0 之前的记录为空，按周报日期与金额找回}
     - {apiName: shortfallAfter, displayName: 确认后缺口, type: money, sourceKind: derived, source: 这次确认后节点的未到账金额 = 计划金额 − 累计到账；为 0 即全部到账, marking: FINANCE, unit: yuan}
     - {apiName: confirmedBy, displayName: 确认人, type: string, sourceKind: manual, source: payment_receipts.confirmed_by}
     - {apiName: confirmedAt, displayName: 确认时间, type: datetime, sourceKind: manual, source: payment_receipts.confirmed_at}

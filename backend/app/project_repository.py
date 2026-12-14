@@ -1015,6 +1015,7 @@ class ProjectRepository:
         self, project_number: str, payment_node_id: str, confirmed_by: str,
         actual_amount: Any | None = None, actual_date: str | None = None,
         remaining_due_date: str | None = None, source: str | None = None, finance_report_date: str | None = None,
+        finance_invoice_key: str | None = None,
     ) -> dict[str, Any]:
         """Confirms a receipt on a payment node (D71): all that is outstanding by default; a smaller amount leaves the
         node 部分到账 with its shortfall and the date that is expected, and can be confirmed again later. Every receipt
@@ -1052,12 +1053,12 @@ class ProjectRepository:
             connection.execute(
                 """
                 INSERT INTO payment_receipts (receipt_id, payment_node_id, project_number, amount, received_on, source,
-                    finance_report_date, shortfall_after, confirmed_by, confirmed_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    finance_report_date, shortfall_after, confirmed_by, confirmed_at, finance_invoice_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 ("rcpt_" + uuid.uuid4().hex[:16], payment_node_id, project_number, format(receipt, ".2f"), received_on,
                  source or "manual", finance_report_date if source == "financeReport" else None,
-                 format(shortfall, ".2f"), confirmed_by, now),
+                 format(shortfall, ".2f"), confirmed_by, now, finance_invoice_key if source == "financeReport" else None),
             )
             if not complete:
                 self._record_shortfall_change(connection, row, remaining_due_date, shortfall, confirmed_by,
@@ -1458,6 +1459,9 @@ class ProjectRepository:
                 "SELECT * FROM finance_receivables ORDER BY report_date, sheet, seq")],
                 [dict(row) for row in connection.execute("SELECT * FROM finance_dropped_reviews")])
             latest = week["report_date"]
+            invoice_assignments: dict[str, list[dict[str, Any]]] = {}  # D105
+            for row in connection.execute("SELECT * FROM finance_invoice_assignments"):
+                invoice_assignments.setdefault(row["project_number"], []).append(dict(row))
             # D86: what the latest 合同 and 商机 uploads changed, record by record.
             crm_changes = latest_crm_changes(connection)
             finance_lines: dict[str, list[dict[str, Any]]] = {}
@@ -1492,6 +1496,7 @@ class ProjectRepository:
                 "finance_lines": finance_lines.get(project_number, []),
                 "finance_report_date": latest,
                 "finance_week": week,
+                "invoice_assignments": invoice_assignments.get(project_number, []),
             }
             for project_number in project_numbers
         ]

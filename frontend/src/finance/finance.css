@@ -32,3 +32,10 @@
 .aging-legend i { width: 10px; height: 10px; border-radius: 2px; }
 .aging-legend b { color: var(--text); font-weight: 600; }
 @media (max-width: 700px) { .finance-section .finance-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* D105: which payment node an invoice belongs to */
+.invoice-node { margin-top: 4px; }
+.invoice-node small b { color: var(--text); }
+.invoice-node.waiting { margin-top: 8px; padding: 10px 12px; border: 1px solid #f3d2b9; border-radius: var(--radius-md); background: #fff8f1; }
+.invoice-node-form { margin-top: 8px; }
+.invoice-node-form select { flex: 1 1 260px; min-width: 0; max-width: 100%; }
+.finance-lines li > div:first-child { flex: 1 1 auto; min-width: 0; }

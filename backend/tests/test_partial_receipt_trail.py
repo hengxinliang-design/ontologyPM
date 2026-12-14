@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 
+from test_annual_plan_metrics import apply
 from test_api import settings
 from test_finance_receivables import row, upload as upload_finance, workbook
 from test_partial_receipts import LATER, confirm, node, nodes, overview, project
@@ -62,6 +63,9 @@ def test_each_shortfall_date_is_kept_with_the_reason(tmp_path):
 
 def test_finance_receipts_on_a_matched_invoice_are_offered_not_written(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
+        # D105: the sample's two payments are both 74,950.00; with another amount on 验收尾款 the invoice can only be 首期款's.
+        assert apply(client, "editPaymentNode", {"paymentNode": node_row(client, "验收尾款")["payment_node_id"],
+                                                 "plannedAmount": "74951"}).status_code == 200
         before = project(client)
         # TPL149 首期款 is 74,950.00: finance invoiced it in full; the second report shows half of it received.
         assert upload_finance(client, workbook([row(1, "TPL149", "74950", "0", o30="74950")])).status_code == 200

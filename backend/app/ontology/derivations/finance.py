@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Any
 
 from ...finance_receivables import BUCKET_LABELS, BUCKETS, OPEN_SHEETS, compare_reports
+from .invoice_match import match_invoices, project_invoices, received_increases
 
 ZERO = Decimal("0")
 # Worst first: which band names a project's receivables.
@@ -29,7 +30,8 @@ def _fmt(value: Decimal | None) -> str | None:
 
 def project_finance(lines: list[dict[str, Any]], crm_receivable: Decimal, payments: list[dict[str, Any]],
                     report_date: str | None, project_number: str | None = None,
-                    week: dict[str, Any] | None = None) -> dict[str, Any]:
+                    week: dict[str, Any] | None = None, assignments: list[dict[str, Any]] | None = None,
+                    crm_received: Decimal = ZERO) -> dict[str, Any]:
     """Facts, risk reasons (D78), to-do alerts, payment-node matches (D77) and the change since last week (D82–D85)
     for one project's report lines."""
     open_lines = [line for line in lines if line["sheet"] in OPEN_SHEETS]
@@ -62,38 +64,43 @@ def project_finance(lines: list[dict[str, Any]], crm_receivable: Decimal, paymen
                       + (f"（截至 {report_date}）" if report_date else "") + (f"；财务备注：{note}" if note else ""),
         }
 
-    # D77: an unpaid node whose amount equals an open invoice of the project shows that invoice; nothing is changed.
+    # D105: which node each invoice belongs to; a node shows its invoices, nothing is changed on it (D77).
+    invoices = project_invoices(week, project_number)
+    found = match_invoices(invoices, payments, assignments or [])
     matches: dict[str, dict[str, Any]] = {}
-    used: set[str] = set()
     unconfirmed_total = ZERO
     alert_receipts: list[dict[str, Any]] = []
     for node in payments:
-        if node.get("status") == "paid":
+        mine = [i for i in invoices if found[i["invoice_key"]]["node_id"] == node["payment_node_id"]]
+        if not mine:
             continue
-        planned = _d(node.get("planned_amount"))
-        line = next((l for l in open_lines if l["line_id"] not in used and planned > 0
-                     and planned in (_d(l["invoiced_amount"]), _d(l["outstanding_amount"]))), None)
-        if line:
-            used.add(line["line_id"])
-            match = {
-                "invoice_date": line.get("invoice_date"), "aging_bucket": line["aging_bucket"],
-                "aging_label": BUCKET_LABELS.get(line["aging_bucket"], ""), "outstanding_amount": line["outstanding_amount"],
-                "report_date": report_date,
-                # D103: the invoice's own figures, and what the system has not yet confirmed of finance's receipts.
-                "invoiced_amount": line["invoiced_amount"], "received_amount": line["received_amount"],
-                **receipt_evidence(node, (week or {}).get("received_history", {}).get(line["line_key"], [])),
-            }
-            matches[node["payment_node_id"]] = match
-            if match["unconfirmed_amount"]:
-                unconfirmed_total += _d(match["unconfirmed_amount"])
-                alert_receipts.append({
-                    "code": "FINANCE_RECEIPT_UNCONFIRMED", "severity": "warning", "payment_node_id": node["payment_node_id"],
-                    "title": f"{node['name']} · 财务周报显示已到账，系统未确认",
-                    "detail": f"{match['first_seen_report_date']} 的财务周报显示这张发票（{line.get('invoice_date') or '日期未填'} 开票 "
-                              f"{_d(line['invoiced_amount']):,.2f} 元）已收 {_d(line['received_amount']):,.2f} 元，系统已确认 "
-                              f"{_d(match['confirmed_amount']):,.2f} 元，相差 {_d(match['unconfirmed_amount']):,.2f} 元；"
-                              "核对后确认到账，部分到账要填写缺口预计到账日期",
-                })
+        match = node_invoice(node, mine, found[mine[0]["invoice_key"]]["basis"], report_date)
+        matches[node["payment_node_id"]] = match
+        if match["unconfirmed_amount"]:
+            unconfirmed_total += _d(match["unconfirmed_amount"])
+            alert_receipts.append({
+                "code": "FINANCE_RECEIPT_UNCONFIRMED", "severity": "warning", "payment_node_id": node["payment_node_id"],
+                "title": f"{node['name']} · 财务周报显示已到账，系统未确认",
+                "detail": f"{match['first_seen_report_date']} 的财务周报显示{'这张发票' if len(mine) == 1 else f'这 {len(mine)} 张发票'}"
+                          f"（{match['invoice_date'] or '日期未填'} 开票 "
+                          f"{_d(match['invoiced_amount']):,.2f} 元）已收 {_d(match['received_amount']):,.2f} 元，系统已确认 "
+                          f"{_d(match['confirmed_amount']):,.2f} 元，相差 {_d(match['unconfirmed_amount']):,.2f} 元；"
+                          "核对后确认到账，部分到账要填写缺口预计到账日期",
+            })
+    names = {node["payment_node_id"]: node for node in payments}
+    confirmed_total = sum((_d(node.get("actual_amount")) for node in payments if node.get("status") in ("paid", "partially_paid")), ZERO)
+    to_assign = [i for i in invoices if found[i["invoice_key"]]["basis"] == "ambiguous"]
+    for invoice in to_assign:
+        options = "、".join(f"{names[c]['name']}（{NODE_STATE.get(names[c]['status'], '未到账')}）"
+                            for c in found[invoice["invoice_key"]]["candidates"])
+        received = _d(invoice["received_amount"])
+        alert_receipts.append({
+            "code": "FINANCE_INVOICE_AMBIGUOUS", "severity": "warning", "invoice_key": invoice["invoice_key"],
+            "title": "财务发票待对应回款节点",
+            "detail": f"{invoice.get('invoice_date') or '日期未填'} 开票 {_d(invoice['invoiced_amount']):,.2f} 元，已收 {received:,.2f} 元；"
+                      f"财务周报没有写是哪一笔款，同额的回款节点有 {options}。请选择对应哪个节点"
+                      + ("；系统已确认的到账合计不少于 CRM 已回款，这笔到账可能已经确认过" if received and crm_received and confirmed_total >= crm_received else ""),
+        })
     change = project_week_change(project_number, outstanding if in_report else None, week)
     if change and change["open_dropped"]:
         items = [d for d in change["dropped"] if d["status"] == "open"]
@@ -124,29 +131,68 @@ def project_finance(lines: list[dict[str, Any]], crm_receivable: Decimal, paymen
             "finance_week_change_amount": change["change_amount"] if change else None,
             "finance_dropped_open": change["open_dropped"] if change else 0,
             "finance_unconfirmed_receipt_amount": _fmt(unconfirmed_total) if unconfirmed_total else None,
+            "finance_invoices_to_assign": len(to_assign),
         },
         "risk_reasons": reasons,
         "alerts": alert_list,
         "week_change": change,
         "node_matches": matches,
+        "invoices": [invoice_row(i, found[i["invoice_key"]]) for i in invoices],
     }
 
 
-def receipt_evidence(node: dict[str, Any], history: list[tuple[str, str]]) -> dict[str, Any]:
-    """D103: finance's receipts on a matched invoice, report by report (the increase each week), against what has been
-    confirmed on the node. Finance never changes the node (D77); a difference is offered for the PM to confirm, dated
-    by the first report that showed more received than the node holds."""
-    confirmed = _d(node.get("actual_amount")) if node.get("status") == "partially_paid" else ZERO
-    weekly, before = [], ZERO
-    for report_date, received in history:
-        amount = _d(received)
-        if amount > before:
-            weekly.append({"report_date": report_date, "amount": _fmt(amount - before), "received_amount": _fmt(amount)})
-        before = amount
-    unconfirmed = before - confirmed
-    first_seen = next((report for report, received in history if _d(received) > confirmed), None) if unconfirmed > 0 else None
+NODE_STATE = {"paid": "已到账", "partially_paid": "部分到账"}
+
+
+def invoice_row(invoice: dict[str, Any], found: dict[str, Any]) -> dict[str, Any]:
+    """D105: one invoice on the project page with the node it belongs to and why."""
+    chosen = found["assignment"] or {}
     return {
-        "finance_receipts": weekly,
+        "invoice_key": invoice["invoice_key"], "line_id": invoice["line_id"], "invoice_date": invoice.get("invoice_date"), "listed": invoice["listed"],
+        "report_date": invoice["report_date"], "aging_label": BUCKET_LABELS.get(invoice["aging_bucket"], ""),
+        "invoiced_amount": invoice["invoiced_amount"], "received_amount": invoice["received_amount"],
+        "outstanding_amount": invoice["outstanding_amount"], "notes": invoice.get("notes"),
+        "basis": found["basis"], "payment_node_id": found["node_id"], "candidates": found["candidates"],
+        "assignment_note": chosen.get("note"), "assigned_by": chosen.get("assigned_by"), "assigned_at": chosen.get("assigned_at"),
+    }
+
+
+def node_invoice(node: dict[str, Any], invoices: list[dict[str, Any]], basis: str, report_date: str | None) -> dict[str, Any]:
+    """D77, D103: the invoice (or invoices, when a person assigned several) of a node, and what finance shows received on
+    it that the system has not confirmed."""
+    worst = min(invoices, key=lambda i: BUCKET_ORDER.index(i["aging_bucket"]) if i["aging_bucket"] in BUCKET_ORDER else 99)
+    total = lambda key: _fmt(sum((_d(i[key]) for i in invoices), ZERO))
+    return {
+        "invoice_key": invoices[0]["invoice_key"], "invoice_count": len(invoices), "basis": basis,
+        "invoice_date": min((i["invoice_date"] for i in invoices if i.get("invoice_date")), default=None),
+        "aging_bucket": worst["aging_bucket"], "aging_label": BUCKET_LABELS.get(worst["aging_bucket"], ""),
+        "report_date": report_date if any(i["listed"] for i in invoices) else max(i["report_date"] for i in invoices),
+        "invoiced_amount": total("invoiced_amount"), "received_amount": total("received_amount"),
+        "outstanding_amount": total("outstanding_amount"),
+        **receipt_evidence(node, _merged_history(invoices)),
+    }
+
+
+def _merged_history(invoices: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
+    """Received per report over several invoices; an invoice missing from a report keeps its last known figures."""
+    days = sorted({day for i in invoices for day, _, _ in i["history"]})
+    last = lambda i, day: next(((r, o) for d, r, o in reversed(i["history"]) if d <= day), ("0", "0"))
+    return [(day, _fmt(sum((_d(last(i, day)[0]) for i in invoices), ZERO)), _fmt(sum((_d(last(i, day)[1]) for i in invoices), ZERO)))
+            for day in days]
+
+
+def receipt_evidence(node: dict[str, Any], history: list[tuple[str, str, str]]) -> dict[str, Any]:
+    """D103: finance's receipts on a node's invoice, report by report (the increase each week), against what has been
+    confirmed on the node. Finance never changes the node (D77); a difference is offered for the PM to confirm, dated
+    by the first report that showed more received than the node holds. A node received in full has nothing to offer."""
+    confirmed = _d(node.get("actual_amount")) if node.get("status") in ("partially_paid", "paid") else ZERO
+    received_now = _d(history[-1][1]) if history else ZERO
+    unconfirmed = ZERO if node.get("status") == "paid" else received_now - confirmed
+    first_seen = next((day for day, received, _ in history if _d(received) > confirmed), None) if unconfirmed > 0 else None
+    so_far = {day: received for day, received, _ in history}
+    return {
+        "finance_receipts": [{"report_date": day, "amount": _fmt(amount), "received_amount": _fmt(_d(so_far[day]))}
+                             for day, amount in received_increases(history)],
         "confirmed_amount": _fmt(confirmed),
         "unconfirmed_amount": _fmt(unconfirmed) if unconfirmed > 0 else None,
         "first_seen_report_date": first_seen,
