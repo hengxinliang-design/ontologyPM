@@ -68,3 +68,5 @@ exceptions:
     case: 财务更改了开票日期或开票合计。
     handling: 视为另一张发票，需要重新对应；原来那张按 D84 或已收齐处理。
     basis: 周报没有发票号，发票标识由项目代码、开票日期、开票合计组成（D82）。
+
+supersededBy: 2026-12-15-cost-sheet-per-project.yaml

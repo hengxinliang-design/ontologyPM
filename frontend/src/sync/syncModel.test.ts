@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageText, daysSince, isStale, latestByType, mergeHistory } from "./syncModel";
+import { ageText, costPeriodText, daysSince, isStale, latestByType, mergeHistory } from "./syncModel";
 import type { CrmImportLog } from "../types";
 
 const log = (log_id: number, data_type: CrmImportLog["data_type"], imported_at: string, inserted = 0, updated = 0, unchanged = 0): CrmImportLog => ({
@@ -43,5 +43,13 @@ describe("uploads", () => {
   it("lists the monthly cost sheets with the others (D95)", () => {
     const rows = mergeHistory(crm, [], [{ import_id: "c1", cutoff_date: "2026-09-30", filename: "成本.xlsx", imported_at: "2099-01-01T00:00:00Z", imported_by: "test", line_count: 3, cost_total: "1840077.51" }]);
     expect(rows[0]).toMatchObject({ source: "cost", file: "成本.xlsx", result: "截至 2026-09-30 · 3 个项目 · 已发生成本 ¥1,840,077.51" });
+  });
+  it("says what a cost upload did to its period (D106)", () => {
+    const base = { cutoff_date: "2026-11-30", replaced: true, lines: 3, cost_total: "1", filename: "SEY.xlsx", codes: 3, matched_codes: 3,
+      unmatched_codes: [], skipped_codes: [], warnings: [] };
+    expect(costPeriodText({ ...base, replaced_codes: ["SEY101", "SEY103", "SEY104"], added_codes: [], kept_codes: ["YWS104"], period_lines: 4, period_cost_total: "2192134.84" }))
+      .toBe("本期现有 4 个项目、已发生成本 ¥2,192,134.84：替换 3 个，其他 1 个保留不变（YWS104）");
+    expect(costPeriodText({ ...base, replaced_codes: [], added_codes: ["YWS104"], kept_codes: [], period_lines: 1, period_cost_total: "133606.15" }))
+      .toBe("本期现有 1 个项目、已发生成本 ¥133,606.15：新增 1 个");
   });
 });

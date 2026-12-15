@@ -824,3 +824,14 @@ frontend/src/ontology/
 - 新增动作、属性、关系与值类型，升次版本 10.10.0。
 
 规模：28 个对象类型、5 个对象类型组、40 种关系、35 个动作、23 个函数、37 个值类型、3 个安全标记。构建包见 [2026-12-14-invoice-node-matching.yaml](./ontology-builds/2026-12-14-invoice-node-matching.yaml)。
+
+### 11.59 财务成本表按项目替换、读取全部工作表（v10.10.1）
+
+需求基线 D106，修订 D99。财务 2026-11-30 的成本表分 6 张工作表，解析只读第一张；用户随后一个项目一个文件地上传，整期替换让后一个文件冲掉前一个。
+
+- `project_costs.parse_project_costs`：读取全部带成本表头的工作表，截止日期必须一致；以「工资」开头的列按工资及社保公积金（`CATEGORY_PREFIXES`）；项目代码格只含代码的行才是项目行。
+- `project_costs.store_cost_snapshot`：只删除并重写本次列出的项目（同一截止日期 + 项目代码），`project_cost_imports` 每次上传一条、不再删除；`period_totals` 按截止日期汇总快照，供导入结果和上传记录列表使用。
+- 前端 `sync/syncModel.costPeriodText`：导入结果写明本期合计与替换、新增、保留的项目。
+- 元数据只改 ProjectCost 说明，升修订号 10.10.1；对象、属性、关系不变。
+
+规模不变。构建包见 [2026-12-15-cost-sheet-per-project.yaml](./ontology-builds/2026-12-15-cost-sheet-per-project.yaml)。

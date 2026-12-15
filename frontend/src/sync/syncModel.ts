@@ -1,10 +1,15 @@
 import type { CrmImportLog } from "../types";
+import type { CostImportResult } from "../api";
 
 // 项目/商机数据维护 (v1.59): one row per data source with how old its last upload is, and one upload history for
 // CRM files and the finance weekly report. Pure helpers, so the rules behind the page are testable.
 
 export type SourceId = "contract" | "opportunity" | "finance" | "cost";
-export interface CostImport { import_id: string; cutoff_date: string; filename: string | null; imported_at: string; imported_by: string | null; line_count: number; cost_total: string | null }
+export interface CostImport {
+  import_id: string; cutoff_date: string; filename: string | null; imported_at: string; imported_by: string | null; line_count: number; cost_total: string | null;
+  /** D106: the cutoff's whole snapshot, which several files may have built. */
+  period_line_count?: number; period_cost_total?: string;
+}
 export interface FinanceImport { import_id: string; report_date: string; filename: string | null; imported_at: string; imported_by: string | null; line_count: number; outstanding_total: string | null }
 
 /** Calendar days from a date (or timestamp) to today, in local time; 0 for today. */
@@ -54,4 +59,14 @@ export function shortTime(value: string): string {
   if (Number.isNaN(date.getTime())) return value;
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** D106: what the upload did to its cutoff's snapshot — replaced, added, and the projects it left alone. */
+export function costPeriodText(result: CostImportResult): string {
+  const parts = [
+    (result.replaced_codes ?? []).length ? `替换 ${result.replaced_codes!.length} 个` : "",
+    (result.added_codes ?? []).length ? `新增 ${result.added_codes!.length} 个` : "",
+    (result.kept_codes ?? []).length ? `其他 ${result.kept_codes!.length} 个保留不变（${result.kept_codes!.slice(0, 6).join("、")}${result.kept_codes!.length > 6 ? " 等" : ""}）` : "",
+  ].filter(Boolean);
+  return `本期现有 ${result.period_lines} 个项目、已发生成本 ${yuan(result.period_cost_total ?? "0")}${parts.length ? `：${parts.join("，")}` : ""}`;
 }

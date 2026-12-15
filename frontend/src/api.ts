@@ -517,8 +517,16 @@ export async function fetchFinanceImports(): Promise<Array<{ import_id: string; 
 export interface CostImportResult {
   cutoff_date: string; replaced: boolean; lines: number; cost_total: string; filename: string; codes: number; matched_codes: number;
   unmatched_codes: string[]; skipped_codes: string[]; warnings: string[]; not_entered_codes?: string[];
+  /** The sheets that had the cost header, in workbook order (finance may send one sheet per project). */
+  sheets?: string[];
+  /** D106: an upload replaces only the projects it lists; the cutoff's other projects are kept. */
+  replaced_codes?: string[]; added_codes?: string[]; kept_codes?: string[]; period_lines?: number; period_cost_total?: string;
 }
-export interface CostImport { import_id: string; cutoff_date: string; filename: string | null; imported_at: string; imported_by: string | null; line_count: number; cost_total: string | null }
+export interface CostImport {
+  import_id: string; cutoff_date: string; filename: string | null; imported_at: string; imported_by: string | null; line_count: number; cost_total: string | null;
+  /** D106: the cutoff's whole snapshot, which several files may have built. */
+  period_line_count?: number; period_cost_total?: string;
+}
 
 export async function importProjectCosts(file: File): Promise<CostImportResult> {
   const content_base64 = await fileToBase64(file);

@@ -4,7 +4,7 @@ definition:
   apiName: ProjectCost
   displayName: 项目成本
   pluralDisplayName: 项目成本
-  description: 财务按项目提取的成本表中一个项目在一个截止日期的累计成本（需求基线 D95）。每月一期、累计到月末，同一截止日期重新上传以最新文件为准（D99）；金额为财务入账金额，不换算税额（D100）。相邻两期小计之差为该期间的成本。分类明细只有部门经营人员可见（D98）。
+  description: 财务按项目提取的成本表中一个项目在一个截止日期的累计成本（需求基线 D95）。每月一期、累计到月末（D99）；同一截止日期可以分多个文件上传，每次只替换文件里列出的项目，本期其他项目保留（D106，10.10.1 起）；金额为财务入账金额，不换算税额（D100）。相邻两期小计之差为该期间的成本。分类明细只有部门经营人员可见（D98）。
   primaryKey: costId
   titleProperty: projectNumber
   datasource: projectCosts

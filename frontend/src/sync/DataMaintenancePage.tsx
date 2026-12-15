@@ -3,7 +3,7 @@ import type { ChangeEvent } from "react";
 import { fetchCostImports, fetchCrmImportLogs, fetchEmployeeWorktime, fetchFinanceImports, importCrmFile, importFinanceReceivables, importProjectCosts } from "../api";
 import type { CostImportResult, FinanceImportResult } from "../api";
 import type { CrmImportLog, SyncStatus } from "../types";
-import { ageText, daysSince, isStale, latestByType, mergeHistory, shortTime, STALE_DAYS, yuan } from "./syncModel";
+import { ageText, costPeriodText, daysSince, isStale, latestByType, mergeHistory, shortTime, STALE_DAYS, yuan } from "./syncModel";
 import type { CostImport, FinanceImport, SourceId } from "./syncModel";
 import "./sync.css";
 
@@ -217,13 +217,14 @@ export function DataMaintenancePage({ sync, refresh, reportError, openWorktime, 
         </div>
         <div className="dm-source-state">
           {sheet ? age(sheet.cutoff_date, `截至 ${sheet.cutoff_date} · ${ageText(daysSince(sheet.imported_at))}上传`) : age(undefined)}
-          <span>{sheet ? `${sheet.filename ?? "—"} · ${sheet.line_count} 个项目 · 已发生成本 ${yuan(sheet.cost_total)}` : "上传财务按项目提取的成本表"}</span>
-          <small>{costs.length ? `共 ${costs.length} 期 · 同一截止日期重复上传会替换` : ""}</small>
+          <span>{sheet ? `截至 ${sheet.cutoff_date} · ${sheet.period_line_count ?? sheet.line_count} 个项目 · 已发生成本 ${yuan(sheet.period_cost_total ?? sheet.cost_total)}` : "上传财务按项目提取的成本表"}</span>
+          <small>{costs.length ? `共 ${new Set(costs.map(item => item.cutoff_date)).size} 期 · 同一截止日期再上传，只替换文件里列出的项目` : ""}</small>
         </div>
         <div className="dm-source-actions">{upload("cost", "上传成本表", false, event => void uploadCosts(event), ".xlsx")}</div>
         {costResult && <div className="dm-result" role="status">
-          <b>已导入 {costResult.filename}（截至 {costResult.cutoff_date}{costResult.replaced ? "，已替换同一截止日期的旧数据" : ""}）</b>
-          <span>{costResult.lines} 个项目，已发生成本 {yuan(costResult.cost_total)}；对上项目 {costResult.matched_codes} 个</span>
+          <b>已导入 {costResult.filename}（截至 {costResult.cutoff_date}）</b>
+          {costResult.period_lines !== undefined && <span>{costPeriodText(costResult)}</span>}
+          <span>{(costResult.sheets ?? []).length > 1 ? <span title={costResult.sheets!.join("、")}>读取 {costResult.sheets!.length} 张工作表，</span> : null}{costResult.lines} 个项目，已发生成本 {yuan(costResult.cost_total)}；对上项目 {costResult.matched_codes} 个</span>
           {costResult.unmatched_codes.length > 0 && <em title={costResult.unmatched_codes.join("、")}>未建档 {costResult.unmatched_codes.length} 个：{costResult.unmatched_codes.slice(0, 8).join("、")}{costResult.unmatched_codes.length > 8 ? " 等" : ""}</em>}
           {(costResult.not_entered_codes ?? []).length > 0 && <em title={costResult.not_entered_codes!.join("、")}>列出但没有录入成本 {costResult.not_entered_codes!.length} 个（各类成本全空，不算毛利率；没有成本请填 0 或「-」）：{costResult.not_entered_codes!.slice(0, 8).join("、")}{costResult.not_entered_codes!.length > 8 ? " 等" : ""}</em>}
           {costResult.skipped_codes.length > 0 && <em title={costResult.skipped_codes.join("、")}>多个项目代码写在一行、无法拆分，未导入：{costResult.skipped_codes.join("、")}</em>}

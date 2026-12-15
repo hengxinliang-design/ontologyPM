@@ -4,6 +4,7 @@
 
 | 产品版本 | 本体版本 | 日期 | 构建包 |
 | --- | --- | --- | --- |
+| v1.71.0 | 10.10.1 | 2026-12-15 | [2026-12-15-cost-sheet-per-project](docs/ontology-builds/2026-12-15-cost-sheet-per-project.yaml) |
 | v1.70.0 | 10.10.0 | 2026-12-14 | —（本体元数据不变） |
 | v1.69.1 | 10.10.0 | 2026-12-14 | —（只改界面） |
 | v1.69.0 | 10.10.0 | 2026-12-14 | [2026-12-14-invoice-node-matching](docs/ontology-builds/2026-12-14-invoice-node-matching.yaml) |
@@ -75,6 +76,14 @@
 | v1.22.0 | 7.6.0 | 2026-10-30 | [2026-10-29-logical-delete](docs/ontology-builds/2026-10-29-logical-delete.yaml) |
 | v1.21.0 | 7.5.0 | 2026-10-29 | [2026-10-29-rule-homes-and-linkages](docs/ontology-builds/2026-10-29-rule-homes-and-linkages.yaml) |
 | v1.20.0 | 7.4.0 | 2026-10-29 | [2026-10-29-milestone-span-period](docs/ontology-builds/2026-10-29-milestone-span-period.yaml) |
+
+## v1.71.0 — 财务成本表按项目替换、读取全部工作表（本体 10.10.1，D106）
+
+- 同一截止日期可以分几次上传成本表：每次只替换文件里列出的项目，本期其他项目保留不变（修订 D99 的整期替换）。导入结果写明本期现有几个项目、合计多少，替换、新增了哪些，哪些保留不变。
+- 每次上传都保留一条记录（那个文件里有几个项目、多少成本）；数据来源一行显示本期合计和期数。
+- 修复：财务把成本表分成每个项目一张工作表时只读第一张，2026-11-30 的 YWS104、XHC101、ANK130、ZMJ179、ZMJ180、JAC10S 因此没有导入。现在读取全部带成本表头的工作表，截止日期不一致时整份拒绝，导入结果写明读了几张。
+- 修复：表头写成「工资及社保」时工资记到了「其他成本」；以「工资」开头的列都按工资及社保公积金。备注行（如「备注：SEY101、103、104……」）不再被当成项目。
+- 接口：上传结果增加 sheets、replaced_codes、added_codes、kept_codes、period_lines、period_cost_total；上传记录列表增加 period_line_count、period_cost_total。
 
 ## v1.70.0 — 首页改版：先看要处理的事（本体 10.10.0 不变）
 

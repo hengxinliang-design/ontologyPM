@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal
 from xml.sax.saxutils import escape
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
@@ -48,24 +49,32 @@ SCREENSHOT = [
 
 def cost_workbook(rows=SCREENSHOT, cutoff="截止日期：2026年9月30日", top=TOP, sub=SUB):
     """The cost sheet as finance sends it: a cutoff line, then a two-row header (已发生成本 spans its categories)."""
+    return cost_book(("Sheet1", rows, cutoff, top, sub))
+
+
+def cost_book(*sheets):
+    """A workbook of several sheets, each (name, rows, cutoff, top, sub) — finance's sheet per project (2026-11-30)."""
     def col(c):
         return chr(65 + c) if c < 26 else "A" + chr(65 + c - 26)
-    lines = [[cutoff], top, sub, *rows]
-    xml_rows = []
-    for r, values in enumerate(lines, start=1):
-        cells = "".join(f'<c r="{col(c)}{r}" t="inlineStr"><is><t>{escape(str(v))}</t></is></c>'
-                        for c, v in enumerate(values) if v not in (None, ""))
-        xml_rows.append(f'<row r="{r}">{cells}</row>')
-    sheet = ('<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-             f'<sheetData>{"".join(xml_rows)}</sheetData></worksheet>')
+    def sheet_xml(rows, cutoff, top, sub):
+        xml_rows = []
+        for r, values in enumerate([[cutoff], top, sub, *rows], start=1):
+            cells = "".join(f'<c r="{col(c)}{r}" t="inlineStr"><is><t>{escape(str(v))}</t></is></c>'
+                            for c, v in enumerate(values) if v not in (None, ""))
+            xml_rows.append(f'<row r="{r}">{cells}</row>')
+        return ('<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                f'<sheetData>{"".join(xml_rows)}</sheetData></worksheet>')
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as z:
         z.writestr("xl/workbook.xml", '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
                    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
-                   '<sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>')
+                   + "".join(f'<sheet name="{escape(s[0])}" sheetId="{i}" r:id="rId{i}"/>' for i, s in enumerate(sheets, start=1))
+                   + '</sheets></workbook>')
         z.writestr("xl/_rels/workbook.xml.rels", '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                   '<Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/></Relationships>')
-        z.writestr("xl/worksheets/sheet1.xml", sheet)
+                   + "".join(f'<Relationship Id="rId{i}" Type="worksheet" Target="worksheets/sheet{i}.xml"/>' for i in range(1, len(sheets) + 1))
+                   + '</Relationships>')
+        for i, (_, rows, cutoff, top, sub) in enumerate(sheets, start=1):
+            z.writestr(f"xl/worksheets/sheet{i}.xml", sheet_xml(rows, cutoff, top, sub))
     return buffer.getvalue()
 
 
@@ -139,6 +148,37 @@ def test_the_cost_sheet_is_read_with_its_cutoff_and_categories():
     assert "相差 50.00" in other["warnings"][0]
 
 
+def test_every_sheet_of_a_workbook_is_read(tmp_path):
+    """2026-11-30: finance sent one sheet per project; only the first sheet was read and YWS104 lost its costs. The same
+    workbook headed its wages 「工资及社保」 and carried a note row under 项目代码 naming SEY101."""
+    november = "截止日期：2026年11月30日"
+    sub = [*SUB[:5], "工资及社保", *SUB[6:]]
+    first = [["SEY101", "1254086", "1003268.8", "815155.9", "0.65", "1284521.68", "163515.83", "238100", "1047", "93268.08", None, "1780452.59"],
+             ["合计", "1254086", None, None, None, None, None, None, None, None, None, "1780452.59"],
+             ["备注：SEY101、103、104成本填报感觉有混淆，算作一个整体看。"]]
+    yws = [["YWS104", "515923.2", "515923.2", "515923.2", "1", "87566.55", None, "46039.6", None, None, None, "133606.15"]]
+    book = cost_book(("SEY101、103、104", first, november, TOP, sub), ("说明", [["只是说明"]], "", ["说明"], []),
+                     ("YWS104", yws, november, TOP, sub))
+    parsed = parse_project_costs(book)
+    lines = {line["project_number"]: line for line in parsed["lines"]}
+    assert set(lines) == {"SEY101", "YWS104"} and parsed["sheets"] == ["SEY101、103、104", "YWS104"]
+    assert parsed["warnings"] == [], "the note row is not a second SEY101"
+    assert (lines["SEY101"]["labor_cost"], lines["SEY101"]["other_cost"]) == (Decimal("1284521.68"), Decimal("0")), "「工资及社保」 is wages"
+    assert (lines["YWS104"]["cost_total"], lines["YWS104"]["labor_cost"]) == (Decimal("133606.15"), Decimal("87566.55"))
+
+    with pytest.raises(CostImportError, match="截止日期不一致"):
+        parse_project_costs(cost_book(("A", first, november, TOP, sub), ("B", yws, "截止日期：2026年10月31日", TOP, sub)))
+    split = parse_project_costs(cost_book(("ZMJ", [["ZMJ179/ZMJ180", "1", "1", "1", None, "5", None, None, None, None, None, "5"]], november, TOP, SUB)))
+    assert split["lines"] == [] and split["skipped_codes"] == ["ZMJ179/ZMJ180"], "two codes in one cell still cannot be split"
+
+    client = admin_client(tmp_path)
+    try:
+        stored = upload_costs(client, book).json()["data"]
+        assert stored["lines"] == 2 and stored["cutoff_date"] == "2026-11-30"
+    finally:
+        client.__exit__(None, None, None)
+
+
 def test_a_cutoff_is_replaced_by_its_newest_upload_and_months_differ(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
         contracts(client)
@@ -156,8 +196,29 @@ def test_a_cutoff_is_replaced_by_its_newest_upload_and_months_differ(tmp_path):
         rows = cost_objects(client, "SEY101")
         assert [(r["cutoffDate"], r["isLatest"], r["periodCost"]) for r in rows] == [
             ("2026-10-31", True, "100000.00"), ("2026-09-30", False, None)], "October cost = the difference of the two"
-        assert len(client.get("/api/v1/project-costs").json()["data"]) == 2
+        assert len(client.get("/api/v1/project-costs").json()["data"]) == 3, "every upload is kept as a record (D106)"
         assert project(client, "SEY101")["costCutoffDate"] == "2026-10-31"
+
+
+def test_an_upload_replaces_only_the_projects_it_lists(tmp_path):
+    """D106 (user 2026-12-15): finance sends one file per project; uploading SEY.xlsx after 104.xlsx for the same cutoff
+    wiped YWS104. An upload now replaces, within its cutoff, only the projects it lists."""
+    with TestClient(create_app(settings(tmp_path))) as client:
+        contracts(client)
+        first = upload_costs(client, cost_workbook(rows=SCREENSHOT[1:2])).json()["data"]
+        assert (first["replaced"], first["added_codes"], first["kept_codes"]) == (False, ["SEY103"], [])
+        second = upload_costs(client, cost_workbook(rows=[SCREENSHOT[0], SCREENSHOT[2]])).json()["data"]
+        assert (second["added_codes"], second["kept_codes"], second["period_lines"], second["period_cost_total"]) == (
+            ["SEY101", "SEY104"], ["SEY103"], 3, "1840077.51"), "the earlier file's SEY103 stays"
+        assert project(client, "SEY103")["costEntryStatus"] == "entered"
+        sey103 = [["SEY103", "700,000.00", "560,000.00", "350,000.00", None, "300,000.00", None, None, None, None, None, "300,000.00"]]
+        third = upload_costs(client, cost_workbook(rows=sey103)).json()["data"]
+        assert (third["replaced"], third["replaced_codes"], third["kept_codes"]) == (True, ["SEY103"], ["SEY101", "SEY104"])
+        assert [c["costTotal"] for c in cost_objects(client, "SEY103")] == ["300000.00"]
+        assert [c["costTotal"] for c in cost_objects(client, "SEY101")] == ["1592625.54"]
+        imports = client.get("/api/v1/project-costs").json()["data"]
+        assert [i["line_count"] for i in imports] == [1, 2, 1], "each file's own record, newest first"
+        assert {(i["period_line_count"], i["period_cost_total"]) for i in imports} == {(3, "1892625.54")}
 
 
 def test_entered_not_entered_stale_and_not_listed_are_told_apart(tmp_path):

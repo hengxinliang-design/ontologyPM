@@ -51,7 +51,7 @@ from .pagination import CursorError
 from .source import build_source
 from .sync_service import SyncService
 from .xlsx_timesheet import parse_timesheet_xlsx_base64
-from .project_costs import CostImportError, parse_project_costs, store_cost_snapshot
+from .project_costs import CostImportError, parse_project_costs, period_totals, store_cost_snapshot
 from .finance_receivables import FinanceImportError, parse_finance_receivables, store_snapshot as store_finance_snapshot
 from .china_holiday_calendar import ChinaHolidayCalendarService
 
@@ -1006,10 +1006,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/v1/project-costs", dependencies=[auth], tags=["Project Costs"])
     def list_project_cost_imports() -> dict[str, Any]:
-        """D95, D99: the uploaded monthly cost sheets, newest cutoff first."""
+        """D95, D106: every uploaded cost file, newest cutoff first; each carries its cutoff's whole snapshot (period_*),
+        since one cutoff may be built from several files."""
         with database.connect() as connection:
             rows = [dict(row) for row in connection.execute(
                 "SELECT * FROM project_cost_imports ORDER BY cutoff_date DESC, imported_at DESC LIMIT 60")]
+            periods = period_totals(connection)
+        for row in rows:
+            period = periods.get(row["cutoff_date"], {"lines": 0, "cost_total": "0.00"})
+            row.update({"period_line_count": period["lines"], "period_cost_total": period["cost_total"]})
         return {"data": rows}
 
     @app.post("/api/v1/project-costs", dependencies=[auth], tags=["Project Costs"])
