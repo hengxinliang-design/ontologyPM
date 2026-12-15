@@ -75,6 +75,12 @@
 .home-gaps > div { display: flex; justify-content: space-between; gap: 12px; }
 .home-gaps dt { color: var(--text-secondary); }
 .home-gaps dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.home-converted { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-subtle); }
+.home-converted h3 { margin: 0 0 6px; color: var(--warning-text, #92400e); font-size: var(--fs-sm); font-weight: 650; }
+.home-converted ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.home-converted li { display: grid; gap: 1px; min-width: 0; }
+.home-converted li .link-button { overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.home-converted li span { color: var(--text-secondary); font-size: var(--fs-xs); }
 
 @media (max-width: 640px) {
   .home-head h1 { font-size: var(--fs-2xl); }

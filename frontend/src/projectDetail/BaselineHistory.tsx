@@ -68,10 +68,7 @@ export function baselineEdits(project: ProjectDetail, draft: BaselineDraft): Bas
     planned_end: project.planned_end,
     project_manager: project.project_manager,
   };
-  const values: Record<string, unknown> = {
-    ...draft,
-    planned_person_days: draft.contract_type === "open_ended" ? "" : draft.planned_person_days,
-  };
+  const values: Record<string, unknown> = { ...draft };
   return Object.entries(BASELINE_FIELDS).flatMap(([field, label]) => {
     const old = baselineValue(field, saved[field]);
     const next = baselineValue(field, values[field]);
@@ -202,4 +199,14 @@ export function BaselineHistory({ project, initiallyOpen = false }: { project: P
         {all ? `只看最近 ${HISTORY_SHOWN} 条` : `显示全部（基线变更 ${batches.length} 次、预警记录 ${events.length} 条）`}</button>}
     </div>}
   </section>;
+}
+
+/** D107: 预算类型 is the settlement basis — 开口合同 is 按人天计费; invoiced or received above the contract value is judged so too. */
+export function budgetTypeLabel(project: Pick<ProjectDetail, "revenue_settlement_basis">) {
+  return project.revenue_settlement_basis === "workload" ? "按人天计费" : "固定总价";
+}
+
+export function budgetTypeNote(project: Pick<ProjectDetail, "revenue_settlement_basis" | "contract_type">) {
+  return project.revenue_settlement_basis === "workload" && project.contract_type !== "open_ended"
+    ? "系统判断：开票或回款已超过合同额" : null;
 }

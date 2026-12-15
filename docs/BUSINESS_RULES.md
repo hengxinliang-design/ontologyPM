@@ -464,6 +464,16 @@ ERP 软件代理销售的佣金不需要交付管理，单独成为主数据类�
 | 预警越线记录 | 预算预警级别与该阶段上一条记录不同时记一条：从什么级别到什么级别、越过的线、当时实耗、预算、使用率、触发（工时导入、合同 / 商机导入、修改基线、登记接受超支、启动检查）。上升与回落都记，同级不重复 | 对象 `BudgetAlertEvent`（表 `budget_alert_events`），关系 `Project.budgetAlertEvents` |
 | AI 分析 | 项目 AI 分析的输入带预算阶段、预算口径实耗、商机阶段实耗，以及最近的基线变更与预警记录（各最多 10 条） | `project_analysis.fact_sheet` |
 
+
+#### 预算类型、基线范围与商机转合同（本体 10.11.0，D107–D109）
+
+| 规则 | 口径 | 本体位置 |
+| --- | --- | --- |
+| 预算类型 | 即结算方式：「固定总价」或「按人天计费」。合同类型为开口合同即按人天计费；开票或回款超过合同额时系统也按人天计费处理，并注明「系统判断」；其余为固定总价。不单独录入，改合同类型就是一次基线变更、须写原因。按人天计费的项目不计算未开票、合同未回款，不参与预算预警 | `Project.revenueSettlementBasis`（显示名「预算类型」）、值类型 `SettlementBasis` |
+| 基线范围 | 合同项目与商机都要录入基线（合同类型、初始预算人天、计划开始、计划结束、项目经理；开口合同也录入初始预算人天）。不需要的只有：软件佣金；CRM 分类全部属于「不产生工作量的 CRM 分类」的项目（默认 INFOR软件销售、硬件系统销售、其他软件销售、ISL软件维护费，系统设置 › 运营口径 › 基线范围可改）。分类里混有实施、服务等的仍要录入；分类为空的要录入。不区分重点项目 | `Project.baselineScope`（required / noWorkload / commission）、`OperatingPolicy.noWorkloadCategories`、Project 维护要求 `when: baselineScope in [required]` |
+| 商机转合同 | 商机成功（状态「成功」；无状态时赢率 100%）且 CRM 合同里有同一项目编号，即转为合同，记为关系。系统第一次看到的日期记下：CRM 上传或同步时看到的为「上线后转换」，启动时在已有数据中看到的为「上线前已转换」，只有关系 | 关系 `Opportunity.convertedContracts` / `Contract.sourceOpportunities`；表 `opportunity_conversions`；`Project.contractConversionSeenOn` |
+| 转合同提醒 | 上线后转换、需要基线、且合同还没有任何合同阶段基线记录的：「合同基线待录入」，列在首页「项目建档」的「商机转合同 · 待确认合同基线」，不进「需要处理」；项目详情仍提示并有「确认合同基线」。保存一次「设置项目」即确认（记为重新录入，原因缺省「商机转合同」），之后不再列出。合同在商机成功之前已有合同阶段基线的不提醒 | `Project.contractBaselinePending`、函数 `workbench` 的 `setup.contract_baselines_pending` |
+
 ### 11.13 项目已发生成本与动态毛利率（本体 10.6.0，D95–D102；10.7.0 修正）
 
 | 规则 | 口径 | 本体位置 |

@@ -18,6 +18,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from .derivations import ai_basis
+from .derivations.budget_stage import baseline_scope
 from .derivations.economics import SIGNAL_LABELS, DepartmentAnalysis, payment_follow_up, plan_targets
 from .derivations.workbench import workbench
 from .derivations.finance import department_finance, week_change
@@ -49,6 +50,7 @@ from ..project_repository import (
     _signed_year,
 )
 from .runtime import OntologyContext
+from ..crm_conversions import is_won
 
 
 Datasource = Callable[[OntologyContext], list[dict[str, Any]]]
@@ -205,13 +207,16 @@ COMMISSION_SOURCE_LABELS = {"subject": "合同主题均含「佣金」", "manual
 
 @RULES.derivation("projectKind")
 def derive_project_kind(ctx: OntologyContext, objects: list[dict[str, Any]], object_type: str) -> dict[Any, dict[str, Any]]:
-    """D70 / D90: 主数据类别 (项目 = has a contract / 商机 / 软件佣金) before the maintenance checklist, which skips 软件佣金."""
+    """D70 / D90: 主数据类别 (项目 = has a contract / 商机 / 软件佣金) before the maintenance checklist; D108: whether
+    the project needs a baseline at all (软件佣金 and the CRM categories that bring no work do not)."""
+    no_workload = set(_investment(ctx).get_settings()["no_workload_categories"])
     result = {}
     for item in objects:
         bundle = item["__sources"]
         kind = project_kind(bundle["crm_records"], bundle.get("commission_mark"))
         result[item["projectNumber"]] = {"masterCategory": kind["master_category"],
-                                         "commissionSource": COMMISSION_SOURCE_LABELS.get(kind["commission_source"])}
+                                         "commissionSource": COMMISSION_SOURCE_LABELS.get(kind["commission_source"]),
+                                         "baselineScope": baseline_scope(kind["master_category"], item.get("category"), no_workload)}
     return result
 
 
@@ -383,6 +388,7 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
     ai_items = _ai_project_items(ctx)
     baseline_changes = _rows_by_project(ctx, "project_baseline_changes", "rowid")
     budget_events = _rows_by_project(ctx, "budget_alert_events", "rowid")
+    conversions = {row["project_number"]: row for row in ctx.table("opportunity_conversions", "project_number")}
     result = {}
     sources: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = []
     for item in objects:
@@ -397,8 +403,10 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
             finance_week=bundle.get("finance_week"), invoice_assignments=bundle.get("invoice_assignments"), crm_changes=bundle.get("crm_changes"),
             baseline_changes=baseline_changes.get(item["projectNumber"], []),
             budget_events=budget_events.get(item["projectNumber"], []),
+            conversion=conversions.get(item["projectNumber"]) if item.get("baselineScope") == "required" else None,
         )
         p["maintenance_checklist"] = item["maintenanceChecklist"]
+        p["baseline_scope"] = item.get("baselineScope")
         _add_ai_alerts(p, ai_items.get(item["projectNumber"], {}))
         result[item["projectNumber"]] = {
             "lifecycleSource": p.get("lifecycle_source"),
@@ -447,6 +455,7 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
             "budgetAlertLevel": p.get("budget_alert_level"),
             "overrunPending": p.get("overrun_pending", False),
             "contractBaselinePending": p.get("contract_baseline_pending", False),
+            "contractConversionSeenOn": p.get("contract_conversion_seen_on"),
             "baselineStage": p.get("baseline_stage"),
             "baselineChangeCount": p.get("baseline_change_count", 0),
             "milestoneTotal": p["milestone_total"],
@@ -993,6 +1002,7 @@ def load_operating_policy(ctx: OntologyContext) -> list[dict[str, Any]]:
         "stallDays": investment["stall_days"],
         "lostStatuses": investment["lost_statuses"],
         "internalCodes": investment["internal_codes"],
+        "noWorkloadCategories": investment["no_workload_categories"],
         "updatedAt": baseline["updated_at"],
     }]
 
@@ -1266,6 +1276,26 @@ def cost_object_team(ctx: OntologyContext, cost_object: dict[str, Any]) -> list[
     return [e for e in ctx.objects("Employee") if e["employeeId"] in ids]
 
 
+def _won(opportunity: dict[str, Any]) -> bool:
+    return is_won({"status": opportunity.get("status"), "probability": opportunity.get("probability")})
+
+
+@RULES.resolver("opportunityConvertedContracts")
+def opportunity_converted_contracts(ctx: OntologyContext, opportunity: dict[str, Any]) -> list[dict[str, Any]]:
+    """D109: a won opportunity (成功, 赢率 100%) became the CRM contracts with its project number."""
+    if not _won(opportunity) or not opportunity.get("projectNumber"):
+        return []
+    return [c for c in ctx.objects("Contract") if c.get("projectNumber") == opportunity["projectNumber"]]
+
+
+@RULES.resolver("contractSourceOpportunities")
+def contract_source_opportunities(ctx: OntologyContext, contract: dict[str, Any]) -> list[dict[str, Any]]:
+    """D109: the won opportunities with the contract's project number."""
+    if not contract.get("projectNumber"):
+        return []
+    return [o for o in ctx.objects("Opportunity") if o.get("projectNumber") == contract["projectNumber"] and _won(o)]
+
+
 def _employee_period_rows(ctx: OntologyContext, employee: dict[str, Any]) -> list[dict[str, Any]]:
     """An employee's time entries; with a selected month only that month's effective entries (link periodProperty)."""
     rows = [row for row in _time_entry_rows(ctx) if row["employee_id"] == employee["employeeId"]]
@@ -1491,6 +1521,8 @@ def policy_values_valid(ctx, values, target) -> str | None:
             items = _text_list(values[key])
             if not items:
                 return f"{label}至少要有一项，多项用「、」分隔"
+    if "noWorkloadCategories" in values and values["noWorkloadCategories"] not in (None, "", []) and not _text_list(values["noWorkloadCategories"]):
+        return "不产生工作量的 CRM 分类多项用「、」分隔"
     return None
 
 
@@ -1939,7 +1971,8 @@ def update_operating_policy(ctx, values, target, actor):
     investment_changes = {}
     if "stallDays" in values:
         investment_changes["stall_days"] = values["stallDays"]
-    for api, key in (("lostStatuses", "lost_statuses"), ("internalCodes", "internal_codes")):
+    for api, key in (("lostStatuses", "lost_statuses"), ("internalCodes", "internal_codes"),
+                     ("noWorkloadCategories", "no_workload_categories")):
         if api in values:
             investment_changes[key] = _text_list(values[api])
     if investment_changes:

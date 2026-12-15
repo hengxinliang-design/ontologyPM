@@ -40,6 +40,7 @@ export interface InvestmentSettings {
   stall_days: number;
   lost_statuses: string[];
   internal_codes: string[];
+  no_workload_categories?: string[];
   updated_at?: string;
 }
 

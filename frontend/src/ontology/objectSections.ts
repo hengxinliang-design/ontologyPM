@@ -51,7 +51,7 @@ const SECTIONS: Record<string, Array<[string, string[]]>> = {
   ],
   OperatingPolicy: [
     ["工时与利用率", ["standardHoursPerDay", "standardWorkDaysPerYear", "attentionUtilizationPercent", "minimumUtilizationPercent", "excellentUtilizationPercent", "overloadUtilizationPercent"]],
-    ["预算与商机", ["budgetAttentionPercent", "budgetHighRiskPercent", "stallDays", "lostStatuses", "internalCodes"]],
+    ["预算与商机", ["budgetAttentionPercent", "budgetHighRiskPercent", "stallDays", "lostStatuses", "internalCodes", "noWorkloadCategories"]],
     ["年度计划", ["planLagTolerancePoints"]],
     ["资源健康", ["overtimeShareAttentionPercent", "overloadConsecutiveMonths", "maxConcurrentProjects"]],
   ],

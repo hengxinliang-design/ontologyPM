@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { BaselineChangeRow, ProjectDetail } from "../types";
-import { BaselineHistory, BaselineReasonField, HISTORY_SHOWN, OverrunActions, baselineBatches, baselineEdits, baselineValue, needsReason } from "./BaselineHistory";
+import { BaselineHistory, BaselineReasonField, HISTORY_SHOWN, OverrunActions, baselineBatches, baselineEdits, baselineValue, budgetTypeLabel, budgetTypeNote, needsReason } from "./BaselineHistory";
 import type { BudgetAlertEventRow } from "../types";
 import type { BaselineDraft } from "./BaselineHistory";
 
@@ -75,8 +75,16 @@ describe("项目基线 (D91)", () => {
     const cleared = baselineEdits(project(), draft({ project_manager: "" }));
     expect(cleared).toEqual([{ field: "project_manager", label: "项目经理", old: "张三", next: null }]);
     expect(needsReason(project(), cleared)).toBe(true);
+    // D108: an open-ended contract keeps its initial budget person-days (按人天计费, but still a baseline).
     const openEnded = baselineEdits(project(), draft({ contract_type: "open_ended", planned_person_days: "100" }));
-    expect(openEnded.map(e => [e.field, e.next])).toEqual([["contract_type", "open_ended"], ["planned_person_days", null]]);
+    expect(openEnded.map(e => [e.field, e.next])).toEqual([["contract_type", "open_ended"]]);
+  });
+
+  it("names the budget type and says when the system judged it (D107)", () => {
+    expect([budgetTypeLabel({ revenue_settlement_basis: "contract" }), budgetTypeLabel({ revenue_settlement_basis: "workload" })]).toEqual(["固定总价", "按人天计费"]);
+    expect(budgetTypeNote({ revenue_settlement_basis: "workload", contract_type: "open_ended" })).toBeNull();
+    expect(budgetTypeNote({ revenue_settlement_basis: "workload", contract_type: "construction" })).toBe("系统判断：开票或回款已超过合同额");
+    expect(budgetTypeNote({ revenue_settlement_basis: "contract", contract_type: "construction" })).toBeNull();
   });
 
   it("treats a 项目状态 that was never saved as being established, like the backend", () => {

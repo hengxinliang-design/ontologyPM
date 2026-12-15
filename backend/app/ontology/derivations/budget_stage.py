@@ -63,6 +63,31 @@ def baseline_stage(changes: list[dict[str, Any]]) -> str | None:
     return next((c["stage"] for c in changes if c.get("kind") != "overrun_accepted" and c.get("stage")), None)
 
 
+BASELINE_ENTRY_KINDS = frozenset({"established", "changed", "restated", "migrated"})
+
+
+def baseline_scope(master_category: str | None, category: str | None, no_workload: set[str]) -> str:
+    """D108: every project and opportunity needs a baseline except 软件佣金 and those whose CRM categories all bring no
+    work (软件销售、硬件销售、软件维护费……, an operating-policy list). A mix such as 「ISL软件维护费、实施服务」 still needs it."""
+    if master_category == "软件佣金":
+        return "commission"
+    parts = {part.strip() for part in str(category or "").replace("，", "、").replace(",", "、").split("、") if part.strip()}
+    return "noWorkload" if parts and parts <= no_workload else "required"
+
+
+def contract_baseline_pending(stage: str | None, changes: list[dict[str, Any]], conversion: dict[str, Any] | None) -> bool:
+    """D94, D109: a contract still on the opportunity's baseline; or an opportunity the system saw become a contract in a
+    CRM upload or synchronization (not one already converted at launch) whose contract has no baseline entry yet — the
+    next 「设置项目」 save confirms it. ``changes`` newest first."""
+    if stage != "contract":
+        return False
+    if baseline_stage(changes) == "opportunity":
+        return True
+    if not conversion or conversion.get("source") != "import":
+        return False
+    return not any(c.get("stage") == "contract" and c.get("kind") in BASELINE_ENTRY_KINDS for c in changes)
+
+
 def accepted_overrun(changes: list[dict[str, Any]], stage: str | None, budget: Any) -> dict[str, Any] | None:
     """D93: the latest 接受超支 of this stage for the current budget (a later budget needs its own). ``changes`` newest
     first."""

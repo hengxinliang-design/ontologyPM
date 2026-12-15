@@ -656,3 +656,4 @@ tr.clickable:focus-visible { outline: 3px solid rgba(40, 88, 184, .35); outline-
   .project-list-table .mini-bar { width: 44px; }
   .project-list-table th.name, .project-list-table td.name { min-width: 180px; }
 }
+.config-summary small { display: block; margin-top: 4px; color: var(--text-tertiary); font-size: var(--fs-xs); }

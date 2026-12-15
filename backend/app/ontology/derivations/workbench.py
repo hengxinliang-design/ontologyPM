@@ -15,8 +15,9 @@ SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
 # Which alert leads a project's item: money and dates overdue first, then budget, then the softer reminders.
 ALERT_PRIORITY = ("PAYMENT_DUE", "MILESTONE_DUE", "BUDGET_OVERRUN", "PAYMENT_SHORTFALL", "INTERVENTION_OVERDUE",
                   "AI_RISK_FLAG", "BUDGET_NEAR_LIMIT", "AI_PROPOSAL_PENDING")
-# Counted once on the page rather than listed per project.
-AGGREGATED = {"MANUAL_MAINTENANCE_REQUIRED", "TIME_CONFIRMATION_GAP"}
+# Counted once on the page rather than listed per project; a contract baseline to confirm after an opportunity became a
+# contract is a setup reminder (D109), listed under 项目建档 until it is done.
+AGGREGATED = {"MANUAL_MAINTENANCE_REQUIRED", "TIME_CONFIRMATION_GAP", "CONTRACT_BASELINE_PENDING"}
 COMMISSION_CATEGORY = "软件佣金"
 
 
@@ -144,8 +145,10 @@ def operating_cost_item(year: int, cost_months: int) -> dict[str, Any] | None:
 
 
 def setup_progress(projects: list[dict[str, Any]], requirements: list[tuple[str, str]]) -> dict[str, Any]:
-    """How far project setup has come (§5 maintenance requirements). 软件佣金 projects are not maintained (D70)."""
-    maintained = [p for p in projects if p.get("master_category") != COMMISSION_CATEGORY]
+    """How far project setup has come (§5 maintenance requirements). 软件佣金 (D70) and projects whose CRM categories
+    bring no work (D108) need no baseline and are not counted; contracts whose baseline is still to be confirmed after
+    the opportunity became a contract are named (D109)."""
+    maintained = [p for p in projects if _needs_baseline(p)]
     rows = []
     for api_name, label in requirements:
         applicable = [p for p in maintained if any(e["requirement"] == api_name for e in p.get("maintenance_checklist") or [])]
@@ -154,12 +157,24 @@ def setup_progress(projects: list[dict[str, Any]], requirements: list[tuple[str,
         if applicable:
             rows.append({"requirement": api_name, "label": label, "applicable": len(applicable),
                          "maintained": len(applicable) - len(missing), "missing": len(missing)})
+    conversions = sorted(
+        ({"project_number": p["project_number"], "subject": p.get("subject") or p["project_number"],
+          "project_manager": p.get("project_manager"), "seen_on": p.get("contract_conversion_seen_on")}
+         for p in maintained if p.get("contract_baseline_pending")),
+        key=lambda c: (c["seen_on"] or "", c["project_number"]), reverse=True)
     return {
         "total": len(maintained),
         "complete": sum(1 for p in maintained if p.get("maintenance_complete")),
-        "commission_projects": len(projects) - len(maintained),
+        "commission_projects": sum(1 for p in projects if p.get("master_category") == COMMISSION_CATEGORY),
+        "no_workload_projects": sum(1 for p in projects if p.get("baseline_scope") == "noWorkload"),
         "requirements": rows,
+        "contract_baselines_pending": conversions,
     }
+
+
+def _needs_baseline(project: dict[str, Any]) -> bool:
+    scope = project.get("baseline_scope")
+    return scope == "required" if scope else project.get("master_category") != COMMISSION_CATEGORY
 
 
 def workbench(projects: list[dict[str, Any]], requirements: list[tuple[str, str]], *,

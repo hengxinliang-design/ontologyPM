@@ -8,6 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from .config import Settings
+from .crm_conversions import record_conversions
 from .crm_receipts import record_contract_receipts
 from .db import Database
 from .normalizer import _record_id, normalize_records, normalize_snapshot
@@ -44,6 +45,8 @@ class SyncService:
             payload = await self.source.fetch()
             snapshot, sync_mode = self._build_snapshot(payload)
             self.database.save_snapshot(snapshot)
+            record_conversions(self.database, (self.records.export_records() or {}).get("records") or [],
+                               datetime.now(ZoneInfo(self.settings.timezone)).date())  # D109
             self._update_job(
                 job_id,
                 status="succeeded",
@@ -126,6 +129,10 @@ class SyncService:
             unchanged_records=imported_changes["unchanged_records"],
             imported_at=snapshot["imported_at"],
         )
+        today = datetime.now(ZoneInfo(self.settings.timezone)).date()
+        # D109: a won opportunity whose number now has a contract (either upload can complete the pair).
+        conversions = record_conversions(self.database, (self.records.export_records() or {}).get("records") or [],
+                                         today, import_log.get("log_id"))
         receipts = None
         if data_type == "contract_order":
             # D68: how each uploaded contract's 回款金额 moved since it was last seen, dated today.
@@ -137,6 +144,7 @@ class SyncService:
             "validation": snapshot["validation"],
             "import_log": import_log,
             "receipt_changes": receipts,
+            "opportunity_conversions": conversions,
         }
 
     def _build_snapshot(self, payload: dict[str, Any]) -> tuple[dict[str, Any], str]:

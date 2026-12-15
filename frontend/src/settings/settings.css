@@ -150,3 +150,4 @@
   .st-account-list { max-width: none; }
   .st-savebar { border-radius: 0; }
 }
+.st-actions { display: flex; justify-content: flex-end; gap: 8px; }

@@ -11,12 +11,12 @@ definition:
   derivations: [projectKind, maintenanceStatus, projectFacts, projectInvestment]
   # 导入后需要人工补充的内容。maintenanceStatus 按这里的声明推导「哪些已维护、哪些待维护」，改要求只改元数据。
   maintenanceRequirements:
-    - {apiName: setContractType, displayName: 选择项目类型, property: contractType, missingValues: [unknown], when: {property: masterCategory, notIn: [软件佣金]}, action: configureProject}
-    - {apiName: setPlannedPersonDays, displayName: 填写初始预算人天, property: plannedPersonDays, when: [{property: contractType, in: [construction, maintenance]}, {property: masterCategory, notIn: [软件佣金]}], action: configureProject}
-    - {apiName: assignProjectManager, displayName: 指定项目经理, property: projectManager, when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, notIn: [completed, closed]}, {property: masterCategory, notIn: [软件佣金]}], action: configureProject}
-    - {apiName: setPlannedStart, displayName: 填写计划开始日期, property: plannedStart, when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, notIn: [completed, closed]}, {property: masterCategory, notIn: [软件佣金]}], action: configureProject}
-    - {apiName: setPlannedEnd, displayName: 填写计划结束日期, property: plannedEnd, when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, notIn: [completed, closed]}, {property: masterCategory, notIn: [软件佣金]}], action: configureProject}
-    - {apiName: planMilestones, displayName: 制定里程碑计划, link: milestones, minCount: 1, when: {property: masterCategory, notIn: [软件佣金]}, action: createMilestone}
+    - {apiName: setContractType, displayName: 选择项目类型, property: contractType, missingValues: [unknown], when: {property: baselineScope, in: [required]}, action: configureProject}
+    - {apiName: setPlannedPersonDays, displayName: 填写初始预算人天, property: plannedPersonDays, when: [{property: contractType, in: [construction, maintenance, open_ended]}, {property: baselineScope, in: [required]}], action: configureProject}
+    - {apiName: assignProjectManager, displayName: 指定项目经理, property: projectManager, when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, notIn: [completed, closed]}, {property: baselineScope, in: [required]}], action: configureProject}
+    - {apiName: setPlannedStart, displayName: 填写计划开始日期, property: plannedStart, when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, notIn: [completed, closed]}, {property: baselineScope, in: [required]}], action: configureProject}
+    - {apiName: setPlannedEnd, displayName: 填写计划结束日期, property: plannedEnd, when: [{property: contractType, notIn: [sales]}, {property: lifecycleStatus, notIn: [completed, closed]}, {property: baselineScope, in: [required]}], action: configureProject}
+    - {apiName: planMilestones, displayName: 制定里程碑计划, link: milestones, minCount: 1, when: {property: baselineScope, in: [required]}, action: createMilestone}
   backingDatasets: [records, project_settings, time_entries, milestones, payment_nodes, payment_terms, interventions, opportunity_outcomes, investment_settings, worktime_baseline_config, ai_proposals, ai_risk_flags, ai_strategy_notes, project_commission_marks, finance_receivables, finance_dropped_reviews, finance_invoice_assignments, payment_receipts, crm_import_logs, project_baseline_changes, project_costs, project_effort_estimates]
   readPermissions: [projects, health, resource, department]
   projectScope: projectNumber
@@ -32,6 +32,7 @@ definition:
     - {apiName: masterCategory, displayName: 主数据类别, type: string, sourceKind: derived, source: 全部合同主题都含「佣金」或人工标记为软件佣金时为“软件佣金”（D70：ERP 代理销售佣金，不维护投入、里程碑与项目管理，金额计入部门收入）；否则有合同为“项目”，再否则为“商机”（D90：商机状态为“成功”但 CRM 里还没有合同的仍为“商机”，合同录入后自动成为“项目”）；销售阶段不作为判断依据, derivedFrom: projectKind}
     - {apiName: commissionMark, displayName: 软件佣金标记, type: enum, valueType: CommissionMark, sourceKind: manual, source: project_commission_marks.mark；自动判断（默认）/ 软件佣金 / 普通项目，人工标记优先于主题规则（D70）}
     - {apiName: commissionSource, displayName: 软件佣金依据, type: string, sourceKind: derived, source: 是软件佣金项目时说明依据：合同主题均含「佣金」或人工标记；否则为空（D70）, derivedFrom: projectKind}
+    - {apiName: baselineScope, displayName: 基线范围, type: enum, valueType: BaselineScope, sourceKind: derived, source: 软件佣金为「软件佣金」；CRM 分类全部属于运营口径「不产生工作量的分类」（默认 INFOR软件销售、硬件系统销售、其他软件销售、ISL软件维护费）为「不产生工作量」；其余（含分类混有实施服务等的）为「需要基线」，人工维护要求只对它检查（D108）, derivedFrom: projectKind}
     - {apiName: category, displayName: CRM 分类, type: string, sourceKind: system, source: records.category，多份合同的分类去重后以“、”合并；与人工维护的项目类型不是同一字段, searchable: true}
     - {apiName: contractType, displayName: 项目类型, type: enum, valueType: ContractType, sourceKind: manual, source: project_settings.contract_type（交付管理类型）}
     - {apiName: lifecycleStatus, displayName: 项目状态, type: enum, valueType: LifecycleStatus, sourceKind: manual, source: 人工维护优先；未配置时由合同来源状态推导（全部关闭类为已关闭，全部结束类为结束，含执行类为执行中，全部暂停类为已暂停），再无匹配为计划中}
@@ -46,7 +47,7 @@ definition:
     - {apiName: contractValue, displayName: 合同金额, type: money, sourceKind: system, source: Σ records.total_amount, marking: FINANCE, unit: yuan}
     - {apiName: invoicedAmount, displayName: 已开票, type: money, sourceKind: system, source: Σ records.invoiced_amount, marking: FINANCE, unit: yuan}
     - {apiName: crmReceivedAmount, displayName: CRM 已回款, type: money, sourceKind: system, source: Σ records.received_amount, marking: FINANCE, unit: yuan}
-    - {apiName: revenueSettlementBasis, displayName: 收入结算方式, type: enum, valueType: SettlementBasis, sourceKind: derived, source: 项目类型为开口合同，或开票/回款金额超过合同总额时按工作量结算，否则按合同额结算, derivedFrom: projectFacts}
+    - {apiName: revenueSettlementBasis, displayName: 预算类型, type: enum, valueType: SettlementBasis, sourceKind: derived, source: 即结算方式（D107）：合同类型为开口合同时按人天计费；开票或回款超过合同额时系统也按人天计费处理（系统判断）；其余为固定总价。不单独录入，改合同类型即一次基线变更, derivedFrom: projectFacts}
     - {apiName: receivableAmount, displayName: 应收账款, type: money, sourceKind: derived, source: max(CRM 开票 − CRM 已回款，0)；已开票、客户尚未支付的金额，即财务应收表的「待收款项」。开票表示事情做完、已给客户开票，不是收入也不是回款（D81）, marking: FINANCE, derivedFrom: projectFacts, unit: yuan}
     - {apiName: unbilledAmount, displayName: 未开票, type: money, sourceKind: derived, source: max(合同额 − CRM 开票，0)；按工作量结算（开口合同）时为空，合同额只是框架额（D81）, marking: FINANCE, derivedFrom: projectFacts, unit: yuan}
     - {apiName: contractUnpaidAmount, displayName: 合同未回款, type: money, sourceKind: derived, source: max(合同额 − CRM 已回款，0) = 应收账款 + 未开票，包含未开票部分，与应收账款不是一回事；按工作量结算时为空（D81）, marking: FINANCE, derivedFrom: projectFacts, unit: yuan}
@@ -80,7 +81,8 @@ definition:
     - {apiName: opportunityStagePersonDays, displayName: 商机阶段实耗人天, type: decimal, sourceKind: derived, source: 合同阶段的项目在首个合同签订日之前的有效工时 / 每人天小时数，不计入合同预算；商机阶段或合同没有签订日期时为空（D94）, derivedFrom: projectFacts, unit: personDay}
     - {apiName: budgetAlertLevel, displayName: 预算预警级别, type: enum, valueType: BudgetAlertLevel, sourceKind: derived, source: 预算使用率对照本阶段的线：商机为商机预算关注线（默认 70%）、商机预算高风险线（默认 90%）、达到 100% 为已超预算；合同为预算关注线（80%）、预算高风险线（90%）、超过 100% 为已超预算（D92）；不参与预算规则时为空, derivedFrom: projectFacts}
     - {apiName: overrunPending, displayName: 超预算待处理, type: boolean, sourceKind: derived, source: 商机阶段已超预算，且没有针对当前预算人天登记接受超支（D93）；追加预算或登记接受超支后解除, derivedFrom: projectFacts}
-    - {apiName: contractBaselinePending, displayName: 合同基线待录入, type: boolean, sourceKind: derived, source: 合同阶段、且最近一条基线记录的阶段为商机：已转为合同但仍沿用商机阶段的基线（D94）；下一次「设置项目」即重新录入, derivedFrom: projectFacts}
+    - {apiName: contractBaselinePending, displayName: 合同基线待录入, type: boolean, sourceKind: derived, source: 合同阶段，且最近一条基线记录的阶段为商机（D94）；或系统在 CRM 上传中看到商机转合同（D109）之后还没有合同阶段的基线记录。上线时已转合同的只记录关系、不算待录入；不需要基线的项目不算。下一次「设置项目」即录入, derivedFrom: projectFacts}
+    - {apiName: contractConversionSeenOn, displayName: 看到转合同的日期, type: date, sourceKind: derived, source: opportunity_conversions.seen_on：系统第一次看到本编号商机成功且 CRM 有合同的日期（D109）；上线时已转换的为上线日。只对需要基线的项目给出, derivedFrom: projectFacts}
     - {apiName: baselineStage, displayName: 基线所属阶段, type: enum, valueType: BudgetStage, sourceKind: derived, source: 最近一条基线记录（不含接受超支）的阶段；没有记录时为空, derivedFrom: projectFacts}
     - {apiName: costCutoffDate, displayName: 成本截止日期, type: date, sourceKind: derived, source: 财务成本表中列有该项目的最新一期的截止日期；从未列出为空（D95）, derivedFrom: projectFacts}
     - {apiName: incurredCost, displayName: 已发生成本, type: money, sourceKind: derived, source: 最新一期成本表的「小计」（财务入账金额，不换算税额，D100）, marking: FINANCE, derivedFrom: projectFacts, unit: yuan}

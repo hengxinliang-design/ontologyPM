@@ -66,7 +66,7 @@ import { CorrectionForm, NodeHistory, ReceiptForm, ShortfallDateForm } from "./p
 import { DetailTabs, EffortCard, EffortTab, MoneyCard, type DetailTab } from "./projectDetail/DetailViews";
 import { attentionItems, linkCandidates, nextMilestoneDates, planRows, planTotals, unlinkedSequenceStart, type Milestone, type NodeGroup, type PlanRow } from "./projectDetail/detailModel";
 import { UnlinkedTermRow } from "./projectDetail/UnlinkedTermRow";
-import { BaselineHistory, BaselineReasonField, OverrunActions, baselineEdits, needsReason } from "./projectDetail/BaselineHistory";
+import { BaselineHistory, BaselineReasonField, OverrunActions, baselineEdits, budgetTypeLabel, budgetTypeNote, needsReason } from "./projectDetail/BaselineHistory";
 import { MarginCard } from "./projectDetail/MarginCard";
 import type { NewLinkedMilestone } from "./projectDetail/UnlinkedTermRow";
 import { FinanceReceivableSection, agingLabel } from "./finance/FinanceViews";
@@ -771,7 +771,7 @@ function LedgerRow({ row, open }: { row: ProjectHealthRow; open?: (code: string)
       <small>{lifecycleLabel(row.project_status)}</small></td>
     <td>{row.pm_owner ? <span>{row.pm_owner}</span> : <span className="muted">未指定</span>}<small>{row.sales_owner ? `销售 ${row.sales_owner}` : "销售未匹配"}</small></td>
     <td><strong>{wanYuan(row.contract_value)}</strong>
-      {row.revenue_settlement_basis === "workload" ? <small>按工作量结算</small>
+      {row.revenue_settlement_basis === "workload" ? <small>按人天计费</small>
         : received != null ? <span className="bar-line"><MiniBar percent={received} /><small>回款 {received.toFixed(1)}%</small></span> : <small>暂无合同金额</small>}
       {row.crm_receipt_check === "crm_behind" && <small className="info">系统多于 CRM{difference ? ` ${smallMoney(difference)}` : ""}</small>}
       {row.crm_receipt_check === "system_behind" && <small className="info">系统未确认{difference ? ` ${smallMoney(difference)}` : ""}</small>}
@@ -780,7 +780,7 @@ function LedgerRow({ row, open }: { row: ProjectHealthRow; open?: (code: string)
     <td>{row.budget_utilization != null
       ? <><span className="bar-line"><MiniBar percent={row.budget_utilization} tone={row.budget_utilization > 100 ? "danger" : ""} /><b className={row.budget_utilization > 100 ? "danger" : ""}>{row.budget_utilization.toFixed(1)}%</b></span>
         <small>{Number(row.cumulative_actual_person_days).toLocaleString("zh-CN", { maximumFractionDigits: 1 })} / {Number(row.budget_person_days).toLocaleString("zh-CN", { maximumFractionDigits: 1 })} 人天</small></>
-      : row.contract_type === "open_ended" ? <small>不设上限</small> : <span className="muted">—</span>}</td>
+      : row.revenue_settlement_basis === "workload" ? <small>按人天计费 · 不设上限</small> : <span className="muted">—</span>}</td>
     <td>{row.maintenance_complete ? <span className="done">完整</span>
       : <button type="button" className="link-button" title={missing.join("、")} onClick={event => { event.stopPropagation(); open?.(row.project_number); }} disabled={!open}>缺 {missing.length} 项</button>}</td>
     <td><OpenButton code={row.project_number} open={open} /></td>
@@ -965,7 +965,7 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
       const edits = baselineEdits(project, settings);
       await updateProjectSettings(project.project_number, {
         ...settings,
-        planned_person_days: settings.contract_type === "open_ended" || settings.planned_person_days === "" ? null : settings.planned_person_days,
+        planned_person_days: settings.planned_person_days === "" ? null : settings.planned_person_days,
         change_reason: needsReason(project, edits) || project.contract_baseline_pending ? changeReason.trim() || undefined : undefined
       });
       setConfigEditing(false);
@@ -1371,12 +1371,13 @@ function ProjectDrawer({ project, close, refresh }: { project: ProjectDetail; cl
           {!configEditing ? <div className="config-summary">
             <article><span>项目类型</span><strong>{contractTypeLabel(project.contract_type)}</strong></article>
             <article><span>生命周期</span><strong>{lifecycleLabel(project.lifecycle_status)}</strong></article>
-            <article><span>初始预算人天</span><strong>{project.planned_person_days ? `${project.planned_person_days} 人天` : project.contract_type === "open_ended" ? "无上限" : "未设置"}</strong></article>
+            <article><span>预算类型</span><strong>{budgetTypeLabel(project)}</strong>{budgetTypeNote(project) && <small>{budgetTypeNote(project)}</small>}</article>
+            <article><span>初始预算人天</span><strong>{project.planned_person_days ? `${project.planned_person_days} 人天` : "未设置"}</strong></article>
             <article><span>每人天小时</span><strong>{project.settings.hours_per_person_day ?? "8.00"} h</strong></article>
           </div> : <form className="config-form" onSubmit={saveSettings}>
         <label>项目类型<select value={settings.contract_type} onChange={e => setSettings({ ...settings, contract_type: e.target.value as ProjectDetail["contract_type"] })}><option value="unknown">请选择</option><option value="construction">系统实施</option><option value="maintenance">TSnT365</option><option value="open_ended">开口合同</option><option value="sales">售前阶段</option></select></label>
         <label>生命周期<select value={settings.lifecycle_status} onChange={e => setSettings({ ...settings, lifecycle_status: e.target.value as ProjectDetail["lifecycle_status"] })}><option value="planned">计划中</option><option value="active">执行中</option><option value="on_hold">已暂停</option><option value="completed">结束</option><option value="closed">已关闭</option></select></label>
-        <label>初始预算人天<input type="number" min="0" step="0.01" disabled={settings.contract_type === "open_ended"} required={["construction", "maintenance"].includes(settings.contract_type)} value={settings.contract_type === "open_ended" ? "" : settings.planned_person_days} placeholder={settings.contract_type === "open_ended" ? "无上限，无需填写" : "例如 120"} onChange={e => setSettings({ ...settings, planned_person_days: e.target.value })} /></label>
+        <label>初始预算人天<input type="number" min="0" step="0.01" required={["construction", "maintenance"].includes(settings.contract_type)} value={settings.planned_person_days} placeholder={settings.contract_type === "open_ended" ? "预估人天，按人天计费不设上限" : "例如 120"} onChange={e => setSettings({ ...settings, planned_person_days: e.target.value })} /></label>
         <label>每人天小时<input type="number" min="0.1" step="0.1" required value={settings.hours_per_person_day} onChange={e => setSettings({ ...settings, hours_per_person_day: e.target.value })} /></label>
         <label>计划开始<CalendarDatePicker value={settings.planned_start} onChange={planned_start => setSettings({ ...settings, planned_start })} label="选择项目计划开始日期" clearable /></label>
         <label>计划结束<CalendarDatePicker value={settings.planned_end} onChange={planned_end => setSettings({ ...settings, planned_end })} label="选择项目计划结束日期" minDate={settings.planned_start} clearable /></label>

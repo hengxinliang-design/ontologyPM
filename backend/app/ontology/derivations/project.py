@@ -21,6 +21,7 @@ from .budget_stage import (
     baseline_stage,
     budget_basis_hours,
     budget_stage,
+    contract_baseline_pending as baseline_pending,
     level_line,
     stage_thresholds,
 )
@@ -146,6 +147,7 @@ def derive_project(
     crm_changes: list[dict[str, Any]] | None = None,
     baseline_changes: list[dict[str, Any]] | None = None,
     budget_events: list[dict[str, Any]] | None = None,
+    conversion: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """``maintenance_reasons`` are the labels of the unmet maintenance requirements declared in the
     metadata (derivation ``maintenanceStatus``); the facts only report them."""
@@ -195,7 +197,7 @@ def derive_project(
     # Rows come in the order they were written (rowid): several share a second, so time alone cannot order them.
     changes = list(reversed(baseline_changes or []))  # newest first
     current_baseline_stage = baseline_stage(changes)
-    contract_baseline_pending = stage == "contract" and current_baseline_stage == "opportunity"
+    contract_baseline_pending = baseline_pending(stage, changes, conversion)
     budget_lines = stage_thresholds(stage, policy)
     utilization = (
         stage_days / planned_days * 100
@@ -473,7 +475,10 @@ def derive_project(
                 "code": "CONTRACT_BASELINE_PENDING",
                 "severity": "warning",
                 "title": "商机已转为合同，合同基线待录入",
-                "detail": "当前预算人天、计划起止是商机阶段录入的；请在项目档案中确认合同的基线，确认前不计算合同阶段的预算使用率",
+                "detail": ("当前预算人天、计划起止是商机阶段录入的；请在项目档案中确认合同的基线，确认前不计算合同阶段的预算使用率"
+                           if current_baseline_stage == "opportunity" else
+                           f"{str((conversion or {}).get('seen_on') or '')[:10]} 的 CRM 数据显示商机已成功并有合同；请在项目档案中确认合同的"
+                           "预算人天、计划起止与项目经理，确认前不计算合同阶段的预算使用率"),
             }
         )
     if confirmation_gap_hours > 0:
@@ -608,6 +613,7 @@ def derive_project(
         "overrun_pending": overrun_pending,
         "overrun_accepted": overrun_accepted is not None,  # the record itself is in details (keeps list rows small)
         "contract_baseline_pending": contract_baseline_pending,
+        "contract_conversion_seen_on": str(conversion["seen_on"])[:10] if conversion else None,
         "baseline_stage": current_baseline_stage,
         "baseline_change_count": sum(c.get("kind") != "migrated" for c in changes),
         "billable_person_days": _format_decimal(customer_confirmed_days) if contract_type == "open_ended" else None,

@@ -79,6 +79,13 @@ describe("首页", () => {
     expect(home.setupGaps([row("setPlannedStart", 5), row("setPlannedEnd", 3)]).map(gap => gap.label)).toEqual(["计划开始日期", "计划结束日期"]);
   });
 
+  it("says in one line who needs no baseline (D70, D108)", () => {
+    const setup = { total: 600, complete: 10, commission_projects: 86, no_workload_projects: 47, requirements: [] };
+    expect(home.noBaselineNote(setup)).toBe("另有 86 个软件佣金项目、47 个不产生工作量的销售类项目不需要录入基线");
+    expect(home.noBaselineNote({ ...setup, commission_projects: 0 })).toBe("另有 47 个不产生工作量的销售类项目不需要录入基线");
+    expect(home.noBaselineNote({ ...setup, commission_projects: 0, no_workload_projects: 0 })).toBeNull();
+  });
+
   it("shows every item in the full list, and says so when the list is cut", () => {
     const full = (workbench: import("./Home").Workbench) => renderToStaticMarkup(<home.FullQueue workbench={workbench} act={() => undefined} onBack={() => undefined} onOpenProjects={() => undefined} />);
     const html = full(board([item("critical", "A1"), item("warning", "B1"), item("info", "C1")]));

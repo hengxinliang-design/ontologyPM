@@ -53,7 +53,7 @@ export function MoneyCard({ project, openPlan }: { project: ProjectDetail; openP
     <div className="detail-card-foot">
       <div className="detail-pair"><span>已开票</span><b>{yuan(project.invoiced_amount)}</b></div>
       {!workload && <div className="detail-pair"><span>合同未回款 <small>= 应收账款 + 未开票</small></span><b>{yuan(project.contract_unpaid_amount)}</b></div>}
-      {workload && <p className="detail-note">开口合同按工作量结算，合同额是框架额，不计算未开票和合同未回款。</p>}
+      {workload && <p className="detail-note">按人天计费，合同额是框架额，不计算未开票和合同未回款。</p>}
       {project.finance_report_date && (project.finance_receivable_check === "matched"
         ? <p className="detail-check ok"><Tick />财务周报待收 {yuan(project.finance_receivable_amount)}，与 CRM 应收一致{project.finance_aging_bucket && project.finance_aging_bucket !== "none" ? `；${agingLabel(project.finance_aging_bucket)}` : ""}{weekWords ? `；${weekWords}` : ""}</p>
         : project.finance_receivable_check

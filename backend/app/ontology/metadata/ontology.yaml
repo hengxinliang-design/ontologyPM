@@ -6,7 +6,7 @@ version: v1
 definition:
   apiName: tsg-pm
   displayName: TSG PM 项目运营本体
-  version: 10.10.1
+  version: 10.11.0
   description: 把 CRM、工时与人工维护数据统一为项目运营语义模型：对象、关系、动作、函数与安全策略。
 ---
 kind: Marking
@@ -370,10 +370,20 @@ kind: ValueType
 version: v1
 definition:
   apiName: SettlementBasis
-  displayName: 收入结算方式
+  displayName: 预算类型
   values:
-    - {value: contract, label: 按合同额结算}
-    - {value: workload, label: 按工作量结算}
+    - {value: contract, label: 固定总价}
+    - {value: workload, label: 按人天计费}
+---
+kind: ValueType
+version: v1
+definition:
+  apiName: BaselineScope
+  displayName: 基线范围
+  values:
+    - {value: required, label: 需要基线}
+    - {value: noWorkload, label: 不产生工作量}
+    - {value: commission, label: 软件佣金}
 ---
 kind: ValueType
 version: v1

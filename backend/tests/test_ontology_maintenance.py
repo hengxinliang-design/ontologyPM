@@ -42,9 +42,9 @@ def test_maintenance_requirements_are_declared_in_metadata():
     term = load_ontology().object_type("PaymentTerm").maintenance_requirements
     assert [(r.api_name, r.display_name, r.property, r.action) for r in term] == [
         ("linkMilestone", "关联里程碑", "linkedMilestoneId", "editMilestone")]
-    commission = ("masterCategory", ("软件佣金",), False)  # D70: 软件佣金 projects are not maintained
+    commission = ("baselineScope", ("required",), True)  # D70 / D108: 软件佣金 and no-work categories need no baseline
     assert requirements[0].conditions == (commission,)
-    assert requirements[1].conditions == (("contractType", ("construction", "maintenance"), True), commission)
+    assert requirements[1].conditions == (("contractType", ("construction", "maintenance", "open_ended"), True), commission)  # D108: 开口合同 too
     exempt = (("contractType", ("sales",), False), ("lifecycleStatus", ("completed", "closed"), False), commission)
     assert all(r.conditions == exempt for r in requirements[2:5]), "PM and planned dates: not pre-sales, not ended/closed"
     assert requirements[5].conditions == (commission,)
@@ -54,12 +54,15 @@ def test_maintenance_requirements_are_declared_in_metadata():
     ("old", "new", "message"),
     [
         ("property: contractType, missingValues: [unknown]", "property: riskLevel, missingValues: [unknown]", "只有人工维护的属性才能作为维护要求"),
-        ("minCount: 1, when: {property: masterCategory, notIn: [软件佣金]}, action: createMilestone", "minCount: 1, when: {property: masterCategory, notIn: [软件佣金]}, action: configureProject", "不会创建或修改 Milestone"),
+        ("minCount: 1, when: {property: baselineScope, in: [required]}, action: createMilestone", "minCount: 1, when: {property: baselineScope, in: [required]}, action: configureProject", "不会创建或修改 Milestone"),
         ("property: plannedPersonDays, when:", "property: notThere, when:", "属性 'notThere' 不存在"),
+        ("property: contractType, missingValues: [unknown], when: {property: baselineScope, in: [required]}",
+         "property: contractType, missingValues: [unknown], when: {property: budgetStage, in: [contract]}",
+         "budgetStage 由 projectFacts 计算，必须排在 maintenanceStatus 之前"),
         ("derivations: [projectKind, maintenanceStatus, projectFacts, projectInvestment]", "derivations: [projectKind, projectFacts, projectInvestment]", "必须在 derivations 中登记 maintenanceStatus"),
-        ("{property: lifecycleStatus, notIn: [completed, closed]}, {property: masterCategory, notIn: [软件佣金]}], action: configureProject}\n    - {apiName: setPlannedStart",
-         "{property: lifecycleStatus, notIn: [finished]}, {property: masterCategory, notIn: [软件佣金]}], action: configureProject}\n    - {apiName: setPlannedStart", "取值 \\['finished'\\] 不在 LifecycleStatus 中"),
-        ("{property: contractType, notIn: [sales]}, {property: lifecycleStatus, notIn: [completed, closed]}, {property: masterCategory, notIn: [软件佣金]}], action: configureProject}\n    - {apiName: setPlannedStart",
+        ("{property: lifecycleStatus, notIn: [completed, closed]}, {property: baselineScope, in: [required]}], action: configureProject}\n    - {apiName: setPlannedStart",
+         "{property: lifecycleStatus, notIn: [finished]}, {property: baselineScope, in: [required]}], action: configureProject}\n    - {apiName: setPlannedStart", "取值 \\['finished'\\] 不在 LifecycleStatus 中"),
+        ("{property: contractType, notIn: [sales]}, {property: lifecycleStatus, notIn: [completed, closed]}, {property: baselineScope, in: [required]}], action: configureProject}\n    - {apiName: setPlannedStart",
          "{property: contractType, in: [sales], notIn: [sales]}], action: configureProject}\n    - {apiName: setPlannedStart", "必须且只能写 in 或 notIn 之一"),
     ],
 )

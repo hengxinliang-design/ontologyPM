@@ -1,0 +1,83 @@
+# 本体构建包（发布稿）：预算类型、基线范围与商机转合同。本体 10.11.0（新增关系、属性、值类型与运营口径参数，升次版本）。
+# 依据：用户 2026-12-15 提出「基线数据录入与锁定」与「商机变更为项目要及时提醒」，对照系统找出缺口 G1–G5，
+# 见 docs/requirements/2026-12-15-基线录入与商机转项目-需求建议.md 第 4 节；用户逐条确认后编为 D107–D109。
+kind: OntologyBuild
+stage: release
+topic: 预算类型即结算方式（固定总价 / 按人天计费）并在基线中显示；除软件佣金和不产生工作量的销售类外都要录入基线；商机转合同记录为关系，上线后新出现的在首页项目建档中提醒到确认合同基线为止
+ontologyVersion: 10.11.0
+date: 2026-12-15
+scope:
+  - CQ-B1 这个项目的预算类型是固定总价还是按人天计费？是合同类型决定的，还是系统按开票 / 回款超过合同额判断的？
+  - CQ-B2 哪些项目和商机需要录入基线，哪些因为是软件佣金或只有销售类分类而不需要？
+  - CQ-B3 不产生工作量的 CRM 分类有哪些，谁能改，改了之后哪些项目的维护要求变化？
+  - CQ-B4 这个合同来自哪个商机？这个成功的商机转成了哪些合同？
+  - CQ-B5 最近哪些商机转成了合同、合同基线还没有确认？确认之后是否不再提醒？
+  - CQ-B6 上线以前就已经转成合同的项目，是否只记录关系而不提醒？
+
+rules:
+  - id: R1
+    statement: 预算类型就是结算方式，取值「固定总价」或「按人天计费」，显示名对齐为「预算类型」（Project.revenueSettlementBasis）。合同类型为开口合同即按人天计费；开票或回款超过合同额时系统也按人天计费处理，并标明是系统判断；其余为固定总价。不单独录入：改合同类型就是一次基线变更，须写原因。
+    basis: D107（用户 2026-12-15：「预算类型」就是系统里的固定总价或按人天计费；合同类型保持现状）。
+    acceptance: 新合同为 contract（固定总价）；设为开口合同并填 40 人天后为 workload，预算人天保留 40；改回系统实施不写原因被拒（422，提示原因），写原因后为 contract，基线记录一条 contractType 变更带该原因；值类型标签为 固定总价 / 按人天计费，属性显示名为 预算类型。
+    verifiedBy: [test_budget_type_follows_the_contract_type_and_the_system_judgement, test_budget_type_labels_are_the_users_words]
+    ontology: [Project.revenueSettlementBasis, SettlementBasis]
+  - id: R2
+    statement: 合同项目与商机都要录入基线（合同类型、初始预算人天、计划开始、计划结束、项目经理；开口合同也录入初始预算人天），只有两类除外：软件佣金，以及 CRM 分类全部属于运营口径「不产生工作量的 CRM 分类」（默认 INFOR软件销售、硬件系统销售、其他软件销售、ISL软件维护费）的项目。分类里混有实施、服务等的仍要录入。系统不区分重点项目，先录哪些由人判断。Project.baselineScope 在 projectKind 中计算（required / noWorkload / commission），人工维护要求只对 required 检查。
+    basis: D108（用户 2026-12-15：系统层面所有的都应该录入基线，除了佣金或者销售类不产生工作量的；分类清单由用户选定，可在系统设置中改）。
+    acceptance: 分类「实施服务」与「ISL软件维护费、实施服务、梯升系统支持服务」为 required，「INFOR软件销售」与「硬件系统销售、其他软件销售」为 noWorkload，商机为 required；noWorkload 项目维护完整、首页项目建档另计 2 个；把清单改为只有「硬件系统销售」后 INFOR软件销售 变为 required；开口合同未填预算人天时「设置预算人天」未满足；维护要求的 when 若引用排在 maintenanceStatus 之后的派生属性，编译报错。
+    verifiedBy: [test_every_project_needs_a_baseline_except_commission_and_no_work_categories, test_the_no_work_category_list_is_an_operating_policy, test_an_open_ended_contract_needs_its_initial_budget_too, test_maintenance_requirements_are_declared_in_metadata, test_invalid_maintenance_requirements_are_rejected]
+    ontology: [Project.baselineScope, BaselineScope, Project, OperatingPolicy.noWorkloadCategories, updateOperatingPolicy]
+  - id: R3
+    statement: 商机成功（状态「成功」，状态缺失时赢率 100%）且 CRM 合同里有同一项目编号，即商机转为合同，记为关系 Opportunity.convertedContracts / Contract.sourceOpportunities（resolver）。系统第一次看到的日期记在 opportunity_conversions（只增不改）：CRM 上传或同步时看到的为 import，启动时在已有数据里看到的为 launch。
+    basis: D109（用户 2026-12-15：历史上已从商机变成合同的，就是商机成功率 100% 且 CRM 合同里也有这个项目代码，只需要记录一个关系）。
+    acceptance: 成功 + 合同为转换；跟踪中 + 合同、成功但无合同都不是；状态缺失、赢率 100 + 合同是；合同 → 来自商机 列出该商机；丢单商机没有转为合同关系；同一编号再次记录不新增行，看到的日期仍是第一次。
+    verifiedBy: [test_won_opportunity_and_contract_are_one_conversion, test_a_conversion_seen_in_an_upload_is_reminded_until_the_contract_baseline_is_saved, test_a_no_work_project_is_not_reminded_and_a_lost_opportunity_has_no_link, test_the_ledger_only_adds_rows]
+    ontology: [Opportunity.convertedContracts, Contract.sourceOpportunities, Project.contractConversionSeenOn]
+  - id: R4
+    statement: 上线后（import）看到的商机转合同，在合同还没有任何合同阶段的基线记录时为「合同基线待录入」（与 D94 的「仍沿用商机基线」合并为 contractBaselinePending），只对需要基线的项目。它列在首页「项目建档」的「商机转合同 · 待确认合同基线」中，不进入「需要处理」；项目详情仍显示提醒与「确认合同基线」。转合同后的一次「设置项目」保存即确认（按 D94 记为重新录入、默认原因「商机转合同」），确认后不再列出。上线前已转的（launch）只有关系，不提醒。
+    basis: D109（用户 2026-12-15：商机转合同提醒在首页的提醒维护中展示就可以了，如果完成了则不展示）；D94。
+    acceptance: 赢单商机上传合同后 contractBaselinePending 为真、给出看到的日期，首页 setup.contract_baselines_pending 只有该项目，「需要处理」没有 CONTRACT_BASELINE_PENDING；保存设置项目（不写原因）后为假、列表为空，重新录入原因为「商机转合同」；清空台账后重启，原有转换记为 launch、不提醒但有关系；INFOR软件销售 合同不提醒；先有合同基线、后来商机才成功的不提醒。
+    verifiedBy: [test_a_conversion_seen_in_an_upload_is_reminded_until_the_contract_baseline_is_saved, test_conversions_already_there_at_launch_only_get_the_relationship, test_a_no_work_project_is_not_reminded_and_a_lost_opportunity_has_no_link, test_a_contract_with_a_baseline_before_the_opportunity_was_won_is_not_reminded, test_a_contract_arriving_asks_for_a_contract_baseline_and_keeps_the_opportunity_history]
+    ontology: [Project.contractBaselinePending, Project.contractConversionSeenOn, workbench]
+
+exceptions:
+  - rule: R1
+    case: 固定总价合同的开票或回款超过合同额（追加未走合同、或 CRM 合同额未更新）。
+    handling: 系统按人天计费处理（不计算未开票、合同未回款），项目档案「预算类型」下注明「系统判断：开票或回款已超过合同额」；合同类型不自动改。
+    basis: D107 用户确认保留现有判断；这是对数据的推断，不是人工录入，要说明来源。
+  - rule: R1
+    case: 售前阶段或未选合同类型的项目。
+    handling: 显示为固定总价（结算方式的默认值）；未选合同类型仍由维护要求提示。
+    basis: 合同类型保持现状，不为预算类型另设「未定」。
+  - rule: R2
+    case: 项目有多份合同，分类合并后既有销售类又有实施类，例如「ISL软件维护费、实施服务、梯升系统支持服务」。
+    handling: 需要基线（required）。只有全部分类都在清单里才不需要。
+    basis: D108 用户确认混合分类仍要录入。
+  - rule: R2
+    case: CRM 分类为空（多数商机、部分合同）。
+    handling: 需要基线。
+    basis: 不知道是什么就不能判为不产生工作量；宁可多提示。
+  - rule: R2
+    case: 管理员把清单清空。
+    handling: 允许；此后只有软件佣金不需要基线。
+    basis: 清单是口径数据，空清单是合法的口径。
+  - rule: R3
+    case: 商机先成功、过了很久合同才导入；或合同先有、商机后来才改为成功。
+    handling: 两次上传都会检查，第一次两者都在时记下看到的日期。
+    basis: 转换要两份数据都齐，哪一份后到都一样。
+  - rule: R3
+    case: 一个商机编号对应多份合同（追加合同）。
+    handling: 关系指向全部同编号合同；台账按项目编号只记一行。
+    basis: 提醒与基线都按项目，不按合同。
+  - rule: R4
+    case: 商机成功后又被改回跟踪或失败，但合同仍在。
+    handling: 关系消失；台账那一行保留（只增不改），若合同基线未确认仍提醒。
+    basis: 合同已在，合同基线仍需确认；台账记录的是「看到过」。
+  - rule: R4
+    case: 合同在商机成功之前就已录入合同阶段的基线。
+    handling: 不提醒（已有合同阶段基线即视为确认）。
+    basis: 基线已经按合同录过，再提醒是噪音。
+  - rule: R4
+    case: 10.11.0 第一次启动时已有 CRM 数据中的转换。
+    handling: 记为 launch，只有关系，不进首页提醒；如果它仍沿用商机阶段基线，D94 的提醒照旧。
+    basis: D109 用户确认历史转换只记录关系，不用单独处理。

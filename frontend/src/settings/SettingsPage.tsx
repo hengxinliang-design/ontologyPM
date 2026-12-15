@@ -107,6 +107,8 @@ function PolicyTab({ baseline, onSaved }: { baseline: WorktimeBaseline | null; o
         bad={problems.fields.has("opportunity_budget_attention_percent")} {...opportunityBudgetBands(values)} />}
     </section>)}
 
+    <BaselineScopePanel />
+
     {POLICY_GROUPS.filter(g => g.folded).map(group => <details key={group.id} className="panel st-fold">
       <summary><span><b>{group.title}</b><span>{group.intro} · {group.fields.map(f => `${f.label} ${values[f.key]}${f.unit === "%" ? "%" : ""}`).join(" · ")}</span></span><em>展开修改</em></summary>
       <div className="st-fold-body">{field(group)}</div>
@@ -129,6 +131,49 @@ function PolicyTab({ baseline, onSaved }: { baseline: WorktimeBaseline | null; o
         {saving ? "保存中…" : `保存 ${changed.length} 处修改`}</button>
     </div>
   </div>;
+}
+
+/** D108: CRM 分类 that bring no work — projects whose categories are all in this list need no baseline. */
+function BaselineScopePanel() {
+  const [saved, setSaved] = useState<string[] | null>(null);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  const load = useCallback(() => fetchObjects("OperatingPolicy", { page: 1, pageSize: 1 }).then(page => {
+    const values = (page.data[0]?.properties.noWorkloadCategories as string[] | undefined) ?? [];
+    setSaved(values); setDraft(values.join("、"));
+  }).catch(() => setSaved([])), []);
+  useEffect(() => { void load(); }, [load]);
+  const items = draft.split(/[、，,\n]+/).map(v => v.trim()).filter(Boolean);
+  const changed = saved !== null && items.join("、") !== saved.join("、");
+  async function save() {
+    setBusy(true); setMessage(null);
+    try {
+      await ontologyAction("updateOperatingPolicy", { noWorkloadCategories: items });
+      await load();
+      setMessage({ tone: "ok", text: "已保存。项目管理与首页「项目建档」按新的分类重新判断哪些项目需要基线。" });
+    } catch (err) {
+      setMessage({ tone: "bad", text: err instanceof Error ? err.message : "保存失败" });
+    } finally { setBusy(false); }
+  }
+  return <section className="panel st-panel" aria-labelledby="st-g-scope">
+    <div className="st-group-head">
+      <div><h2 id="st-g-scope">基线范围</h2><p>合同项目和商机都要录入基线（合同类型、预算人天、计划起止、项目经理），软件佣金和下面这些不产生工作量的 CRM 分类除外。分类里混有实施、服务等的项目仍要录入。</p></div>
+      <div className="st-used"><span>项目管理</span><span>首页</span></div>
+    </div>
+    {saved === null ? <p className="st-muted">正在加载…</p> : <div className="st-field">
+      <label htmlFor="st-no-workload">不产生工作量的 CRM 分类</label>
+      <div className={`st-input ${changed ? "changed" : ""}`}>
+        <input id="st-no-workload" value={draft} disabled={busy} onChange={event => setDraft(event.target.value)} />
+      </div>
+      <small className={changed ? "was" : ""}>{changed ? `原为 ${saved.join("、") || "（空）"} · ` : ""}多项用「、」分隔；项目的 CRM 分类全部在其中才不需要基线</small>
+    </div>}
+    {message && <div className={`st-message ${message.tone}`} role="status">{message.text}</div>}
+    {changed && <div className="st-actions">
+      <button type="button" className="button secondary" disabled={busy} onClick={() => { setDraft((saved ?? []).join("、")); setMessage(null); }}>撤销修改</button>
+      <button type="button" className="button primary" disabled={busy} onClick={() => void save()}>{busy ? "保存中…" : "保存"}</button>
+    </div>}
+  </section>;
 }
 
 function ThresholdBar({ title, rule, bad, bands, ticks }: { title: string; rule: string; bad: boolean; bands: Band[]; ticks: Tick[] }) {

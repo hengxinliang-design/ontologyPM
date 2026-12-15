@@ -49,3 +49,4 @@ exceptions:
     case: 同一项目出现在两张工作表里。
     handling: 按 D95 同一项目多行合计，并提示「出现多次，已合计」。
     basis: 沿用单表中重复行的处理。
+supersededBy: 2026-12-15-baseline-scope-conversion.yaml

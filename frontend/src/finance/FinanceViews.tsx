@@ -29,7 +29,7 @@ export function ReceivableBreakdown({ project }: { project: { revenue_settlement
     <span><b>应收账款</b> {yuan(project.receivable_amount)}<small>已开票、客户尚未支付</small></span>
     {!workload && <span><b>未开票</b> {yuan(project.unbilled_amount)}<small>合同额 − 已开票</small></span>}
     {!workload && <span><b>合同未回款</b> {yuan(project.contract_unpaid_amount)}<small>= 应收账款 + 未开票</small></span>}
-    {workload && <span className="muted">开口合同按工作量结算，合同额是框架额，不计算未开票</span>}
+    {workload && <span className="muted">按人天计费，合同额是框架额，不计算未开票</span>}
   </p>;
 }
 

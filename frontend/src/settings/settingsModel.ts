@@ -33,7 +33,7 @@ export const POLICY_GROUPS: PolicyGroup[] = [
   },
   {
     id: "budget", title: "项目预算", usedIn: ["项目管理 · 风险等级", "资源运营监控"],
-    intro: "按项目的预算使用率判定风险，项目管理与资源运营监控共用。合同项目与商机各一组线；按工作量结算的项目不参与预算规则。",
+    intro: "按项目的预算使用率判定风险，项目管理与资源运营监控共用。合同项目与商机各一组线；按人天计费的项目不参与预算规则。",
     fields: [
       { key: "budget_attention_percent", label: "预算关注线", unit: "%", help: "合同项目 ≥ 此值：需关注，项目风险同为关注" },
       { key: "budget_high_risk_percent", label: "预算高风险线", unit: "%", help: "合同项目 ≥ 此值：高风险；超过 100% 为已超预算" },

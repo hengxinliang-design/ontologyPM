@@ -90,6 +90,7 @@ definition:
     - {apiName: stallDays, displayName: 商机停滞天数, type: integer}
     - {apiName: lostStatuses, displayName: 丢单状态, type: json, description: CRM 中表示丢单的商机状态，多项用「、」分隔}
     - {apiName: internalCodes, displayName: 内部代码, type: json, description: 不计入项目投入的内部代码，多项用「、」分隔}
+    - {apiName: noWorkloadCategories, displayName: 不产生工作量的 CRM 分类, type: json, description: 分类全部在其中的项目不需要录入基线（D108），多项用「、」分隔}
     - {apiName: overtimeShareAttentionPercent, displayName: 加班占比关注线, type: decimal}
     - {apiName: overloadConsecutiveMonths, displayName: 过载判定连续月数, type: integer}
     - {apiName: maxConcurrentProjects, displayName: 同期项目数上限, type: integer}
@@ -104,7 +105,7 @@ definition:
     - {apiName: aiFindingValidDays, displayName: AI 结论有效天数, type: integer, minimum: 1, maximum: 365}
     - {apiName: notes, displayName: 备注, type: string, maxLength: 2000}
   permissions: [settings, employeeWorktime]
-  edits: [OperatingPolicy.standardHoursPerDay, OperatingPolicy.standardWorkDaysPerYear, OperatingPolicy.lostStatuses, OperatingPolicy.internalCodes, OperatingPolicy.attentionUtilizationPercent, OperatingPolicy.minimumUtilizationPercent, OperatingPolicy.excellentUtilizationPercent, OperatingPolicy.overloadUtilizationPercent, OperatingPolicy.budgetAttentionPercent, OperatingPolicy.budgetHighRiskPercent, OperatingPolicy.opportunityBudgetAttentionPercent, OperatingPolicy.opportunityBudgetHighRiskPercent, OperatingPolicy.stallDays, OperatingPolicy.overtimeShareAttentionPercent, OperatingPolicy.overloadConsecutiveMonths, OperatingPolicy.maxConcurrentProjects, OperatingPolicy.planLagTolerancePoints, OperatingPolicy.defaultTaxRatePercent, OperatingPolicy.forecastMinHistoryMonths, OperatingPolicy.forecastMinPersonMonths, OperatingPolicy.forecastMaeImprovementPercent, OperatingPolicy.forecastMinAuc, OperatingPolicy.forecastMaxCalibrationError, OperatingPolicy.aiProposalPendingDays, OperatingPolicy.aiFindingValidDays, OperatingPolicy.notes]
+  edits: [OperatingPolicy.standardHoursPerDay, OperatingPolicy.standardWorkDaysPerYear, OperatingPolicy.lostStatuses, OperatingPolicy.internalCodes, OperatingPolicy.noWorkloadCategories, OperatingPolicy.attentionUtilizationPercent, OperatingPolicy.minimumUtilizationPercent, OperatingPolicy.excellentUtilizationPercent, OperatingPolicy.overloadUtilizationPercent, OperatingPolicy.budgetAttentionPercent, OperatingPolicy.budgetHighRiskPercent, OperatingPolicy.opportunityBudgetAttentionPercent, OperatingPolicy.opportunityBudgetHighRiskPercent, OperatingPolicy.stallDays, OperatingPolicy.overtimeShareAttentionPercent, OperatingPolicy.overloadConsecutiveMonths, OperatingPolicy.maxConcurrentProjects, OperatingPolicy.planLagTolerancePoints, OperatingPolicy.defaultTaxRatePercent, OperatingPolicy.forecastMinHistoryMonths, OperatingPolicy.forecastMinPersonMonths, OperatingPolicy.forecastMaeImprovementPercent, OperatingPolicy.forecastMinAuc, OperatingPolicy.forecastMaxCalibrationError, OperatingPolicy.aiProposalPendingDays, OperatingPolicy.aiFindingValidDays, OperatingPolicy.notes]
   writeback: [worktime_baseline_config, investment_settings]
   handler: updateOperatingPolicy
   submissionCriteria:

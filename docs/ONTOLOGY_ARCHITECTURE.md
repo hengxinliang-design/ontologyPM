@@ -835,3 +835,13 @@ frontend/src/ontology/
 - 元数据只改 ProjectCost 说明，升修订号 10.10.1；对象、属性、关系不变。
 
 规模不变。构建包见 [2026-12-15-cost-sheet-per-project.yaml](./ontology-builds/2026-12-15-cost-sheet-per-project.yaml)。
+
+### 11.60 预算类型、基线范围与商机转合同（v10.11.0）
+
+需求基线 D107–D109，需求建议见 [2026-12-15-基线录入与商机转项目-需求建议.md](./requirements/2026-12-15-基线录入与商机转项目-需求建议.md)。
+
+- 预算类型（D107）：不新增属性，`Project.revenueSettlementBasis` 显示名改为「预算类型」，`SettlementBasis` 标签改为「固定总价 / 按人天计费」。前端项目档案显示预算类型，系统判断（非开口合同却按人天计费）时注明原因；开口合同不再清空初始预算人天。
+- 基线范围（D108）：值类型 `BaselineScope`，`Project.baselineScope` 在 `projectKind` 中计算（`derivations/budget_stage.baseline_scope`），维护要求的条件由 `masterCategory notIn [软件佣金]` 改为 `baselineScope in [required]`，「设置预算人天」扩到开口合同。运营口径参数 `OperatingPolicy.noWorkloadCategories`（`investment_settings.no_workload_categories_json`），由 `updateOperatingPolicy` 修改，系统设置 › 运营口径 › 基线范围。编译器新增检查：维护要求 `when` 引用的派生属性，其派生必须排在 `maintenanceStatus` 之前（经验 L83）。
+- 商机转合同（D109）：关系 `Opportunity.convertedContracts` / `Contract.sourceOpportunities`（resolver，商机成功且合同同编号）。`crm_conversions.record_conversions` 在 CRM 上传、同步后记 `import`，启动时 `record_from_active` 记 `launch`；表 `opportunity_conversions` 只增不改。`budget_stage.contract_baseline_pending` 合并 D94 与 D109 两种待录入；`Project.contractConversionSeenOn` 给出看到的日期。`workbench` 把 `CONTRACT_BASELINE_PENDING` 归入汇总项，`setup.contract_baselines_pending` 供首页「项目建档」列出。
+
+规模：41 种关系（+1），值类型 +1，Project 属性 +2，OperatingPolicy 属性 +1。构建包见 [2026-12-15-baseline-scope-conversion.yaml](./ontology-builds/2026-12-15-baseline-scope-conversion.yaml)。

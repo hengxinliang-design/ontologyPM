@@ -336,6 +336,13 @@ def compile_documents(documents: list[MetadataDocument], rules: RuleRegistry = R
                 cond_prop = prop_by_name.get(cond.property)
                 if cond_prop is None:
                     errors.append(f"{req_where}: when 引用的属性 {cond.property!r} 不存在")
+                elif cond_prop.source_kind == "derived" and "maintenanceStatus" in definition.derivations and (
+                    cond_prop.derived_from not in definition.derivations
+                    or definition.derivations.index(cond_prop.derived_from) > definition.derivations.index("maintenanceStatus")
+                ):
+                    # L83: a condition read before its value is computed is always empty and silently never applies.
+                    errors.append(f"{req_where}: when 引用的派生属性 {cond.property} 由 {cond_prop.derived_from} 计算，"
+                                  "必须排在 maintenanceStatus 之前")
                 elif cond_prop.type == "enum" and cond_prop.value_type in value_types:
                     unknown = set(values) - {v.value for v in value_types[cond_prop.value_type].values}
                     if unknown:

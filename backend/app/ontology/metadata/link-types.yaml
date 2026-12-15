@@ -278,3 +278,10 @@ definition:
   {apiName: shortfallDueChanges, reverseApiName: paymentNode, displayName: 缺口日期调整, reverseDisplayName: 所属回款节点,
    source: PaymentNode, target: ShortfallDueChange, cardinality: one_to_many, description: 这个回款节点缺口预计到账日期的每一次设定与调整（D103）。,
    join: {sourceKey: paymentNodeId, targetKey: paymentNodeId}}
+---
+kind: LinkType
+version: v1
+definition:
+  {apiName: convertedContracts, reverseApiName: sourceOpportunities, displayName: 转为合同, reverseDisplayName: 来自商机,
+   source: Opportunity, target: Contract, cardinality: many_to_many, description: 商机成功（赢率 100%）且 CRM 合同里有同一项目编号时，商机转为这些合同（D109）。失败或仍在跟进的商机没有这条关系；系统第一次看到的日期记在项目的「看到转合同的日期」,
+   resolver: {forward: opportunityConvertedContracts, reverse: contractSourceOpportunities}}

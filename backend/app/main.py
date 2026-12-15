@@ -29,6 +29,7 @@ from fastapi.responses import JSONResponse, Response
 from .config import Settings
 from .auth import ALL_MENU_PERMISSIONS, AuthService, AuthenticationError, AuthorizationError
 from .crm_import import CrmImportValidationError, parse_crm_import_base64, template_fields
+from .crm_conversions import record_from_active as record_conversions_from_active
 from .crm_receipts import backfill_from_active_contracts
 from .db import Database
 from .plans import AnnualPlanRepository
@@ -127,6 +128,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await sync_service.run_job(job["job_id"])
         # D68: contracts uploaded before 8.11.0 get their first sighting in the CRM receipt ledger, once.
         backfill_from_active_contracts(database, repository, project_repository.today())
+        # D109: conversions already in the CRM data (on the first run of 10.11.0 they are kept as relationships only).
+        record_conversions_from_active(database, repository, project_repository.today())
         if settings.require_crm_project_match:
             project_repository.cleanup_legacy_orphaned_maintenance_once()
         elif settings.source_file.name.endswith(".example.json"):

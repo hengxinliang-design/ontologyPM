@@ -83,6 +83,7 @@ class InvestmentService:
             "stall_days": row["stall_days"],
             "lost_statuses": json.loads(row["lost_statuses_json"]),
             "internal_codes": json.loads(row["internal_codes_json"]),
+            "no_workload_categories": json.loads(row["no_workload_categories_json"]),
             "updated_at": row["updated_at"],
         }
 
@@ -106,20 +107,23 @@ class InvestmentService:
             raise ValueError("stall_days must be an integer between 7 and 730")
         lost_statuses = payload.get("lost_statuses", current["lost_statuses"])
         internal_codes = payload.get("internal_codes", current["internal_codes"])
-        for name, values in (("lost_statuses", lost_statuses), ("internal_codes", internal_codes)):
+        no_workload = payload.get("no_workload_categories", current["no_workload_categories"])
+        for name, values in (("lost_statuses", lost_statuses), ("internal_codes", internal_codes),
+                             ("no_workload_categories", no_workload)):
             if not isinstance(values, list) or not all(isinstance(v, str) and v.strip() for v in values):
                 raise ValueError(f"{name} must be a list of non-empty strings")
         with self.database.connect() as connection:
             connection.execute(
                 """
                 UPDATE investment_settings SET standard_person_day_cost=?, stall_days=?,
-                    lost_statuses_json=?, internal_codes_json=?, updated_at=?
+                    lost_statuses_json=?, internal_codes_json=?, no_workload_categories_json=?, updated_at=?
                 WHERE config_id = 'default'
                 """,
                 (
                     cost, stall_days,
                     json.dumps([v.strip() for v in lost_statuses], ensure_ascii=False),
                     json.dumps([v.strip().upper() for v in internal_codes], ensure_ascii=False),
+                    json.dumps([v.strip() for v in no_workload], ensure_ascii=False),
                     self._now(),
                 ),
             )

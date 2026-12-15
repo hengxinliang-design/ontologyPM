@@ -165,6 +165,7 @@ definition:
     - {apiName: stallDays, displayName: 商机停滞天数, type: integer, sourceKind: manual, source: investment_settings.stall_days, unit: day}
     - {apiName: lostStatuses, displayName: 丢单状态, type: json, sourceKind: manual, source: investment_settings.lost_statuses_json（默认含失败、失效）}
     - {apiName: internalCodes, displayName: 内部代码, type: json, sourceKind: manual, source: investment_settings.internal_codes_json（默认 TSG999）}
+    - {apiName: noWorkloadCategories, displayName: 不产生工作量的 CRM 分类, type: json, sourceKind: manual, source: investment_settings.no_workload_categories_json（默认 INFOR软件销售、硬件系统销售、其他软件销售、ISL软件维护费）；分类全部在其中的项目不需要基线（D108）}
     - {apiName: overtimeShareAttentionPercent, displayName: 加班占比关注线, type: percent, sourceKind: manual, source: 默认 20%；高于即疲劳风险, unit: percent}
     - {apiName: overloadConsecutiveMonths, displayName: 过载判定连续月数, type: integer, sourceKind: manual, source: 默认 2；连续高于过载线达到该月数即过载风险, unit: month}
     - {apiName: maxConcurrentProjects, displayName: 同期项目数上限, type: integer, sourceKind: manual, source: 默认 4；超过即碎片化, unit: count}

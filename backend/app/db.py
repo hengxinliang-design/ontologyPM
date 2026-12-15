@@ -337,6 +337,18 @@ CREATE TABLE IF NOT EXISTS project_baseline_changes (
 CREATE INDEX IF NOT EXISTS idx_project_baseline_changes_project
     ON project_baseline_changes(project_number, changed_at);
 
+-- D109: the day the system first saw a project number's won opportunity (商机成功) next to a CRM contract with the same
+-- number — the opportunity became a contract. source: import (seen in a CRM upload, reminded until the contract
+-- baseline is confirmed) or launch (already converted when 10.11.0 first ran, or in the very first CRM data: only the
+-- relationship is kept, no reminder). Rows are only ever added.
+CREATE TABLE IF NOT EXISTS opportunity_conversions (
+    project_number TEXT PRIMARY KEY,
+    seen_on TEXT NOT NULL,
+    source TEXT NOT NULL CHECK (source IN ('import', 'launch')),
+    import_log_id INTEGER,
+    created_at TEXT NOT NULL
+);
+
 -- D94: each time a project's budget alert level differs from the last one recorded for its stage, one row: what it
 -- was, what it became, the line crossed, and the budget-basis person-days, budget and utilization at that moment.
 CREATE TABLE IF NOT EXISTS budget_alert_events (
@@ -705,6 +717,7 @@ CREATE TABLE IF NOT EXISTS investment_settings (
     stall_days INTEGER NOT NULL DEFAULT 90,
     lost_statuses_json TEXT NOT NULL DEFAULT '["失败", "失效", "丢单", "输单", "关闭", "放弃"]',
     internal_codes_json TEXT NOT NULL DEFAULT '["TSG999"]',
+    no_workload_categories_json TEXT NOT NULL DEFAULT '["INFOR软件销售", "硬件系统销售", "其他软件销售", "ISL软件维护费"]',
     updated_at TEXT NOT NULL
 );
 
@@ -783,6 +796,7 @@ PROJECT_ECONOMICS_COLUMNS = (
     "remaining_person_days_estimate", "remaining_estimate_updated_at",
 )
 
+DEFAULT_NO_WORKLOAD_CATEGORIES_JSON = '["INFOR软件销售", "硬件系统销售", "其他软件销售", "ISL软件维护费"]'
 DEFAULT_LOST_STATUSES_JSON = '["失败", "失效", "丢单", "输单", "关闭", "放弃"]'
 
 # Logical delete (requirements baseline D6, ontology 7.6.0): deleting one of these marks the row with
@@ -812,6 +826,7 @@ OBJECT_DATASETS = (
     "payment_shortfall_changes",
     "project_settings",
     "project_baseline_changes",
+    "opportunity_conversions",
     "budget_alert_events",
     "time_entries",
     "milestones",
@@ -1044,6 +1059,10 @@ class Database:
             for name in ("deleted_at", "deleted_by"):
                 if name not in columns:
                     connection.execute(f"ALTER TABLE {table} ADD COLUMN {name} TEXT")
+        settings_columns = {row["name"] for row in connection.execute("PRAGMA table_info(investment_settings)").fetchall()}
+        if "no_workload_categories_json" not in settings_columns:  # D108
+            connection.execute("ALTER TABLE investment_settings ADD COLUMN no_workload_categories_json TEXT NOT NULL "
+                               f"DEFAULT '{DEFAULT_NO_WORKLOAD_CATEGORIES_JSON}'")
         cost_columns = {row["name"] for row in connection.execute("PRAGMA table_info(project_costs)").fetchall()}
         if "cost_entered" not in cost_columns:  # D102
             connection.execute("ALTER TABLE project_costs ADD COLUMN cost_entered INTEGER NOT NULL DEFAULT 1")

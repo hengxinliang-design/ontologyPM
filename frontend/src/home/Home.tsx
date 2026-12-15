@@ -28,8 +28,9 @@ export interface Workbench {
   items: WorkbenchItem[];
   total_items: number;
   severity_counts: Record<WorkbenchItem["severity"], number>;
-  setup: { total: number; complete: number; commission_projects: number;
-    requirements: Array<{ requirement: string; label: string; applicable: number; maintained: number; missing: number }> };
+  setup: { total: number; complete: number; commission_projects: number; no_workload_projects?: number;
+    requirements: Array<{ requirement: string; label: string; applicable: number; maintained: number; missing: number }>;
+    contract_baselines_pending?: ContractBaselinePending[] };
   payments: { shortfall_amount: string | null; shortfall_projects: number; overdue_shortfall_projects: number;
     crm_difference_projects: number; receivable_amount: string | null; unbilled_amount: string | null };
   freshness: { contracts_uploaded_at: string | null; opportunities_uploaded_at: string | null; worktime_until: string | null };
@@ -150,6 +151,17 @@ function FollowUpRow({ label, note, value, onOpen }: { label: string; note: stri
 }
 
 /** Every item, grouped by severity — where 「查看详情」 leads. */
+export type ContractBaselinePending = { project_number: string; subject: string; project_manager: string | null; seen_on: string | null };
+
+/** D70 / D108: who needs no baseline, in one line. */
+export function noBaselineNote(setup: Workbench["setup"]): string | null {
+  const parts = [
+    setup.commission_projects > 0 ? `${setup.commission_projects} 个软件佣金项目` : "",
+    (setup.no_workload_projects ?? 0) > 0 ? `${setup.no_workload_projects} 个不产生工作量的销售类项目` : "",
+  ].filter(Boolean);
+  return parts.length ? `另有 ${parts.join("、")}不需要录入基线` : null;
+}
+
 export function FullQueue({ workbench, act, onBack, onOpenProjects }: {
   workbench: Workbench; act: (item: WorkbenchItem) => void; onBack: () => void; onOpenProjects: () => void;
 }) {
@@ -218,6 +230,7 @@ export function Home({ canDepartment, canResource, showAll, setShowAll, onOpenPr
   const progressText = `${progress.toLocaleString("zh-CN", { maximumFractionDigits: 1 })}%`;
   const payments = workbench?.payments;
   const gaps = workbench ? setupGaps(workbench.setup.requirements) : [];
+  const pendingBaselines = workbench?.setup.contract_baselines_pending ?? [];
   const utilization = review?.kpis.utilization;
 
   return <div className="home">
@@ -303,7 +316,14 @@ export function Home({ canDepartment, canResource, showAll, setShowAll, onOpenPr
         {gaps.length > 0 && <>
           <div className="home-meter" aria-hidden="true"><div className="home-bar-track"><i style={{ width: `${workbench.setup.complete / workbench.setup.total * 100}%` }} /></div></div>
           <dl className="home-gaps">{gaps.map(gap => <div key={gap.label}><dt>缺{gap.label}</dt><dd>{gap.missing} 个</dd></div>)}</dl></>}
-        {workbench.setup.commission_projects > 0 && <p className="home-note">另有 {workbench.setup.commission_projects} 个软件佣金项目不需要维护</p>}
+        {pendingBaselines.length > 0 && <div className="home-converted" aria-label="商机转合同，待确认合同基线">
+          <h3>商机转合同 · 待确认合同基线 {pendingBaselines.length} 个</h3>
+          <ul>{pendingBaselines.slice(0, 5).map(item => <li key={item.project_number}>
+            <button type="button" className="link-button" onClick={() => onOpenProject(item.project_number)}>{item.project_number} {item.subject}</button>
+            <span>{item.seen_on ? `${item.seen_on.slice(5)} 转合同` : "已转合同"} · {item.project_manager || "未指定项目经理"}</span></li>)}</ul>
+          {pendingBaselines.length > 5 && <p className="home-note">还有 {pendingBaselines.length - 5} 个，在项目详情「设置项目」中确认后不再列出</p>}
+        </div>}
+        {noBaselineNote(workbench.setup) && <p className="home-note">{noBaselineNote(workbench.setup)}</p>}
       </section>}
     </div>
   </div>;
