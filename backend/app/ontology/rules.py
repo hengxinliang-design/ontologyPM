@@ -191,6 +191,7 @@ def load_projects(ctx: OntologyContext) -> list[dict[str, Any]]:
             "plannedStart": setting.get("planned_start"),
             "plannedEnd": setting.get("planned_end"),
             "hoursPerPersonDay": setting.get("hours_per_person_day") or "8.00",
+            "projectBaselineMarginPercent": setting.get("target_gross_margin_percent"),
             "notes": setting.get("notes"),
             "contractValue": base["contract_value"],
             "invoicedAmount": base["invoiced_amount"],
@@ -453,6 +454,9 @@ def derive_project_facts(ctx: OntologyContext, objects: list[dict[str, Any]], ob
             "stageReportedPersonDays": p.get("stage_reported_person_days"),
             "opportunityStagePersonDays": p.get("opportunity_stage_person_days"),
             "budgetAlertLevel": p.get("budget_alert_level"),
+            "smallOrderPool": p.get("small_order_pool", False),
+            "baselineMarginPercent": p.get("baseline_margin_percent"),
+            "baselineMarginSource": p.get("baseline_margin_source"),
             "overrunPending": p.get("overrun_pending", False),
             "contractBaselinePending": p.get("contract_baseline_pending", False),
             "contractConversionSeenOn": p.get("contract_conversion_seen_on"),
@@ -538,6 +542,13 @@ def _add_project_margins(ctx: OntologyContext, sources: list[tuple[dict[str, Any
             department=department, as_of=as_of)
         if p["project_cost_status"]["status"] == "stale":
             facts["notes"].insert(0, margin_rules.stale_note(p["project_cost_status"]))
+        # D111: the 基线毛利率 is a reference only — the gap is shown, never alerted.
+        baseline_margin = p.get("baseline_margin_percent")
+        facts["baseline_margin_percent"] = float(baseline_margin) if baseline_margin is not None else None
+        facts["baseline_margin_source"] = p.get("baseline_margin_source")
+        facts["forecast_vs_baseline_points"] = (
+            round(facts["forecast_margin_percent"] - float(baseline_margin), 2)
+            if facts.get("forecast_margin_percent") is not None and baseline_margin is not None else None)
         p["project_margin"] = facts
         alerts = margin_rules.margin_alerts(facts)
         p["anomaly_alerts"].extend(alerts)
@@ -966,6 +977,8 @@ OPERATING_POLICY_FIELDS = {
     "budgetHighRiskPercent": "budget_high_risk_percent",
     "opportunityBudgetAttentionPercent": "opportunity_budget_attention_percent",
     "opportunityBudgetHighRiskPercent": "opportunity_budget_high_risk_percent",
+    "smallOrderPersonDays": "small_order_person_days",
+    "defaultBaselineMarginPercent": "default_target_margin_percent",
     "overtimeShareAttentionPercent": "overtime_share_attention_percent",
     "overloadConsecutiveMonths": "overload_consecutive_months",
     "maxConcurrentProjects": "max_concurrent_projects",
@@ -1612,6 +1625,7 @@ PROJECT_SETTING_FIELDS = {
     "plannedStart": "planned_start",
     "plannedEnd": "planned_end",
     "projectManager": "project_manager",
+    "projectBaselineMarginPercent": "target_gross_margin_percent",
     "notes": "notes",
 }
 MILESTONE_FIELDS = {
@@ -1679,8 +1693,18 @@ def baseline_change_reason(ctx, values, target) -> str | None:
         return None
     clearable = frozenset(PROJECT_SETTING_FIELDS) - {"contractType", "lifecycleStatus"}
     payload = _snake(values, PROJECT_SETTING_FIELDS, clearable)
-    changes = maintenance_rules.baseline_diff(ctx.projects.settings_row(target["projectNumber"]), payload)
+    default_margin = ctx.projects.get_worktime_baseline().get("default_target_margin_percent")
+    if payload.get("target_gross_margin_percent") not in (None, "") and default_margin not in (None, "") \
+            and Decimal(str(payload["target_gross_margin_percent"])) == Decimal(default_margin):
+        payload["target_gross_margin_percent"] = None  # same normalisation as the base program (D111)
+    changes = maintenance_rules.baseline_diff(ctx.projects.settings_row(target["projectNumber"]), payload, default_margin)
     return maintenance_rules.baseline_reason(changes, values.get("changeReason"))
+
+
+@RULES.criterion("baselineMarginRange")
+def baseline_margin_range(ctx, values, target) -> str | None:
+    """D111: 基线毛利率 from 0 to below 100; empty returns to the default."""
+    return maintenance_rules.baseline_margin(values.get("projectBaselineMarginPercent"))
 
 
 @RULES.handler("configureProject")
@@ -2355,6 +2379,7 @@ FINANCE_PAYLOAD_KEYS = frozenset({
     "unbilled_amount", "contract_unpaid_amount", "total_amount", "contract_person_day_rate", "crm_receipt_difference",
     "finance_receivable_difference", "invoiced_amount",
     "project_margin",  # D96–D98: margins and forecasts are money too
+    "baseline_margin_percent", "target_gross_margin_percent", "default_baseline_margin_percent",  # D111: the 基线毛利率 with the margins
 })
 
 

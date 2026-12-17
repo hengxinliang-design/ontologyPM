@@ -10,7 +10,8 @@ const SECTIONS: Record<string, Array<[string, string[]]>> = {
     ["基本信息", ["customerName", "crmOwner", "projectManager", "masterCategory", "signedYear", "category", "contractType", "lifecycleSource", "plannedStart", "plannedEnd", "hoursPerPersonDay", "notes"]],
     ["合同与回款", ["contractCount", "opportunityCount", "contractValue", "invoicedAmount", "crmReceivedAmount", "receivableAmount", "unbilledAmount", "contractUnpaidAmount", "revenueSettlementBasis", "receivedAmount", "crmSyncPendingAmount", "paymentTermCount", "unlinkedPaymentTermCount", "paymentNodeTotal", "overduePaymentNodes"]],
     ["财务应收", ["financeReceivableAmount", "financeOverdueAmount", "financeBadDebtAmount", "financeAgingBucket", "financeReceivableCheck", "financeReceivableDifference", "financeReportDate"]],
-    ["预算与工时", ["plannedPersonDays", "reportedPersonDays", "customerConfirmedPersonDays", "confirmationGapPersonDays"]],
+    ["预算与工时", ["plannedPersonDays", "smallOrderPool", "reportedPersonDays", "customerConfirmedPersonDays", "confirmationGapPersonDays"]],
+    ["基线毛利率", ["baselineMarginPercent", "baselineMarginSource", "projectBaselineMarginPercent"]],
     ["里程碑、干预与 AI", ["milestoneTotal", "milestoneCompleted", "overdueMilestones", "openInterventions", "overdueInterventions", "activeAiRiskFlags", "pendingAiProposals"]],
     ["投入成本", ["conversionDate", "opportunityOutcome", "costToWinPersonDays", "deliveryPersonDays", "atRiskPersonDays", "sunkPersonDays"]],
   ],
@@ -51,7 +52,7 @@ const SECTIONS: Record<string, Array<[string, string[]]>> = {
   ],
   OperatingPolicy: [
     ["工时与利用率", ["standardHoursPerDay", "standardWorkDaysPerYear", "attentionUtilizationPercent", "minimumUtilizationPercent", "excellentUtilizationPercent", "overloadUtilizationPercent"]],
-    ["预算与商机", ["budgetAttentionPercent", "budgetHighRiskPercent", "stallDays", "lostStatuses", "internalCodes", "noWorkloadCategories"]],
+    ["预算与商机", ["budgetAttentionPercent", "budgetHighRiskPercent", "opportunityBudgetAttentionPercent", "opportunityBudgetHighRiskPercent", "smallOrderPersonDays", "defaultBaselineMarginPercent", "stallDays", "lostStatuses", "internalCodes", "noWorkloadCategories"]],
     ["年度计划", ["planLagTolerancePoints"]],
     ["资源健康", ["overtimeShareAttentionPercent", "overloadConsecutiveMonths", "maxConcurrentProjects"]],
   ],

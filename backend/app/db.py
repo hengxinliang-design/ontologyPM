@@ -429,8 +429,9 @@ CREATE TABLE IF NOT EXISTS worktime_baseline_config (
     overload_utilization_percent TEXT NOT NULL DEFAULT '100.00',
     budget_attention_percent TEXT NOT NULL DEFAULT '80.00',
     budget_high_risk_percent TEXT NOT NULL DEFAULT '90.00',
-    opportunity_budget_attention_percent TEXT NOT NULL DEFAULT '70.00',
-    opportunity_budget_high_risk_percent TEXT NOT NULL DEFAULT '90.00',
+    opportunity_budget_attention_percent TEXT NOT NULL DEFAULT '60.00',
+    opportunity_budget_high_risk_percent TEXT NOT NULL DEFAULT '80.00',
+    small_order_person_days TEXT NOT NULL DEFAULT '20.00',
     default_tax_rate_percent TEXT NOT NULL DEFAULT '6.00',
     default_target_margin_percent TEXT NOT NULL DEFAULT '30.00',
     cost_ahead_warning_points TEXT NOT NULL DEFAULT '20.00',
@@ -770,8 +771,9 @@ CREATE INDEX IF NOT EXISTS idx_api_request_metrics_import_created
 POLICY_COLUMN_DEFAULTS = {
     "budget_attention_percent": "80.00",
     "budget_high_risk_percent": "90.00",
-    "opportunity_budget_attention_percent": "70.00",
-    "opportunity_budget_high_risk_percent": "90.00",
+    "opportunity_budget_attention_percent": "60.00",  # D112 (was 70 / 90, D92)
+    "opportunity_budget_high_risk_percent": "80.00",
+    "small_order_person_days": "20.00",  # D110
     "default_tax_rate_percent": "6.00",
     "default_target_margin_percent": "30.00",
     "cost_ahead_warning_points": "20.00",

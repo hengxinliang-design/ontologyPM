@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ProjectDetail, ProjectMargin } from "../types";
-import { MarginCard, costStatusText } from "./MarginCard";
+import { MarginCard, baselineGapText, costStatusText } from "./MarginCard";
 import { baseCaseText, marginTone, percentText, trendGeometry } from "./marginModel";
 
 const margin = (over: Partial<ProjectMargin> = {}): ProjectMargin => ({
@@ -82,5 +82,17 @@ describe("成本与毛利 (D95–D101)", () => {
     expect(costStatusText(status("entered", "2026-10-31"))).toBeNull();
     expect(costStatusText(base)).toBeNull();
     expect(renderToStaticMarkup(<MarginCard project={status("notEntered", "2026-10-31")} saving={false} />)).toContain("没有录入成本");
+  });
+});
+
+describe("基线毛利率 (D111)", () => {
+  it("shows the baseline as a reference with the forecast's gap, and nothing when it is redacted", () => {
+    const html = render(margin({ baseline_margin_percent: 30, baseline_margin_source: "default", forecast_vs_baseline_points: -130.3 }));
+    expect(html).toContain("基线毛利率 · 目标参考");
+    expect(html).toContain("部门默认 · 预计完工低于基线 130.30 个百分点");
+    expect(baselineGapText(margin({ baseline_margin_percent: 25, baseline_margin_source: "project", forecast_vs_baseline_points: 4.5 })))
+      .toBe("项目调整 · 预计完工高于基线 4.50 个百分点");
+    expect(baselineGapText(margin({ baseline_margin_percent: 30, baseline_margin_source: "default", forecast_vs_baseline_points: null }))).toBe("部门默认");
+    expect(render(margin({ baseline_margin_percent: null }))).not.toContain("基线毛利率");
   });
 });

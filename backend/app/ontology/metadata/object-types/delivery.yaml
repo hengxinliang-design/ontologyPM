@@ -160,8 +160,10 @@ definition:
     - {apiName: overloadUtilizationPercent, displayName: 利用率过载线, type: percent, sourceKind: manual, source: 默认 100%；> 过载线为负荷过高；须满足 关注 < 最低 < 优秀 < 过载, unit: percent}
     - {apiName: budgetAttentionPercent, displayName: 预算关注线, type: percent, sourceKind: manual, source: 默认 80%；项目风险“关注”与运营监控“需关注”共用, unit: percent}
     - {apiName: budgetHighRiskPercent, displayName: 预算高风险线, type: percent, sourceKind: manual, source: 默认 90%；运营监控“高风险”；超过 100% 为已超预算, unit: percent}
-    - {apiName: opportunityBudgetAttentionPercent, displayName: 商机预算关注线, type: percent, sourceKind: manual, source: worktime_baseline_config.opportunity_budget_attention_percent；默认 70%；商机阶段实耗达到即「工时预算接近上限」（关注，D92）, unit: percent}
-    - {apiName: opportunityBudgetHighRiskPercent, displayName: 商机预算高风险线, type: percent, sourceKind: manual, source: worktime_baseline_config.opportunity_budget_high_risk_percent；默认 90%；商机实耗达到 100% 及以上为已超预算、超预算待处理（D92、D93）；须满足 0 < 关注线 < 高风险线 < 100, unit: percent}
+    - {apiName: opportunityBudgetAttentionPercent, displayName: 商机预算关注线, type: percent, sourceKind: manual, source: worktime_baseline_config.opportunity_budget_attention_percent；默认 60%（D112，原 70%）；商机阶段实耗达到即「工时预算接近上限」（关注，D92）, unit: percent}
+    - {apiName: opportunityBudgetHighRiskPercent, displayName: 商机预算高风险线, type: percent, sourceKind: manual, source: worktime_baseline_config.opportunity_budget_high_risk_percent；默认 80%（D112，原 90%）；商机实耗达到 100% 及以上为已超预算、超预算待处理（D92、D93）；须满足 0 < 关注线 < 高风险线 < 100, unit: percent}
+    - {apiName: smallOrderPersonDays, displayName: 零星池上限, type: decimal, sourceKind: manual, source: worktime_baseline_config.small_order_person_days；默认 20 人天；预算人天小于它的商机和合同为运维及零星支持池，不亮关注、高风险，超预算仍提醒；0 为不设零星池（D110）, unit: personDay}
+    - {apiName: defaultBaselineMarginPercent, displayName: 默认基线毛利率, type: percent, sourceKind: manual, source: worktime_baseline_config.default_target_margin_percent（原「默认目标毛利率」）；默认 30%；项目没有调整基线毛利率时取此值（D111）, unit: percent}
     - {apiName: stallDays, displayName: 商机停滞天数, type: integer, sourceKind: manual, source: investment_settings.stall_days, unit: day}
     - {apiName: lostStatuses, displayName: 丢单状态, type: json, sourceKind: manual, source: investment_settings.lost_statuses_json（默认含失败、失效）}
     - {apiName: internalCodes, displayName: 内部代码, type: json, sourceKind: manual, source: investment_settings.internal_codes_json（默认 TSG999）}

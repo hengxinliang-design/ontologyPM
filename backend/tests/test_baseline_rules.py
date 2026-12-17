@@ -38,9 +38,9 @@ def test_baseline_values_compare_by_meaning(field, value, expected):
     assert baseline_value(field, value) == expected
 
 
-def test_the_baseline_has_the_seven_fields_of_the_project_archive():
+def test_the_baseline_has_the_seven_fields_of_the_project_archive_and_the_baseline_margin():
     assert list(BASELINE_FIELDS) == ["contract_type", "lifecycle_status", "planned_person_days", "hours_per_person_day",
-                                     "planned_start", "planned_end", "project_manager"]
+                                     "planned_start", "planned_end", "project_manager", "target_gross_margin_percent"]
 
 
 def test_a_first_save_establishes_and_a_later_one_changes():
@@ -106,7 +106,7 @@ def test_alert_levels_at_each_boundary(utilization, opportunity, contract):
 
 def test_no_level_without_a_measured_budget_and_lines_default_when_the_policy_is_empty():
     assert alert_level(None, stage_thresholds("opportunity", POLICY)) is None
-    assert (stage_thresholds("opportunity", {})["attention"], stage_thresholds("opportunity", {})["high"]) == (70, 90)
+    assert (stage_thresholds("opportunity", {})["attention"], stage_thresholds("opportunity", {})["high"]) == (60, 80)  # D112
     assert (stage_thresholds("contract", {})["attention"], stage_thresholds("contract", {})["high"]) == (80, 90)
     lines = stage_thresholds("opportunity", {**POLICY, "opportunity_budget_attention_percent": "60.00"})
     assert alert_level(Decimal("65"), lines) == "attention"

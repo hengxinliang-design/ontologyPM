@@ -1,9 +1,11 @@
 """Budget stage, alert level and baseline facts of a project (requirements baseline D91–D94, ontology 10.5.0).
 
 A project code is first an opportunity (商机) and becomes a contract project when a contract arrives. Each stage
-measures effort against its own baseline: the opportunity against the budget entered for it, with lines 70 / 90 / 100%
-(D92); the contract against the contract budget, counting only hours from the first contract's signing date (D94), with
-the existing lines 80 / 90 / over 100%. Pure functions: the project derivation and the alert-event recorder share them.
+measures effort against its own baseline: the opportunity against the budget entered for it, with lines 60 / 80 / 100%
+(D92, D112); the contract against the contract budget, counting only hours from the first contract's signing date (D94),
+with the existing lines 80 / 90 / over 100%. A budget below the 零星池上限 (default 20 person-days, D110) is the
+运维及零星支持池: no 关注 or 高风险, only over budget. Pure functions: the project derivation and the alert-event recorder
+share them.
 """
 from __future__ import annotations
 
@@ -22,21 +24,34 @@ def budget_stage(master_category: str | None) -> str | None:
     return {"商机": "opportunity", "项目": "contract"}.get(master_category or "")
 
 
-def stage_thresholds(stage: str | None, policy: dict[str, Any]) -> dict[str, Any]:
-    """The lines of a stage. An opportunity is over budget at 100% (D92); a contract only above 100% (unchanged)."""
+def small_order(planned_days: Any, policy: dict[str, Any]) -> bool:
+    """D110: a budget below the 零星池上限 is the 运维及零星支持池; no budget (or a limit of 0) is not."""
+    limit = Decimal(str(policy.get("small_order_person_days") or "0"))
+    try:
+        days = Decimal(str(planned_days)) if planned_days not in (None, "") else None
+    except ArithmeticError:
+        return False
+    return days is not None and days > 0 and days < limit
+
+
+def stage_thresholds(stage: str | None, policy: dict[str, Any], planned_days: Any = None) -> dict[str, Any]:
+    """The lines of a stage. An opportunity is over budget at 100% (D92); a contract only above 100% (unchanged).
+    ``small_order`` (D110) leaves only the over-budget level."""
     if stage == "opportunity":
-        return {
-            "attention": Decimal(policy.get("opportunity_budget_attention_percent") or "70"),
-            "high": Decimal(policy.get("opportunity_budget_high_risk_percent") or "90"),
+        lines = {
+            "attention": Decimal(policy.get("opportunity_budget_attention_percent") or "60"),
+            "high": Decimal(policy.get("opportunity_budget_high_risk_percent") or "80"),
             "over_inclusive": True,
             "label": "商机",
         }
-    return {
-        "attention": Decimal(policy.get("budget_attention_percent") or "80"),
-        "high": Decimal(policy.get("budget_high_risk_percent") or "90"),
-        "over_inclusive": False,
-        "label": "",
-    }
+    else:
+        lines = {
+            "attention": Decimal(policy.get("budget_attention_percent") or "80"),
+            "high": Decimal(policy.get("budget_high_risk_percent") or "90"),
+            "over_inclusive": False,
+            "label": "",
+        }
+    return {**lines, "small_order": small_order(planned_days, policy)}
 
 
 def alert_level(utilization: Decimal | None, lines: dict[str, Any]) -> str | None:
@@ -45,6 +60,8 @@ def alert_level(utilization: Decimal | None, lines: dict[str, Any]) -> str | Non
         return None
     if utilization >= 100 if lines["over_inclusive"] else utilization > 100:
         return "over"
+    if lines.get("small_order"):
+        return "none"
     if utilization >= lines["high"]:
         return "high"
     if utilization >= lines["attention"]:

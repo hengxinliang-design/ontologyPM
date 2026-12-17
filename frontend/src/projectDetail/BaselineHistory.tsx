@@ -10,6 +10,7 @@ export const BASELINE_FIELDS: Record<string, string> = {
   planned_start: "计划开始",
   planned_end: "计划结束",
   project_manager: "项目经理",
+  target_gross_margin_percent: "基线毛利率",
 };
 
 const VALUE_LABELS: Record<string, Record<string, string>> = {
@@ -36,6 +37,8 @@ export interface BaselineDraft {
   planned_start: string;
   planned_end: string;
   project_manager: string;
+  /** D111: empty follows the department default. */
+  target_gross_margin_percent?: string;
 }
 
 /** A baseline value in one comparable form, as the backend compares them: numbers by value, 未分类 and blanks empty. */
@@ -43,7 +46,7 @@ export function baselineValue(field: string, value: unknown): string | null {
   if (value == null) return null;
   const text = String(value).trim();
   if (text === "" || (field === "contract_type" && text === "unknown")) return null;
-  if (field === "planned_person_days" || field === "hours_per_person_day") {
+  if (field === "planned_person_days" || field === "hours_per_person_day" || field === "target_gross_margin_percent") {
     const number = Number(text);
     return Number.isFinite(number) ? number.toFixed(2) : text;
   }
@@ -52,6 +55,7 @@ export function baselineValue(field: string, value: unknown): string | null {
 
 export function shownValue(field: string, value: string | null): string {
   if (value == null) return "空";
+  if (field === "target_gross_margin_percent") return `${value}%`;
   return VALUE_LABELS[field]?.[value] ?? value;
 }
 
@@ -67,11 +71,19 @@ export function baselineEdits(project: ProjectDetail, draft: BaselineDraft): Bas
     planned_start: project.planned_start,
     planned_end: project.planned_end,
     project_manager: project.project_manager,
+    target_gross_margin_percent: project.settings?.target_gross_margin_percent ?? null,
   };
   const values: Record<string, unknown> = { ...draft };
+  // D111: an empty 基线毛利率 is the department default, so leaving it and returning to it compare against that value.
+  const defaultMargin = project.default_baseline_margin_percent ?? null;
   return Object.entries(BASELINE_FIELDS).flatMap(([field, label]) => {
-    const old = baselineValue(field, saved[field]);
-    const next = baselineValue(field, values[field]);
+    if (field === "target_gross_margin_percent" && !("target_gross_margin_percent" in draft)) return [];
+    let old = baselineValue(field, saved[field]);
+    let next = baselineValue(field, values[field]);
+    if (field === "target_gross_margin_percent" && defaultMargin != null) {
+      old = old ?? baselineValue(field, defaultMargin);
+      next = next ?? baselineValue(field, defaultMargin);
+    }
     if (field === "hours_per_person_day" && next == null) return [];
     return old === next ? [] : [{ field, label, old, next }];
   });

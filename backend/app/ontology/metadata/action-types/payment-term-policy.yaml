@@ -85,8 +85,10 @@ definition:
     - {apiName: overloadUtilizationPercent, displayName: 利用率过载线, type: decimal}
     - {apiName: budgetAttentionPercent, displayName: 预算关注线, type: decimal}
     - {apiName: budgetHighRiskPercent, displayName: 预算高风险线, type: decimal}
-    - {apiName: opportunityBudgetAttentionPercent, displayName: 商机预算关注线, type: decimal, description: 商机阶段实耗达到即「工时预算接近上限」，默认 70（D92）}
-    - {apiName: opportunityBudgetHighRiskPercent, displayName: 商机预算高风险线, type: decimal, description: 默认 90；商机实耗达到 100% 及以上为已超预算（D92）}
+    - {apiName: opportunityBudgetAttentionPercent, displayName: 商机预算关注线, type: decimal, description: 商机阶段实耗达到即「工时预算接近上限」，默认 60（D92、D112）}
+    - {apiName: opportunityBudgetHighRiskPercent, displayName: 商机预算高风险线, type: decimal, description: 默认 80；商机实耗达到 100% 及以上为已超预算（D92、D112）}
+    - {apiName: smallOrderPersonDays, displayName: 零星池上限, type: decimal, description: 预算人天小于此值的商机和合同为运维及零星支持池，不亮关注、高风险，超预算仍提醒；默认 20，0 为不设零星池（D110）}
+    - {apiName: defaultBaselineMarginPercent, displayName: 默认基线毛利率, type: decimal, description: 项目没有调整基线毛利率时取此值，默认 30（D111）}
     - {apiName: stallDays, displayName: 商机停滞天数, type: integer}
     - {apiName: lostStatuses, displayName: 丢单状态, type: json, description: CRM 中表示丢单的商机状态，多项用「、」分隔}
     - {apiName: internalCodes, displayName: 内部代码, type: json, description: 不计入项目投入的内部代码，多项用「、」分隔}
@@ -105,7 +107,7 @@ definition:
     - {apiName: aiFindingValidDays, displayName: AI 结论有效天数, type: integer, minimum: 1, maximum: 365}
     - {apiName: notes, displayName: 备注, type: string, maxLength: 2000}
   permissions: [settings, employeeWorktime]
-  edits: [OperatingPolicy.standardHoursPerDay, OperatingPolicy.standardWorkDaysPerYear, OperatingPolicy.lostStatuses, OperatingPolicy.internalCodes, OperatingPolicy.noWorkloadCategories, OperatingPolicy.attentionUtilizationPercent, OperatingPolicy.minimumUtilizationPercent, OperatingPolicy.excellentUtilizationPercent, OperatingPolicy.overloadUtilizationPercent, OperatingPolicy.budgetAttentionPercent, OperatingPolicy.budgetHighRiskPercent, OperatingPolicy.opportunityBudgetAttentionPercent, OperatingPolicy.opportunityBudgetHighRiskPercent, OperatingPolicy.stallDays, OperatingPolicy.overtimeShareAttentionPercent, OperatingPolicy.overloadConsecutiveMonths, OperatingPolicy.maxConcurrentProjects, OperatingPolicy.planLagTolerancePoints, OperatingPolicy.defaultTaxRatePercent, OperatingPolicy.forecastMinHistoryMonths, OperatingPolicy.forecastMinPersonMonths, OperatingPolicy.forecastMaeImprovementPercent, OperatingPolicy.forecastMinAuc, OperatingPolicy.forecastMaxCalibrationError, OperatingPolicy.aiProposalPendingDays, OperatingPolicy.aiFindingValidDays, OperatingPolicy.notes]
+  edits: [OperatingPolicy.standardHoursPerDay, OperatingPolicy.standardWorkDaysPerYear, OperatingPolicy.lostStatuses, OperatingPolicy.internalCodes, OperatingPolicy.noWorkloadCategories, OperatingPolicy.attentionUtilizationPercent, OperatingPolicy.minimumUtilizationPercent, OperatingPolicy.excellentUtilizationPercent, OperatingPolicy.overloadUtilizationPercent, OperatingPolicy.budgetAttentionPercent, OperatingPolicy.budgetHighRiskPercent, OperatingPolicy.opportunityBudgetAttentionPercent, OperatingPolicy.opportunityBudgetHighRiskPercent, OperatingPolicy.smallOrderPersonDays, OperatingPolicy.defaultBaselineMarginPercent, OperatingPolicy.stallDays, OperatingPolicy.overtimeShareAttentionPercent, OperatingPolicy.overloadConsecutiveMonths, OperatingPolicy.maxConcurrentProjects, OperatingPolicy.planLagTolerancePoints, OperatingPolicy.defaultTaxRatePercent, OperatingPolicy.forecastMinHistoryMonths, OperatingPolicy.forecastMinPersonMonths, OperatingPolicy.forecastMaeImprovementPercent, OperatingPolicy.forecastMinAuc, OperatingPolicy.forecastMaxCalibrationError, OperatingPolicy.aiProposalPendingDays, OperatingPolicy.aiFindingValidDays, OperatingPolicy.notes]
   writeback: [worktime_baseline_config, investment_settings]
   handler: updateOperatingPolicy
   submissionCriteria:

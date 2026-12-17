@@ -73,6 +73,15 @@ export function costStatusText(project: ProjectDetail): string | null {
 }
 
 /** 概览 · 成本与毛利 (D95–D102): two margins side by side, the three forecast cases, how they were made, the trend. */
+/** D111: where the 基线毛利率 comes from and how far the base forecast is from it (a reference, never an alert). */
+export function baselineGapText(margin: ProjectMargin): string {
+  const source = margin.baseline_margin_source === "project" ? "项目调整" : "部门默认";
+  const gap = margin.forecast_vs_baseline_points;
+  if (gap == null) return source;
+  if (Math.abs(gap) < 0.005) return `${source} · 预计完工与基线持平`;
+  return `${source} · 预计完工${gap > 0 ? "高于" : "低于"}基线 ${Math.abs(gap).toFixed(2)} 个百分点`;
+}
+
 export function MarginCard({ project, saving, estimate }: { project: ProjectDetail; saving: boolean;
   estimate?: (days: string | null, reason: string) => Promise<void> }) {
   const margin = project.project_margin;
@@ -98,6 +107,9 @@ export function MarginCard({ project, saving, estimate }: { project: ProjectDeta
         <small>（已回款去税 − 已发生成本）÷ 已回款去税</small></div>
       <div className="detail-figure"><span>预计完工毛利率 · 基准</span><Margin value={margin.forecast_margin_percent} />
         <small>{margin.margin_ceiling_percent != null ? `即使不再发生成本最多 ${percentText(margin.margin_ceiling_percent)}` : "没有完工口径"}</small></div>
+      {margin.baseline_margin_percent != null ? <div className="detail-figure"><span>基线毛利率 · 目标参考</span>
+        <strong className="margin-value">{percentText(margin.baseline_margin_percent)}</strong>
+        <small>{baselineGapText(margin)}</small></div> : null}
     </div>
 
     {margin.forecast_margin_percent != null || margin.forecast.base.remaining_person_days != null ? <div className="margin-cases" role="table" aria-label="预计完工三档">

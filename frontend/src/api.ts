@@ -311,6 +311,8 @@ export async function updateProjectSettings(projectNumber: string, payload: {
   project_manager: string;
   planned_start?: string;
   planned_end?: string;
+  /** D111: the project's 基线毛利率; null returns to the department default; left out keeps it. */
+  target_gross_margin_percent?: string | null;
   /** D91: required when a baseline value that was set changes. */
   change_reason?: string;
 }): Promise<void> {
@@ -318,6 +320,7 @@ export async function updateProjectSettings(projectNumber: string, payload: {
     project: projectNumber, contractType: payload.contract_type, lifecycleStatus: payload.lifecycle_status,
     plannedPersonDays: payload.planned_person_days, hoursPerPersonDay: payload.hours_per_person_day,
     projectManager: payload.project_manager, plannedStart: payload.planned_start, plannedEnd: payload.planned_end,
+    ...(payload.target_gross_margin_percent !== undefined ? { projectBaselineMarginPercent: payload.target_gross_margin_percent } : {}),
     ...(payload.change_reason ? { changeReason: payload.change_reason } : {})
   });
 }

@@ -198,7 +198,7 @@ def derive_project(
     changes = list(reversed(baseline_changes or []))  # newest first
     current_baseline_stage = baseline_stage(changes)
     contract_baseline_pending = baseline_pending(stage, changes, conversion)
-    budget_lines = stage_thresholds(stage, policy)
+    budget_lines = stage_thresholds(stage, policy, planned_days)
     utilization = (
         stage_days / planned_days * 100
         if planned_days and planned_days > 0 and not contract_baseline_pending else None
@@ -257,7 +257,8 @@ def derive_project(
     risk_reasons: list[str] = []
     critical = False
     budget_monitored = utilization is not None and not workload_settlement
-    # D92: an opportunity's lines are 70 / 90 / 100% (operating parameters); a contract keeps 80 / 90 / over 100%.
+    # D92/D112: an opportunity's lines are 60 / 80 / 100% (operating parameters); a contract keeps 80 / 90 / over 100%.
+    # D110: a budget below the 零星池上限 only reaches 已超预算.
     budget_level = alert_level(utilization, budget_lines) if budget_monitored else None
     # D93: an opportunity over budget waits until the budget is raised or the overrun is accepted for this budget.
     overrun_accepted = (
@@ -609,6 +610,12 @@ def derive_project(
         ),
         "budget_basis_start": conversion_date[:10] if conversion_date else None,
         "budget_alert_level": budget_level,
+        "small_order_pool": bool(budget_lines.get("small_order")),
+        # D111: the project's adjustment, else the operating policy's 默认基线毛利率.
+        "baseline_margin_percent": _format_decimal(Decimal(str(
+            settings.get("target_gross_margin_percent") or policy.get("default_target_margin_percent") or "30"))),
+        "baseline_margin_source": "project" if settings.get("target_gross_margin_percent") not in (None, "") else "default",
+        "default_baseline_margin_percent": _format_decimal(Decimal(str(policy.get("default_target_margin_percent") or "30"))),
         "budget_alert_label": LEVEL_LABELS.get(budget_level or ""),
         "overrun_pending": overrun_pending,
         "overrun_accepted": overrun_accepted is not None,  # the record itself is in details (keeps list rows small)
@@ -1353,18 +1360,20 @@ def _budget_thresholds(baseline: dict[str, Any]) -> dict[str, Decimal]:
     return {
         "budget_attention_percent": Decimal(baseline.get("budget_attention_percent") or "80"),
         "budget_high_risk_percent": Decimal(baseline.get("budget_high_risk_percent") or "90"),
-        "opportunity_budget_attention_percent": Decimal(baseline.get("opportunity_budget_attention_percent") or "70"),
-        "opportunity_budget_high_risk_percent": Decimal(baseline.get("opportunity_budget_high_risk_percent") or "90"),
+        "opportunity_budget_attention_percent": Decimal(baseline.get("opportunity_budget_attention_percent") or "60"),
+        "opportunity_budget_high_risk_percent": Decimal(baseline.get("opportunity_budget_high_risk_percent") or "80"),
     }
 
 
 def _stage_list_thresholds(project: dict[str, Any], thresholds: dict[str, Decimal]) -> dict[str, Decimal]:
-    """D92: an opportunity's list status uses the opportunity lines."""
+    """D92: an opportunity's list status uses the opportunity lines. D110: the 零星池 has no 需关注 / 高风险."""
+    if project.get("small_order_pool"):
+        return {"budget_attention_percent": Decimal("Infinity"), "budget_high_risk_percent": Decimal("Infinity")}
     if project.get("budget_stage") != "opportunity":
         return thresholds
     return {
-        "budget_attention_percent": thresholds.get("opportunity_budget_attention_percent", Decimal("70")),
-        "budget_high_risk_percent": thresholds.get("opportunity_budget_high_risk_percent", Decimal("90")),
+        "budget_attention_percent": thresholds.get("opportunity_budget_attention_percent", Decimal("60")),
+        "budget_high_risk_percent": thresholds.get("opportunity_budget_high_risk_percent", Decimal("80")),
     }
 
 

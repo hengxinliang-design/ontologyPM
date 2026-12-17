@@ -81,3 +81,4 @@ exceptions:
     case: 10.11.0 第一次启动时已有 CRM 数据中的转换。
     handling: 记为 launch，只有关系，不进首页提醒；如果它仍沿用商机阶段基线，D94 的提醒照旧。
     basis: D109 用户确认历史转换只记录关系，不用单独处理。
+supersededBy: 2026-12-17-small-order-baseline-margin.yaml

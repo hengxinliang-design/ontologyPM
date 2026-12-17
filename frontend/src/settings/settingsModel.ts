@@ -33,12 +33,14 @@ export const POLICY_GROUPS: PolicyGroup[] = [
   },
   {
     id: "budget", title: "项目预算", usedIn: ["项目管理 · 风险等级", "资源运营监控"],
-    intro: "按项目的预算使用率判定风险，项目管理与资源运营监控共用。合同项目与商机各一组线；按人天计费的项目不参与预算规则。",
+    intro: "按项目的预算使用率判定风险，项目管理与资源运营监控共用。合同项目与商机各一组线；预算人天小于零星池上限的只提醒超预算；按人天计费的项目不参与预算规则。",
     fields: [
       { key: "budget_attention_percent", label: "预算关注线", unit: "%", help: "合同项目 ≥ 此值：需关注，项目风险同为关注" },
       { key: "budget_high_risk_percent", label: "预算高风险线", unit: "%", help: "合同项目 ≥ 此值：高风险；超过 100% 为已超预算" },
       { key: "opportunity_budget_attention_percent", label: "商机预算关注线", unit: "%", help: "商机 ≥ 此值：工时预算接近上限（关注）" },
-      { key: "opportunity_budget_high_risk_percent", label: "商机预算高风险线", unit: "%", help: "商机 ≥ 此值：高风险；达到 100% 即已超预算，须追加预算或登记接受超支" }
+      { key: "opportunity_budget_high_risk_percent", label: "商机预算高风险线", unit: "%", help: "商机 ≥ 此值：高风险；达到 100% 即已超预算，须追加预算或登记接受超支" },
+      { key: "small_order_person_days", label: "零星池上限", unit: "人天", step: "1", help: "预算人天小于此值的商机和合同为运维及零星支持池：不亮关注、高风险，超预算仍提醒；0 为不设" },
+      { key: "default_target_margin_percent", label: "默认基线毛利率", unit: "%", step: "0.01", help: "项目没有调整时的基线毛利率；项目详情对照预计完工毛利率，只作参考、不提醒" }
     ]
   },
   {
@@ -72,7 +74,6 @@ export const POLICY_GROUPS: PolicyGroup[] = [
 
 /** Kept but not in effect: the person-day economics paused in v1.4, and the yearly reference figures. */
 export const PAUSED_FIELDS: Array<{ key: PolicyKey; label: string; unit: string }> = [
-  { key: "default_target_margin_percent", label: "默认目标毛利率", unit: "%" },
   { key: "cost_ahead_warning_points", label: "成本超前预警线", unit: " 个百分点" },
   { key: "backlog_coverage_percent", label: "在手合同覆盖线", unit: "%" },
   { key: "control_cost_exceeded_projects", label: "控制成本的超标项目数", unit: " 个" },

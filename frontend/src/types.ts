@@ -532,7 +532,15 @@ export interface ProjectDetail extends ProjectSummary {
     project_number?: string;
     hours_per_person_day?: string;
     notes?: string | null;
+    /** D111: the project's adjustment of the 基线毛利率; empty follows the default. */
+    target_gross_margin_percent?: string | null;
   };
+  /** D110: a budget below the 零星池上限 (no 关注 / 高风险, over budget still shown). */
+  small_order_pool?: boolean;
+  /** D111: 基线毛利率 in effect, where it comes from, and the department default (FINANCE; null when redacted). */
+  baseline_margin_percent?: string | null;
+  baseline_margin_source?: "project" | "default" | null;
+  default_baseline_margin_percent?: string | null;
   /** Markings the viewer lacks; their values are null (FINANCE: amounts, PERSONNEL: per-person hours). */
   redacted_markings?: string[];
 }
@@ -751,6 +759,8 @@ export interface WorktimeBaseline {
   // Other operating parameters (OperatingPolicy); the settings page edits them since v1.56.
   default_tax_rate_percent?: string;
   default_target_margin_percent?: string;
+  /** D110: 零星池上限 (person-days). */
+  small_order_person_days?: string;
   cost_ahead_warning_points?: string;
   overtime_share_attention_percent?: string;
   overload_consecutive_months?: string;
@@ -918,6 +928,10 @@ export interface ProjectMargin {
   current_margin_percent: number | null;
   margin_ceiling_percent: number | null;
   forecast_margin_percent: number | null;
+  /** D111: the project's 基线毛利率 (its adjustment, else the department default) and the base forecast's gap to it. */
+  baseline_margin_percent?: number | null;
+  baseline_margin_source?: "project" | "default" | null;
+  forecast_vs_baseline_points?: number | null;
   forecast: { optimistic: MarginCase; base: MarginCase; cautious: MarginCase };
   rate_basis: "project" | "department" | null;
   hours_incomplete: boolean;

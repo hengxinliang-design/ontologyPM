@@ -1,0 +1,85 @@
+# 本体构建包（发布稿）：运维及零星支持池、基线毛利率、商机预警线 60 / 80。本体 10.12.0（新增属性、值类型与运营口径参数，升次版本）。
+# 依据：《梯升科技（TSG）2026—2027 年度经营计划（正式版）》第二章与 3.3 节；用户 2026-12-17 逐条确认哪些进系统
+# （110% 熔断与未审批判定、3+6 锁账、专项奖测算、工时日志笼统表述检查、月度打分 / 年度评级 / 职级 / 薪酬均不进系统），编为 D110–D112。
+kind: OntologyBuild
+stage: release
+topic: 预算人天小于 20 的商机和合同为运维及零星支持池，只提醒超预算；基线毛利率默认 30%、每个项目可调整并留痕，作为毛利率的目标参考；商机预警线改为 60% / 80%
+ontologyVersion: 10.12.0
+date: 2026-12-17
+scope:
+  - CQ-Z1 这个项目或商机是不是运维及零星支持池？为什么使用率 90% 也不亮灯？
+  - CQ-Z2 零星池的项目超过预算时，还会不会提醒？商机还要不要追加预算或登记接受超支？
+  - CQ-Z3 零星池以多少人天为界，谁能改，改了之后哪些项目的预警变化？
+  - CQ-Z4 这个项目的基线毛利率是多少，是部门默认还是项目调整，谁在什么时候为什么调整的？
+  - CQ-Z5 预计完工毛利率比基线毛利率高还是低，差几个百分点？
+  - CQ-Z6 商机在实耗达到预算的多少时亮关注、高风险？
+
+rules:
+  - id: R1
+    statement: 当前预算人天大于 0 且小于运营口径「零星池上限」（OperatingPolicy.smallOrderPersonDays，默认 20 人天）的商机和合同为「运维及零星支持池」（Project.smallOrderPool）。零星池不亮关注、高风险：项目风险原因、预算预警事件、运营监控的超支预警都不因使用率提示；实耗超过预算（商机达到 100%、合同超过 100%）仍为已超预算，照常提醒，商机仍进入「超预算待处理」。预算人天为空不算零星池；上限为 0 即不设零星池。
+    basis: 年度经营计划 2.2「零星小单与 365 运维支持（20 人天以下）不逐单进行项目预算及超支核算」；D110（用户 2026-12-17：可以再加一条预算人天小于 20 视为零星池不预警；商机和合同都适用；超过 100% 仍提醒）。
+    acceptance: 商机预算 10 人天、实耗 9 天（90%）为零星池、预警级别 none、没有预算类风险原因与 BUDGET_NEAR_LIMIT；实耗 10 天为 over、超预算待处理、严重，预警事件只有一条 none → over；合同预算 15 人天实耗 15 天仍为 none，再加半天为 over；预算 20 人天不是零星池，实耗 12 天为 attention；没有预算不是零星池；上限改为 0 后预算 10 人天实耗 7 天为 attention；上限 -1 被拒（422，提示零星池上限）；运营监控中合同预算 10 人天实耗 9 天为「正常」、11 天为「已超预算」。
+    verifiedBy: [test_a_small_opportunity_has_no_attention_or_high_risk_but_is_still_over_budget, test_a_small_contract_is_over_budget_only_above_its_budget, test_a_budget_of_twenty_days_or_none_is_not_the_pool, test_the_pool_limit_is_an_operating_policy_parameter, test_operations_monitoring_shows_a_small_project_as_normal_until_over_budget]
+    ontology: [Project.smallOrderPool, Project.budgetAlertLevel, OperatingPolicy.smallOrderPersonDays, updateOperatingPolicy]
+  - id: R2
+    statement: 「基线毛利率」（Project.baselineMarginPercent）= 项目调整值（Project.projectBaselineMarginPercent），没有调整时取运营口径「默认基线毛利率」（OperatingPolicy.defaultBaselineMarginPercent，默认 30%，即原暂停的「默认目标毛利率」改名启用）；来源记为项目调整 / 部门默认（Project.baselineMarginSource）。在「设置项目」中调整，是基线字段：偏离默认、改为另一值、恢复默认都记一条基线变更并须写原因（至少 2 个字）；填与默认相同的值即恢复默认（存为空）。范围 0 到 100（不含 100）。只作目标参考：项目详情毛利处显示基线毛利率和「预计完工毛利率 − 基线毛利率」（百分点），不提醒、不进风险。金额同级的 FINANCE 标记。
+    basis: 年度经营计划 3.3「动态毛利率与立项基线毛利率比对」；D111（用户 2026-12-17：系统补上基线毛利率的参数设定作为目标参考；考虑到每个项目交付的特殊性，默认 30%，允许人工调整）；D91 基线留痕须写原因。
+    acceptance: 新合同基线毛利率 30.00、来源 default、项目调整为空；默认改为 35 后为 35.00 且没有基线记录；调整为 25 不写原因被拒（422，提示「基线毛利率 30.00 → 25.00」），写原因后为 25.00、来源 project，基线记录一条 changed 30.00 → 25.00 带该原因；再填 30 并写原因后来源 default、项目调整为空，记录 25.00 → 30.00；只改项目经理不需原因；100、-1、abc 被拒；兼容接口 target_gross_margin_percent 也能保存；有成本数据的项目毛利数据含 baseline_margin_percent 30.0、来源 default、forecast_vs_baseline_points = 预计完工 − 30，且没有与基线毛利率有关的提醒；三个字段在金额屏蔽清单中。
+    verifiedBy: [test_the_baseline_margin_defaults_to_the_department_value, test_adjusting_the_baseline_margin_is_a_baseline_change_with_a_reason, test_the_baseline_margin_is_a_percentage_below_one_hundred, test_the_margin_card_compares_the_forecast_with_the_baseline_without_an_alert, test_the_baseline_has_the_seven_fields_of_the_project_archive_and_the_baseline_margin]
+    ontology: [Project.baselineMarginPercent, Project.baselineMarginSource, Project.projectBaselineMarginPercent, BaselineMarginSource, OperatingPolicy.defaultBaselineMarginPercent, configureProject, BaselineChange]
+  - id: R3
+    statement: 商机预算关注线默认 60%、高风险线默认 80%（原 70% / 90%），达到 100% 为已超预算不变；仍是运营口径参数，已有数据库保留原值，由「修改运营口径」改为 60 / 80（可审计）。
+    basis: 年度经营计划 2.2「商机三色预警（60% / 80% / 100%）」；D112（用户 2026-12-17：改为 60% / 80%）；D92 的取值由本条修订。
+    acceptance: 新库的商机关注线、高风险线为 60.00、80.00；商机预算 20 人天实耗 11 天为 none、12 天为 attention 且提示「商机关注线 60%」、16 天为 high；运营口径未给值时默认线为 60 / 80。
+    verifiedBy: [test_opportunity_lines_default_to_60_and_80, test_no_level_without_a_measured_budget_and_lines_default_when_the_policy_is_empty]
+    ontology: [OperatingPolicy.opportunityBudgetAttentionPercent, OperatingPolicy.opportunityBudgetHighRiskPercent, Project.budgetAlertLevel]
+
+exceptions:
+  - rule: R1
+    case: 预算人天正好等于零星池上限（20 人天）。
+    handling: 不是零星池，按原线预警。
+    basis: 方案写「20 人天以下」，售前最低档正好 20 人天，应当受三色预警管理。
+  - rule: R1
+    case: 零星池项目追加预算到 20 人天及以上（或反过来减到 20 以下）。
+    handling: 按当前预算人天重新判断，下一次检查时预警级别随之变化并记入预警事件。
+    basis: 零星池是预算的属性，不是项目的固定分类；追加预算本身已在基线变更里留痕。
+  - rule: R1
+    case: 零星池的商机达到 100%。
+    handling: 已超预算、超预算待处理，须追加预算或登记接受超支（D93 不变）。
+    basis: 用户确认超过 100% 仍提醒；商机超预算的处理流程不因金额小而免除。
+  - rule: R1
+    case: 按人天计费的项目（开口合同或开票 / 回款超过合同额）。
+    handling: 本来就不参与预算预警，零星池标记只显示、不影响结果。
+    basis: D107 按人天计费不设预算上限。
+  - rule: R1
+    case: 上限改小，原来在零星池、使用率已过关注线的项目。
+    handling: 下一次检查时亮关注或高风险并记入预警事件，不在改参数那一刻补记。
+    basis: 与 D94 R7 一致：线变了在下一次检查时记录。
+  - rule: R2
+    case: 管理员修改默认基线毛利率。
+    handling: 没有项目调整的项目随之变化，不记基线变更；有调整的项目不变。
+    basis: 默认值是部门口径（OperatingPolicy 的修改有审计），项目基线只记录项目自己的决定。
+  - rule: R2
+    case: 项目经理填写的值与当前默认相同。
+    handling: 视为恢复默认，存为空，之后默认改变时跟随默认。
+    basis: 与默认相同的「调整」没有意义，存成固定值会在默认改变后悄悄偏离。
+  - rule: R2
+    case: 商机转合同后的重新录入（D94）。
+    handling: 有项目调整值的随其他基线字段一并记为重新录入；沿用默认的不记。
+    basis: 重新录入只记录有值的基线字段。
+  - rule: R2
+    case: 没有财务成本数据或没有完工口径的项目。
+    handling: 项目档案照常显示基线毛利率；毛利卡片不出现，也就没有差距。
+    basis: 差距要有预计完工毛利率才能算。
+  - rule: R2
+    case: 看不到金额的用户（没有 FINANCE 标记）。
+    handling: 基线毛利率、项目调整值、默认值都屏蔽为空，项目档案不显示这一项，编辑表单也不提交它。
+    basis: 毛利率与金额同级保密（D96–D98）。
+  - rule: R3
+    case: 已有数据库（含预览库）里的商机线仍是 70 / 90。
+    handling: 迁移不改已存的值；按用户确认用「修改运营口径」改为 60 / 80，留下审计记录。
+    basis: 口径参数是数据，改动要走动作留痕，不在升级时悄悄覆盖。
+  - rule: R3
+    case: 早于 D112 的测试按 70 / 90 写成。
+    handling: 这些测试先把商机线设回 70 / 90、零星池上限设为 0，继续验证 D92–D94 的机制；新默认值由 R3 的测试验证。
+    basis: 机制没变，只是默认值变了。

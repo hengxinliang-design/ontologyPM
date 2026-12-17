@@ -140,3 +140,17 @@ describe("基线与预警记录 opened (D91, D94)", () => {
   });
 });
 
+describe("基线毛利率是基线字段 (D111)", () => {
+  const withMargin = (stored: string | null) => project({
+    settings: { hours_per_person_day: "8.00", target_gross_margin_percent: stored }, default_baseline_margin_percent: "30.00",
+  } as Partial<ProjectDetail>);
+  it("compares an empty margin with the department default, so leaving and returning to it need a reason", () => {
+    const leave = baselineEdits(withMargin(null), draft({ target_gross_margin_percent: "25" }));
+    expect(leave).toEqual([{ field: "target_gross_margin_percent", label: "基线毛利率", old: "30.00", next: "25.00" }]);
+    expect(needsReason(withMargin(null), leave)).toBe(true);
+    expect(baselineEdits(withMargin("25.00"), draft({ target_gross_margin_percent: "" })).map(e => [e.old, e.next])).toEqual([["25.00", "30.00"]]);
+    expect(baselineEdits(withMargin(null), draft({ target_gross_margin_percent: "30" }))).toEqual([]);
+    expect(baselineEdits(withMargin("25.00"), draft())).toEqual([]);  // a form without the margin (no FINANCE) leaves it alone
+  });
+});
+

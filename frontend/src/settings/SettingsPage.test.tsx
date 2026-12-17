@@ -22,7 +22,7 @@ const baseline = {
 describe("系统设置 (v1.56)", () => {
   it("opens on 运营口径 with every parameter in use editable, values shown plainly, and nothing to save", () => {
     const html = renderToStaticMarkup(<SettingsPage baseline={baseline} onBaselineSaved={() => undefined} />);
-    expect(html.match(/type="number"/g)?.length).toBe(21);
+    expect(html.match(/type="number"/g)?.length).toBe(23);
     expect(html).toContain('value="60"');
     expect(html).toContain('value="0.75"');
     expect(html).toContain("没有未保存的修改");

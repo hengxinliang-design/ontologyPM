@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  budgetBands, changedKeys, opportunityBudgetBands, menuDifference, orderProblems, ownerCounts, plain, POLICY_GROUPS, roleMatrix, sortOwners, utilizationBands
+  budgetBands, changedKeys, opportunityBudgetBands, menuDifference, orderProblems, ownerCounts, PAUSED_FIELDS, plain, POLICY_GROUPS, roleMatrix, sortOwners, utilizationBands
 } from "./settingsModel";
 import type { FinanceOwnerRow, PolicyValues } from "./settingsModel";
 
@@ -13,8 +13,9 @@ describe("operating parameters", () => {
   it("lists every parameter once, and none of the paused ones", () => {
     const keys = POLICY_GROUPS.flatMap(g => g.fields.map(f => f.key));
     expect(new Set(keys).size).toBe(keys.length);
-    expect(keys).toHaveLength(21); // 10.5.0: 商机预算关注线、高风险线 (D92)
-    expect(keys).not.toContain("default_target_margin_percent");
+    expect(keys).toHaveLength(23); // 10.5.0: 商机预算关注线、高风险线 (D92); 10.12.0: 零星池上限 (D110), 默认基线毛利率 (D111)
+    expect(keys).toContain("default_target_margin_percent");  // D111: in effect again as 默认基线毛利率
+    expect(PAUSED_FIELDS.map(f => f.key)).not.toContain("default_target_margin_percent");
   });
 
   it("counts a change by value, not by formatting", () => {

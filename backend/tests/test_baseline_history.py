@@ -11,6 +11,14 @@ from test_project_list import listing, project
 from test_project_list_groups import opportunities
 
 
+def d92_lines(client):
+    """These tests predate D110 / D112: no 零星池 and the opportunity lines they were written with (70 / 90)."""
+    response = client.patch("/api/v1/worktime-baseline", json={
+        "small_order_person_days": "0", "opportunity_budget_attention_percent": "70",
+        "opportunity_budget_high_risk_percent": "90"})
+    assert response.status_code == 200, response.text
+
+
 def configure(client, code, **parameters):
     return client.post("/api/v1/ontology/actions/configureProject/apply",
                        json={"parameters": {"project": code, **parameters}})
@@ -104,6 +112,7 @@ def test_changing_an_existing_baseline_requires_a_reason(tmp_path):
 
 def test_opportunity_budget_alerts_use_70_90_100_and_contracts_keep_80_90_100(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
+        d92_lines(client)
         code = opportunity(client)
         assert configure(client, code, plannedPersonDays="10").status_code == 200
         work(client, code, 6)
@@ -139,6 +148,7 @@ def test_opportunity_budget_alerts_use_70_90_100_and_contracts_keep_80_90_100(tm
 
 def test_opportunity_budget_lines_are_operating_policy_parameters(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
+        d92_lines(client)
         code = opportunity(client)
         assert configure(client, code, plannedPersonDays="20").status_code == 200
         work(client, code, 13)  # 65%
@@ -199,6 +209,7 @@ def test_accepting_an_overrun_is_refused_when_not_over_budget_or_without_reason(
 
 def test_contract_budget_counts_only_hours_from_the_signing_date(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
+        d92_lines(client)
         upload(client, [{"ID": "C-BLS101", "主题": "BLS101-签约分界", "所有者": "Sales A", "签约时间": "2026-03-01", "总金额": "100000"}])
         work(client, "BLS101", 5, month="2026-02")
         work(client, "BLS101", 8, month="2026-03")
@@ -217,6 +228,7 @@ def test_contract_budget_counts_only_hours_from_the_signing_date(tmp_path):
 
 def test_a_contract_arriving_asks_for_a_contract_baseline_and_keeps_the_opportunity_history(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
+        d92_lines(client)
         code = opportunity(client)
         assert configure(client, code, plannedPersonDays="10", projectManager="张三").status_code == 200
         work(client, code, 8)
@@ -242,6 +254,7 @@ def test_a_contract_arriving_asks_for_a_contract_baseline_and_keeps_the_opportun
 
 def test_budget_alert_events_record_each_level_change_once(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
+        d92_lines(client)
         code = opportunity(client)
         assert configure(client, code, plannedPersonDays="10").status_code == 200
         assert events(client, code) == []
@@ -265,6 +278,7 @@ def test_project_detail_and_ai_analysis_include_the_baseline_history(tmp_path):
     from app.project_analysis import fact_sheet
 
     with TestClient(create_app(settings(tmp_path))) as client:
+        d92_lines(client)
         code = opportunity(client)
         assert configure(client, code, plannedPersonDays="10").status_code == 200
         work(client, code, 8)

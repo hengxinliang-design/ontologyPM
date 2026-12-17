@@ -3,7 +3,7 @@ version: v1
 definition:
   apiName: configureProject
   displayName: 设置项目
-  description: 维护同步后需要人工确认的管理字段：合同类型、生命周期、预算人天、计划周期与项目经理。这些字段是项目基线，每次保存逐字段记录建立与变更（BaselineChange）；修改已有的值须写原因（D91）；商机转为合同后的第一次保存为重新录入合同基线（D94）。
+  description: 维护同步后需要人工确认的管理字段：合同类型、生命周期、预算人天、计划周期、项目经理与基线毛利率（D111）。这些字段是项目基线，每次保存逐字段记录建立与变更（BaselineChange）；修改已有的值须写原因（D91）；商机转为合同后的第一次保存为重新录入合同基线（D94）。
   objectType: Project
   targetParameter: project
   parameters:
@@ -15,8 +15,9 @@ definition:
     - {apiName: plannedStart, displayName: 计划开始, type: date}
     - {apiName: plannedEnd, displayName: 计划结束, type: date}
     - {apiName: projectManager, displayName: 项目经理, type: string}
+    - {apiName: projectBaselineMarginPercent, displayName: 基线毛利率, type: decimal, description: 0 到 100 之间（不含 100）；空为沿用默认基线毛利率；每次调整（含偏离默认、恢复默认）须写变更原因（D111）}
     - {apiName: notes, displayName: 备注, type: string, maxLength: 2000}
-    - {apiName: changeReason, displayName: 变更原因, type: string, maxLength: 500, description: 修改已有的基线值（项目类型、项目状态、预算人天、每人天小时数、计划起止、项目经理）时必填，至少 2 个字；只建立基线不需要（D91）}
+    - {apiName: changeReason, displayName: 变更原因, type: string, maxLength: 500, description: 修改已有的基线值（项目类型、项目状态、预算人天、每人天小时数、计划起止、项目经理、基线毛利率）时必填，至少 2 个字；只建立基线不需要（D91、D111）}
   permissions: [projects]
   edits:
     - Project.contractType
@@ -26,6 +27,7 @@ definition:
     - Project.plannedStart
     - Project.plannedEnd
     - Project.projectManager
+    - Project.projectBaselineMarginPercent
     - Project.notes
     - BaselineChange.*
   writeback: [project_settings, project_baseline_changes]
@@ -34,6 +36,7 @@ definition:
     - {description: 修改已有的基线值须写变更原因（商机转合同后的重新录入除外，D91、D94）, rule: baselineChangeReason}
     - {description: 系统实施、TSnT365 项目必须有预算人天, rule: cappedBudget}
     - {description: 预算人天大于 0, rule: positiveBudget}
+    - {description: 基线毛利率在 0 到 100 之间（不含 100，D111）, rule: baselineMarginRange}
     - {description: 每人天小时数大于 0 且不超过 24, rule: hoursPerPersonDayRange}
     - description: 计划结束日不早于计划开始日
       rule: dateOrder

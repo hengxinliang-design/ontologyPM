@@ -845,3 +845,14 @@ frontend/src/ontology/
 - 商机转合同（D109）：关系 `Opportunity.convertedContracts` / `Contract.sourceOpportunities`（resolver，商机成功且合同同编号）。`crm_conversions.record_conversions` 在 CRM 上传、同步后记 `import`，启动时 `record_from_active` 记 `launch`；表 `opportunity_conversions` 只增不改。`budget_stage.contract_baseline_pending` 合并 D94 与 D109 两种待录入；`Project.contractConversionSeenOn` 给出看到的日期。`workbench` 把 `CONTRACT_BASELINE_PENDING` 归入汇总项，`setup.contract_baselines_pending` 供首页「项目建档」列出。
 
 规模：41 种关系（+1），值类型 +1，Project 属性 +2，OperatingPolicy 属性 +1。构建包见 [2026-12-15-baseline-scope-conversion.yaml](./ontology-builds/2026-12-15-baseline-scope-conversion.yaml)。
+
+### 11.61 运维及零星支持池、基线毛利率、商机预警线 60 / 80（v10.12.0）
+
+需求基线 D110–D112，来源是《梯升科技（TSG）2026—2027 年度经营计划（正式版）》第二章与 3.3 节；用户 2026-12-17 只确认这三项进系统。
+
+- 零星池（D110）：`derivations/budget_stage.small_order` 判断当前预算人天是否小于运营口径 `smallOrderPersonDays`（新列 `worktime_baseline_config.small_order_person_days`，默认 20）；`stage_thresholds` 带上 `small_order`，`alert_level` 在零星池只返回 none 或 over，预警事件、风险原因随之不变；运营监控 `_stage_list_thresholds` 对零星池不设需关注 / 高风险线。新属性 `Project.smallOrderPool`。
+- 基线毛利率（D111）：复用 `project_settings.target_gross_margin_percent` 与 `worktime_baseline_config.default_target_margin_percent`（v1.4 暂停的人天经营口径），改名启用。`maintenance_rules.BASELINE_FIELDS` 加入该字段，`baseline_diff` 把空值当作默认值比较，所以偏离默认与恢复默认都是「变更」、须写原因；与默认相同的值存为空。Project 属性 `projectBaselineMarginPercent`（人工）、`baselineMarginPercent`、`baselineMarginSource`（值类型 `BaselineMarginSource`），OperatingPolicy 属性 `defaultBaselineMarginPercent`。毛利数据加 `baseline_margin_percent`、`forecast_vs_baseline_points`，只显示不提醒；三个键进金额屏蔽清单。
+- 商机预警线（D112）：建表默认与代码兜底改为 60 / 80；已有库不迁移，预览库用「修改运营口径」改值。
+
+规模：Project 属性 +4，OperatingPolicy 属性 +2，值类型 +1，提交条件 +1。构建包见 [2026-12-17-small-order-baseline-margin.yaml](./ontology-builds/2026-12-17-small-order-baseline-margin.yaml)。
+

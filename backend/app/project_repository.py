@@ -243,14 +243,22 @@ class ProjectRepository:
                 "project_manager", current.get("project_manager")
             ),
             "notes": payload.get("notes", current.get("notes")),
+            "target_gross_margin_percent": _optional_decimal_text(
+                payload.get("target_gross_margin_percent", current.get("target_gross_margin_percent"))
+            ),
         }
+        rules.ensure(rules.baseline_margin(values["target_gross_margin_percent"]))
+        default_margin = self.get_worktime_baseline().get("default_target_margin_percent")
+        if (values["target_gross_margin_percent"] is not None and default_margin not in (None, "")
+                and Decimal(values["target_gross_margin_percent"]) == Decimal(default_margin)):
+            values["target_gross_margin_percent"] = None  # D111: the default's own value means "follow the default"
         rules.ensure(rules.capped_budget(values["contract_type"], values["planned_person_days"]))
         rules.ensure(rules.positive_budget(values["planned_person_days"]))
         rules.ensure(rules.hours_per_person_day(values["hours_per_person_day"]))
         baseline_rows: list[tuple[Any, ...]] = []
         if change is not None:
             written = {field: values[field] for field in rules.BASELINE_FIELDS if field in payload}
-            changes = rules.baseline_diff(stored, written)
+            changes = rules.baseline_diff(stored, written, default_margin)
             restate = bool(change.get("restate"))
             reason = str(change.get("reason") or "").strip() or None
             if not restate:
@@ -309,6 +317,14 @@ class ProjectRepository:
                     now,
                 ),
             )
+            if "target_gross_margin_percent" in payload:
+                margin_changed = any(row[5] == rules.MARGIN_FIELD for row in baseline_rows)
+                connection.execute(
+                    "UPDATE project_settings SET target_gross_margin_percent=?,"
+                    " target_margin_reason=CASE WHEN ? THEN ? ELSE target_margin_reason END WHERE project_number=?",
+                    (values["target_gross_margin_percent"], margin_changed,
+                     next((row[8] for row in baseline_rows if row[5] == rules.MARGIN_FIELD), None), project_number),
+                )
             connection.commit()
         # Callers that need the project view read it from the ontology.
         return {"project_number": project_number}
@@ -1746,7 +1762,8 @@ def _project_number_from_subject(subject: str) -> str | None:
 # name → (minimum, maximum, label, whole number). Shared by the settings page and the ontology action.
 POLICY_RANGES: dict[str, tuple[Decimal, Decimal, str, bool]] = {
     "default_tax_rate_percent": (Decimal("0"), Decimal("99.99"), "默认税率", False),
-    "default_target_margin_percent": (Decimal("0"), Decimal("99.99"), "默认目标毛利率", False),
+    # D111: the former 默认目标毛利率, now the default 基线毛利率 of every project.
+    "default_target_margin_percent": (Decimal("0"), Decimal("99.99"), "默认基线毛利率", False),
     "cost_ahead_warning_points": (Decimal("0.01"), Decimal("500"), "成本超前预警线", False),
     "overtime_share_attention_percent": (Decimal("0.01"), Decimal("99.99"), "加班占比关注线", False),
     "overload_consecutive_months": (Decimal("1"), Decimal("12"), "连续过载月数", True),
@@ -1763,6 +1780,8 @@ POLICY_RANGES: dict[str, tuple[Decimal, Decimal, str, bool]] = {
     # D92: an opportunity's budget lines; their order (关注线 < 高风险线 < 100) is checked below.
     "opportunity_budget_attention_percent": (Decimal("0.01"), Decimal("99.99"), "商机预算关注线", False),
     "opportunity_budget_high_risk_percent": (Decimal("0.01"), Decimal("99.99"), "商机预算高风险线", False),
+    # D110: a budget below this many person-days is the 运维及零星支持池 (no 关注 / 高风险, over budget still shown).
+    "small_order_person_days": (Decimal("0"), Decimal("1000"), "零星池上限", False),
     # AI suggestions written back (D54): days a suggestion may wait for approval; days an approved flag or note lasts.
     "ai_proposal_pending_days": (Decimal("1"), Decimal("90"), "AI 提案待批天数", True),
     "ai_finding_valid_days": (Decimal("1"), Decimal("365"), "AI 结论有效天数", True),

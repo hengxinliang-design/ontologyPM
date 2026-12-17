@@ -6,7 +6,7 @@ version: v1
 definition:
   apiName: tsg-pm
   displayName: TSG PM 项目运营本体
-  version: 10.11.0
+  version: 10.12.0
   description: 把 CRM、工时与人工维护数据统一为项目运营语义模型：对象、关系、动作、函数与安全策略。
 ---
 kind: Marking
@@ -384,6 +384,15 @@ definition:
     - {value: required, label: 需要基线}
     - {value: noWorkload, label: 不产生工作量}
     - {value: commission, label: 软件佣金}
+---
+kind: ValueType
+version: v1
+definition:
+  apiName: BaselineMarginSource
+  displayName: 基线毛利率来源
+  values:
+    - {value: project, label: 项目调整}
+    - {value: default, label: 部门默认}
 ---
 kind: ValueType
 version: v1

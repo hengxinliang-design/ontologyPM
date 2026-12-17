@@ -38,8 +38,17 @@ def apply(client, action, parameters):
     return client.post(f"/api/v1/ontology/actions/{action}/apply", json={"parameters": parameters})
 
 
+def d92_lines(client):
+    """These tests predate D110 / D112: no 零星池 and the opportunity lines they were written with (70 / 90)."""
+    response = client.patch("/api/v1/worktime-baseline", json={
+        "small_order_person_days": "0", "opportunity_budget_attention_percent": "70",
+        "opportunity_budget_high_risk_percent": "90"})
+    assert response.status_code == 200, response.text
+
+
 def test_one_budget_threshold_set_drives_risk_and_operations(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
+        d92_lines(client)
         configure(client, "TPL149", contract_type="construction", planned_person_days="10",
                   planned_start="2026-01-01", planned_end="2026-12-31", lifecycle_status="active")
         import_entries(client, [
@@ -124,7 +133,7 @@ def test_ontology_models_payment_terms_operating_policy_and_calendar(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
         schema = client.get("/api/v1/ontology/schema").json()["data"]
         types = {t["apiName"]: t for t in schema["objectTypes"]}
-        assert schema["version"] == "10.11.0" and {"PaymentTerm", "OperatingPolicy"} <= set(types)
+        assert schema["version"] == "10.12.0" and {"PaymentTerm", "OperatingPolicy"} <= set(types)
         project_properties = {p["apiName"] for p in types["Project"]["properties"]}
         assert {"category", "lifecycleSource", "revenueSettlementBasis"} <= project_properties
         assert not {"contractStatus", "recognizedRevenueAmount", "confirmedRevenue"} & project_properties, "retired in 3.0.0 and 4.0.0"

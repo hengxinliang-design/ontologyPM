@@ -457,7 +457,7 @@ ERP 软件代理销售的佣金不需要交付管理，单独成为主数据类�
 | 项目基线 | 项目类型、项目状态、初始预算人天、每人天小时数、计划开始、计划结束、项目经理七个字段。「设置项目」「补齐项目基础配置」每次保存逐字段对比：空 → 有值记「建立基线」，有值 → 另一个值（含清空）记「变更」，同一次保存共用批次号；值相同（88 与 88.00 相同、未分类视为空）或只改备注不记。记录只增不改不删 | 对象 `BaselineChange`（表 `project_baseline_changes`），关系 `Project.baselineChanges` |
 | 变更原因 | 修改已有的基线值必须写原因（至少 2 个字），只建立基线不要求；保存即生效、不审批 | 动作 `configureProject` 参数 `changeReason`、提交条件 `baselineChangeReason`（`maintenance_rules.baseline_reason`） |
 | 预算阶段 | 主数据类别为商机时为商机阶段，为项目时为合同阶段，软件佣金没有 | `Project.budgetStage` |
-| 商机预算线 | 实耗 ÷ 商机预算人天：≥ 商机关注线（默认 70%）为关注，≥ 商机高风险线（默认 90%）为高风险，≥ 100% 为已超预算；提醒沿用「工时预算接近上限」「工时已超出初始预算」。合同阶段仍为 80% / 90% / 超过 100%。商机线须 0 < 关注线 < 高风险线 < 100 | 运营口径 `opportunityBudgetAttentionPercent`、`opportunityBudgetHighRiskPercent`；`Project.budgetAlertLevel` |
+| 商机预算线 | 实耗 ÷ 商机预算人天：≥ 商机关注线（默认 60%，D112 前为 70%）为关注，≥ 商机高风险线（默认 80%，D112 前为 90%）为高风险，≥ 100% 为已超预算；提醒沿用「工时预算接近上限」「工时已超出初始预算」。合同阶段仍为 80% / 90% / 超过 100%。商机线须 0 < 关注线 < 高风险线 < 100 | 运营口径 `opportunityBudgetAttentionPercent`、`opportunityBudgetHighRiskPercent`；`Project.budgetAlertLevel` |
 | 超预算待处理 | 商机实耗 ≥ 100% 且没有针对当前预算人天登记接受超支时为待处理（严重）；二选一：追加预算（一次基线变更，写原因）或「登记接受超支」（写原因）。登记后降为关注；预算改了之后再超出重新待处理。系统不拦截 OA 工时 | `Project.overrunPending`；动作 `acceptBudgetOverrun`（提交条件 `overrunAcceptable`） |
 | 合同阶段的实耗 | 只算首个合同签订日及之后的工时（与投入成本分析获客 / 履约的分界同一实现），签订日前的为商机阶段实耗，单独显示；已填报人天仍是全部工时；项目管理清单的累计消耗、剩余人天同一口径 | `Project.stageReportedPersonDays`、`opportunityStagePersonDays`；`investment.contract_conversion_date` |
 | 合同基线待录入 | 编号出现合同、而当前基线是商机阶段录入的：提醒「商机已转为合同，合同基线待录入」，合同阶段使用率暂不计算。下一次保存「设置项目」写「重新录入」记录（有值的字段每个一条，原因缺省「商机转合同」），商机阶段的记录保留 | `Project.contractBaselinePending`、`baselineStage`；预警 `CONTRACT_BASELINE_PENDING` |
@@ -488,6 +488,17 @@ ERP 软件代理销售的佣金不需要交付管理，单独成为主数据类�
 | 走势 | 每期快照的实际当前毛利率；之后逐月推算到计划结束或最后一个回款节点（最多 24 个月）：回款 = 成本表已回款 + 截止后 CRM 多回的部分 + 未到账节点（逾期的记下个月），封顶合同额；成本按基准档平摊到计划结束 | `derivations/margin.trend` |
 | 可见范围 | 成本分类、人工成本单价、每期成本为 COST_DETAIL（部门经营菜单）；项目经理只看合计、两个毛利率、三档预测与走势；合计与毛利率仍受 FINANCE 约束 | 标记 `COST_DETAIL`、`rules._mask_cost_detail` |
 | 提醒与 AI | 基准档预计完工毛利率为负时警告「预计完工亏损」；至少 3 期且本期成本超过之前各期平均 2 倍为「项目成本突增」；成本表合同金额与 CRM 不一致时提醒。AI 分析输入带两个毛利率、三档预测、单价口径与这些发现，不含成本分类 | `derivations/margin.margin_alerts`、`project_analysis._margin_text` |
+
+#### 运维及零星支持池、基线毛利率、商机预警线 60 / 80（本体 10.12.0，D110–D112）
+
+来源：《梯升科技（TSG）2026—2027 年度经营计划（正式版）》第二章与 3.3 节，用户 2026-12-17 确认进系统的部分。110% 熔断与未审批判定、「3+6」锁账（费用控制系统负责）、专项奖测算、工时日志笼统表述检查、月度打分与年度评级不进系统。
+
+| 规则 | 口径 | 本体位置 |
+| --- | --- | --- |
+| 运维及零星支持池 | 当前预算人天大于 0 且小于「零星池上限」（默认 20 人天）的商机和合同：不亮关注、高风险，风险原因、预警事件、运营监控都不因使用率提示；实耗超过预算（商机 ≥ 100%、合同 > 100%）仍为已超预算，商机仍须追加预算或登记接受超支。预算为空不算；上限 0 为不设零星池；正好 20 人天按原线预警 | `Project.smallOrderPool`；运营口径 `smallOrderPersonDays`；`derivations/budget_stage.small_order` |
+| 基线毛利率 | 项目调整值，没有时取「默认基线毛利率」（默认 30%，原暂停的默认目标毛利率改名启用）。在「设置项目」中调整，是基线字段：偏离默认、改值、恢复默认都记基线变更并须写原因；填与默认相同的值即恢复默认。范围 0 到 100（不含 100）。改默认值不记项目基线 | `Project.baselineMarginPercent`、`baselineMarginSource`、`projectBaselineMarginPercent`；运营口径 `defaultBaselineMarginPercent`；动作 `configureProject`（提交条件 `baselineMarginRange`、`baselineChangeReason`） |
+| 与预计完工毛利率对照 | 项目详情「成本与毛利」显示基线毛利率与「预计完工毛利率（基准档）− 基线毛利率」的百分点差距，只作参考，不提醒、不进风险；与毛利率同为 FINANCE | `project_margin.baseline_margin_percent`、`forecast_vs_baseline_points` |
+| 商机预警线 | 商机关注线默认 60%、高风险线默认 80%（原 70% / 90%），100% 已超预算不变；已有库按用户确认用「修改运营口径」改值 | 运营口径 `opportunityBudgetAttentionPercent`、`opportunityBudgetHighRiskPercent` |
 
 ## 12. 角色与数据范围（本体 7.7.0）
 

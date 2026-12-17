@@ -6,7 +6,7 @@ from app.main import create_app
 from app.project_analysis import fact_sheet
 
 from test_api import settings
-from test_baseline_history import accept, changes, configure, events, opportunity, work
+from test_baseline_history import d92_lines, accept, changes, configure, events, opportunity, work
 from test_commission_projects import upload
 from test_project_list import project
 from test_project_list_groups import opportunities
@@ -187,6 +187,7 @@ def test_r7_one_check_that_jumps_two_lines_records_one_event_at_the_highest_line
 
 def test_r7_a_changed_line_is_recorded_at_the_next_check_not_when_the_policy_changes(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
+        d92_lines(client)
         code = opportunity(client)
         assert configure(client, code, plannedPersonDays="20").status_code == 200
         work(client, code, 13)  # 65%
@@ -201,6 +202,7 @@ def test_r7_a_changed_line_is_recorded_at_the_next_check_not_when_the_policy_cha
 
 def test_r7_events_are_kept_per_stage(tmp_path):
     with TestClient(create_app(settings(tmp_path))) as client:
+        d92_lines(client)
         code = opportunity(client)
         assert configure(client, code, plannedPersonDays="10").status_code == 200
         work(client, code, 8, month="2026-09")

@@ -4,6 +4,7 @@
 
 | 产品版本 | 本体版本 | 日期 | 构建包 |
 | --- | --- | --- | --- |
+| v1.73.0 | 10.12.0 | 2026-12-17 | [2026-12-17-small-order-baseline-margin](docs/ontology-builds/2026-12-17-small-order-baseline-margin.yaml) |
 | v1.72.0 | 10.11.0 | 2026-12-15 | [2026-12-15-baseline-scope-conversion](docs/ontology-builds/2026-12-15-baseline-scope-conversion.yaml) |
 | v1.71.0 | 10.10.1 | 2026-12-15 | [2026-12-15-cost-sheet-per-project](docs/ontology-builds/2026-12-15-cost-sheet-per-project.yaml) |
 | v1.70.0 | 10.10.0 | 2026-12-14 | —（本体元数据不变） |
@@ -77,6 +78,16 @@
 | v1.22.0 | 7.6.0 | 2026-10-30 | [2026-10-29-logical-delete](docs/ontology-builds/2026-10-29-logical-delete.yaml) |
 | v1.21.0 | 7.5.0 | 2026-10-29 | [2026-10-29-rule-homes-and-linkages](docs/ontology-builds/2026-10-29-rule-homes-and-linkages.yaml) |
 | v1.20.0 | 7.4.0 | 2026-10-29 | [2026-10-29-milestone-span-period](docs/ontology-builds/2026-10-29-milestone-span-period.yaml) |
+
+## v1.73.0 — 运维及零星支持池、基线毛利率、商机预警线 60 / 80（本体 10.12.0，D110–D112）
+
+来源：2026—2027 年度经营计划中用户确认进系统的部分（110% 熔断、3+6 锁账、专项奖测算、工时日志检查、考评与薪酬不进系统）。
+
+- 零星池：预算人天小于「零星池上限」（运营口径，默认 20 人天，0 为不设）的商机和合同不亮关注、高风险，风险原因、预警记录、资源运营监控都只在超预算时提示；商机达到 100% 仍须追加预算或登记接受超支。正好 20 人天或没有预算的不算。
+- 基线毛利率：原暂停的「默认目标毛利率」改名「默认基线毛利率」（默认 30%）并启用；项目档案显示基线毛利率及来源（部门默认 / 项目调整），可在编辑中调整，是一次基线变更、须写原因；填与默认相同的值即恢复默认。「成本与毛利」增加基线毛利率与预计完工毛利率的差距，只作参考，不提醒。金额权限同毛利率。
+- 商机预警线：商机关注线、高风险线默认改为 60% / 80%（原 70% / 90%）；已有库不自动改，用「修改运营口径」调整。
+- 系统设置：「项目预算」增加零星池上限、默认基线毛利率。
+- 接口：项目详情增加 small_order_pool、baseline_margin_percent、baseline_margin_source、default_baseline_margin_percent；project_margin 增加 baseline_margin_percent、baseline_margin_source、forecast_vs_baseline_points；项目设置接受 target_gross_margin_percent（projectBaselineMarginPercent）。
 
 ## v1.72.0 — 预算类型、基线范围与商机转合同（本体 10.11.0，D107–D109）
 

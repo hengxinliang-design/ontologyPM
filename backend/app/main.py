@@ -627,7 +627,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     SETTING_PARAMS = {"contract_type": "contractType", "lifecycle_status": "lifecycleStatus",
                       "planned_person_days": "plannedPersonDays", "hours_per_person_day": "hoursPerPersonDay",
                       "planned_start": "plannedStart", "planned_end": "plannedEnd",
-                      "project_manager": "projectManager", "notes": "notes", "change_reason": "changeReason"}
+                      "project_manager": "projectManager", "notes": "notes", "change_reason": "changeReason",
+                      "target_gross_margin_percent": "projectBaselineMarginPercent"}
     MILESTONE_PARAMS = {"name": "name", "planned_start": "plannedStart", "planned_end": "plannedEnd",
                         "owner": "owner", "deliverable": "deliverable", "status": "status",
                         "notes": "notes", "sequence_no": "sequenceNo",

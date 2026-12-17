@@ -226,8 +226,11 @@ BASELINE_FIELDS: dict[str, str] = {
     "planned_start": "计划开始",
     "planned_end": "计划结束",
     "project_manager": "项目经理",
+    # D111: the project's 基线毛利率; empty means the operating policy's 默认基线毛利率.
+    "target_gross_margin_percent": "基线毛利率",
 }
-BASELINE_NUMBER_FIELDS = frozenset({"planned_person_days", "hours_per_person_day"})
+BASELINE_NUMBER_FIELDS = frozenset({"planned_person_days", "hours_per_person_day", "target_gross_margin_percent"})
+MARGIN_FIELD = "target_gross_margin_percent"
 DEFAULT_HOURS_PER_PERSON_DAY = "8.00"
 MIN_REASON_LENGTH = 2
 
@@ -247,10 +250,12 @@ def baseline_value(field: str, value: Any) -> str | None:
     return text[:10] if field in ("planned_start", "planned_end") else text
 
 
-def baseline_diff(current: dict[str, Any] | None, payload: dict[str, Any]) -> list[dict[str, Any]]:
+def baseline_diff(current: dict[str, Any] | None, payload: dict[str, Any],
+                  default_margin: Any = None) -> list[dict[str, Any]]:
     """The baseline fields a save changes, from the stored settings row (``current``, snake_case; None for a project
     never saved) and the columns being written (``payload``; a column left out keeps its value). Each item is
-    {field, label, old, new}; ``old`` None means the field is being established. 每人天小时数 never saved counts as 8."""
+    {field, label, old, new}; ``old`` None means the field is being established. 每人天小时数 never saved counts as 8.
+    基线毛利率 never set counts as ``default_margin`` (D111): leaving the default and returning to it are changes."""
     current = current or {}
     changes = []
     for field, label in BASELINE_FIELDS.items():
@@ -259,7 +264,11 @@ def baseline_diff(current: dict[str, Any] | None, payload: dict[str, Any]) -> li
         stored = current.get(field)
         if field == "hours_per_person_day" and stored in (None, ""):
             stored = DEFAULT_HOURS_PER_PERSON_DAY
-        old, new = baseline_value(field, stored), baseline_value(field, payload[field])
+        written = payload[field]
+        if field == MARGIN_FIELD and default_margin not in (None, ""):
+            stored = default_margin if stored in (None, "") else stored
+            written = default_margin if written in (None, "") else written
+        old, new = baseline_value(field, stored), baseline_value(field, written)
         if field == "hours_per_person_day" and new is None:
             continue  # cleared hours fall back to the default of 8, which is not a change of the plan
         if old != new:
@@ -275,6 +284,19 @@ def baseline_reason(changes: list[dict[str, Any]], reason: Any) -> str | None:
         return None
     summary = "、".join(f"{c['label']} {c['old']} → {c['new'] if c['new'] is not None else '空'}" for c in edited)
     return f"修改基线（{summary}）须填写变更原因（至少 {MIN_REASON_LENGTH} 个字）"
+
+
+def baseline_margin(value: Any) -> str | None:
+    """D111: 基线毛利率 is a percentage from 0 to below 100; empty returns to the default."""
+    if value in (None, ""):
+        return None
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return "基线毛利率须为数字"
+    if not number.is_finite() or number < 0 or number >= 100:
+        return "基线毛利率须在 0 到 100 之间（不含 100）"
+    return None
 
 
 def overrun_acceptable(stage: Any, overrun_pending: Any, reason: Any) -> str | None:
