@@ -66,7 +66,7 @@ import { CorrectionForm, NodeHistory, ReceiptForm, ShortfallDateForm } from "./p
 import { DetailTabs, EffortCard, EffortTab, MoneyCard, type DetailTab } from "./projectDetail/DetailViews";
 import { attentionItems, linkCandidates, nextMilestoneDates, planRows, planTotals, unlinkedSequenceStart, type Milestone, type NodeGroup, type PlanRow } from "./projectDetail/detailModel";
 import { UnlinkedTermRow } from "./projectDetail/UnlinkedTermRow";
-import { BaselineHistory, BaselineReasonField, OverrunActions, baselineEdits, budgetTypeLabel, budgetTypeNote, needsReason, type BaselineDraft } from "./projectDetail/BaselineHistory";
+import { BaselineHistory, BaselineReasonField, OverrunActions, baselineEdits, budgetTypeLabel, budgetTypeNote, needsReason, settingsDraft } from "./projectDetail/BaselineHistory";
 import { MarginCard } from "./projectDetail/MarginCard";
 import type { NewLinkedMilestone } from "./projectDetail/UnlinkedTermRow";
 import { FinanceReceivableSection, agingLabel } from "./finance/FinanceViews";
@@ -1526,15 +1526,3 @@ function LifecycleStatusOptions({ statuses }: { statuses: ProjectSummary["lifecy
 function lifecycleLabel(value: ProjectSummary["lifecycle_status"]) { return ({ planned: "计划中", active: "执行中", on_hold: "已暂停", completed: "结束", closed: "已关闭" } as const)[value]; }
 function riskLabel(value: ProjectSummary["risk_level"]) { return ({ healthy: "健康", warning: "关注", critical: "严重" } as const)[value]; }
 
-/** The 项目档案 form's starting values. 基线毛利率 (D111) only for someone who can see margins. */
-type SettingsDraft = BaselineDraft & { contract_type: ProjectDetail["contract_type"]; lifecycle_status: ProjectDetail["lifecycle_status"] };
-
-function settingsDraft(project: ProjectDetail): SettingsDraft {
-  const draft: SettingsDraft = {
-    contract_type: project.contract_type, lifecycle_status: project.lifecycle_status,
-    planned_person_days: project.planned_person_days ?? "", hours_per_person_day: project.settings.hours_per_person_day ?? "8.00",
-    planned_start: project.planned_start ?? "", planned_end: project.planned_end ?? "", project_manager: project.project_manager ?? "",
-  };
-  if (!(project.redacted_markings ?? []).includes("FINANCE")) draft.target_gross_margin_percent = project.settings.target_gross_margin_percent ?? "";
-  return draft;
-}

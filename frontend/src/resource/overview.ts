@@ -48,13 +48,20 @@ export function capacity(data: ResourceOperationsResponse, monthMode: boolean): 
   };
 }
 
-/** The one-line conclusion under the bar. */
-export function capacityConclusion(cap: Capacity): string {
-  if (!cap.people) return "";
-  const who = cap.availablePeople.slice(0, 3).map(row => row.employee_name).join("、");
-  const free = cap.available > 0 ? `全部门只有 ${days(cap.available)} 人天可调剂（${who}${cap.availablePeople.length > 3 ? " 等" : ""}）` : "全部门没有可调剂的人天";
-  if (cap.busy / cap.people >= 0.6) return `${cap.people} 人里 ${cap.busy} 人负荷较高或过高，${free}。新项目或插单需要先释放人，或从外部支援。`;
-  return `${cap.busy} 人负荷较高或过高；${cap.available > 0 ? `可调剂 ${days(cap.available)} 人天（${who}${cap.availablePeople.length > 3 ? " 等" : ""}）` : "暂无可调剂的人天"}。`;
+/** The one-line conclusion: the finding, then what it means. ``withNames`` false when the page lists the people
+ * who can be moved next to it (v1.74.0). */
+export function capacityConclusion(cap: Capacity, withNames = true): string {
+  const { finding, advice } = conclusionParts(cap, withNames);
+  return advice ? `${finding}${advice}` : finding;
+}
+
+export function conclusionParts(cap: Capacity, withNames = true): { finding: string; advice: string } {
+  if (!cap.people) return { finding: "", advice: "" };
+  const names = cap.availablePeople.slice(0, 3).map(row => row.employee_name).join("、");
+  const who = withNames && names ? `（${names}${cap.availablePeople.length > 3 ? " 等" : ""}）` : "";
+  const free = cap.available > 0 ? `全部门只有 ${days(cap.available)} 人天可调剂${who}` : "全部门没有可调剂的人天";
+  if (cap.busy / cap.people >= 0.6) return { finding: `${cap.people} 人里 ${cap.busy} 人负荷较高或过高，${free}。`, advice: "新项目或插单需要先释放人，或从外部支援。" };
+  return { finding: `${cap.busy} 人负荷较高或过高；${cap.available > 0 ? `可调剂 ${days(cap.available)} 人天${who}` : "暂无可调剂的人天"}。`, advice: "" };
 }
 
 export interface HealthItem { status: ResourceHealthStatus; title: string; badge: string; tone: "bad" | "warn" | "muted"; lines: string[] }

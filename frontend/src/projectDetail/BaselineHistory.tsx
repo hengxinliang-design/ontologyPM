@@ -222,3 +222,16 @@ export function budgetTypeNote(project: Pick<ProjectDetail, "revenue_settlement_
   return project.revenue_settlement_basis === "workload" && project.contract_type !== "open_ended"
     ? "系统判断：开票或回款已超过合同额" : null;
 }
+
+/** The 项目档案 form's starting values. 基线毛利率 (D111) only for someone who can see margins. */
+export type SettingsDraft = BaselineDraft & { contract_type: ProjectDetail["contract_type"]; lifecycle_status: ProjectDetail["lifecycle_status"] };
+
+export function settingsDraft(project: ProjectDetail): SettingsDraft {
+  const draft: SettingsDraft = {
+    contract_type: project.contract_type, lifecycle_status: project.lifecycle_status,
+    planned_person_days: project.planned_person_days ?? "", hours_per_person_day: project.settings.hours_per_person_day ?? "8.00",
+    planned_start: project.planned_start ?? "", planned_end: project.planned_end ?? "", project_manager: project.project_manager ?? "",
+  };
+  if (!(project.redacted_markings ?? []).includes("FINANCE")) draft.target_gross_margin_percent = project.settings.target_gross_margin_percent ?? "";
+  return draft;
+}

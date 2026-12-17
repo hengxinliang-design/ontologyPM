@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { BaselineChangeRow, ProjectDetail } from "../types";
-import { BaselineHistory, BaselineReasonField, HISTORY_SHOWN, OverrunActions, baselineBatches, baselineEdits, baselineValue, budgetTypeLabel, budgetTypeNote, needsReason } from "./BaselineHistory";
+import { BaselineHistory, BaselineReasonField, HISTORY_SHOWN, OverrunActions, baselineBatches, baselineEdits, baselineValue, budgetTypeLabel, budgetTypeNote, needsReason, settingsDraft, shownValue } from "./BaselineHistory";
 import type { BudgetAlertEventRow } from "../types";
 import type { BaselineDraft } from "./BaselineHistory";
 
@@ -152,5 +152,17 @@ describe("基线毛利率是基线字段 (D111)", () => {
     expect(baselineEdits(withMargin(null), draft({ target_gross_margin_percent: "30" }))).toEqual([]);
     expect(baselineEdits(withMargin("25.00"), draft())).toEqual([]);  // a form without the margin (no FINANCE) leaves it alone
   });
-});
 
+  it("shows the margin as a percentage and compares it by value", () => {
+    expect(baselineValue("target_gross_margin_percent", "25")).toBe("25.00");
+    expect(shownValue("target_gross_margin_percent", "25.00")).toBe("25.00%");
+    expect(shownValue("target_gross_margin_percent", null)).toBe("空");
+  });
+
+  it("puts the margin in the form only for someone who can see amounts", () => {
+    expect(settingsDraft(withMargin("25.00")).target_gross_margin_percent).toBe("25.00");
+    expect(settingsDraft(withMargin(null)).target_gross_margin_percent).toBe("");
+    const hidden = settingsDraft({ ...withMargin(null), redacted_markings: ["FINANCE"] } as ProjectDetail);
+    expect("target_gross_margin_percent" in hidden).toBe(false);
+  });
+});

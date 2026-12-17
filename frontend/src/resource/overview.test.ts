@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ResourceHealthResponse } from "../department/types";
 import type { ResourceOperationRow, ResourceOperationsResponse } from "../types";
-import { byUtilization, capacity, capacityConclusion, healthItems, projectConcentration } from "./overview";
+import { byUtilization, capacity, capacityConclusion, conclusionParts, healthItems, projectConcentration } from "./overview";
 
 const row = (name: string, util: string, daysValue: string, allocation: ResourceOperationRow["allocation_status"], projects: Array<[string, string, boolean?]>, available = "0.00") => ({
   employee_id: null, employee_name: name, utilization_percent: util, reported_person_days: daysValue, overtime_person_days: "0.00",
@@ -36,6 +36,13 @@ describe("resource overview", () => {
     expect(cap.counts).toEqual([{ status: "本月负荷过高", count: 2 }, { status: "负荷较高", count: 2 }, { status: "可适度支持", count: 1 }]);
     expect(cap.busy).toBe(4);
     expect(capacityConclusion(cap)).toBe("5 人里 4 人负荷较高或过高，全部门只有 5.0 人天可调剂（程伟）。新项目或插单需要先释放人，或从外部支援。");
+  });
+
+  it("splits the conclusion into the finding and the advice, without names when the page lists the people (v1.74.0)", () => {
+    expect(conclusionParts(capacity(data, true), false)).toEqual({
+      finding: "5 人里 4 人负荷较高或过高，全部门只有 5.0 人天可调剂。", advice: "新项目或插单需要先释放人，或从外部支援。" });
+    const calm = capacity({ ...data, data: rows.slice(3) } as ResourceOperationsResponse, true);
+    expect(conclusionParts(calm, false)).toEqual({ finding: "1 人负荷较高或过高；可调剂 5.0 人天。", advice: "" });
   });
 
   it("says who is in each health status and why", () => {
